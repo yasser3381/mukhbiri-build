@@ -116,7 +116,7 @@ jobs:
             const manifest = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
             if (manifest.appId !== 'dz.mukhbiri.app' ||
                 !Number.isSafeInteger(Number(manifest.versionCode)) ||
-                !/^\d+\\.\d+\\.\d+$/.test(String(manifest.versionName || ''))) {
+                !/^\d+\.\d+\.\d+$/.test(String(manifest.versionName || ''))) {
               throw new Error('The current Android update manifest is malformed.');
             }
             core.info(`Updates repository preflight passed; current Android version is ${manifest.versionName} (${manifest.versionCode}).`);

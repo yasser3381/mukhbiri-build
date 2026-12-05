@@ -230,7 +230,7 @@ jobs:
           # Certificate metadata is public; log only apksigner's signer report, never key material.
           Write-Host 'apksigner signer report:'
           Write-Host $signature
-          $fingerprint = [regex]::Match($signature, '(?im)Signer\s*#?1\s+certificate\s+SHA-256\s+digest\s*:\s*([0-9A-F:]{64,95})')
+          $fingerprint = [regex]::Match($signature, '(?im)^\s*(?:V[0-9.]+\s+)?Signer(?:\s*#?1)?\s*:?\s+certificate\s+SHA-256\s+digest\s*:\s*([0-9A-F:]{64,95})')
           $normalize = { param($value) ($value -replace ':','').ToUpperInvariant() }
           if (!$fingerprint.Success) {
             throw 'Could not parse the signer certificate SHA-256 digest from apksigner output; publication stopped.'

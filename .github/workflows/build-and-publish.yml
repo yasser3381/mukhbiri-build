@@ -1,0 +1,278 @@
+name: Build and publish Mukhbiri 2.0.18
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-2.0.18-publish
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: github.actor == 'yasser3381' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      MUKHBIRI_KS_PASSWORD: ${{ secrets.MUKHBIRI_KS_PASSWORD }}
+      EXPECTED_CERT_SHA256: "0D:F7:82:A1:62:32:63:A9:E1:73:FD:CD:6A:20:DC:F5:AA:50:01:EA:93:B3:F9:EB:08:65:BD:62:9B:12:30:A9"
+
+    steps:
+      - name: Check out build repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private release source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: release/2.0.18-direct-publish
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android SDK packages
+        shell: pwsh
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          if ($LASTEXITCODE -ne 0) { throw 'Android SDK package installation failed.' }
+
+      - name: Validate release inputs and secrets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceVersion = (Get-Content source/package.json -Raw | ConvertFrom-Json).version
+          $windowsVersion = (Get-Content source/desktop-windows/package.json -Raw | ConvertFrom-Json).version
+          if ($sourceVersion -ne '2.0.18' -or $windowsVersion -ne $sourceVersion) {
+            throw "Expected source and Windows package versions to be 2.0.18; found $sourceVersion / $windowsVersion."
+          }
+          if ([string]::IsNullOrWhiteSpace("${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}")) {
+            throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KS_PASSWORD)) {
+            throw 'MUKHBIRI_KS_PASSWORD is missing.'
+          }
+          Write-Host 'Release version and required signing secret presence validated.'
+
+      - name: Install root dependencies and run source regression suite
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          if ($LASTEXITCODE -ne 0) { throw 'Root npm install failed.' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'Source regression suite failed; publication stopped.' }
+
+      - name: Prepare Android web assets
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm run prepare-www
+          if ($LASTEXITCODE -ne 0) { throw 'Preparing Android web assets failed.' }
+          npx cap add android
+          if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android project generation failed.' }
+
+      - name: Restore original Android signing key in temporary workspace
+        working-directory: source
+        env:
+          MUKHBIRI_KEYSTORE_BASE64: ${{ secrets.MUKHBIRI_KEYSTORE_BASE64 }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KEYSTORE_BASE64)) {
+            throw 'MUKHBIRI_KEYSTORE_BASE64 is missing.'
+          }
+          $bytes = [Convert]::FromBase64String($env:MUKHBIRI_KEYSTORE_BASE64)
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'mukhbiri.keystore'), $bytes)
+          if ((Get-Item 'mukhbiri.keystore').Length -lt 1000) {
+            throw 'Restored Android signing key is unexpectedly small.'
+          }
+
+      - name: Synchronize Android and enforce original release signing
+        working-directory: source
+        env:
+          MUKHBIRI_REQUIRE_RELEASE_SIGNING: '1'
+        shell: pwsh
+        run: |
+          npx cap sync android
+          if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android sync failed.' }
+          node post-sync.js
+          if ($LASTEXITCODE -ne 0) { throw 'Android native setup or signing verification failed.' }
+
+      - name: Build signed Android release
+        working-directory: source
+        shell: pwsh
+        run: |
+          Push-Location android
+          try {
+            & .\gradlew.bat --no-daemon assembleRelease
+            if ($LASTEXITCODE -ne 0) { throw 'Android Release build failed.' }
+          } finally {
+            Pop-Location
+          }
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          if (!(Test-Path $apk)) { throw 'Signed Android APK was not generated.' }
+
+      - name: Verify Android package, version, and trusted signature
+        id: android_meta
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          $html = Get-Content 'www/index.html' -Raw
+          $code = [regex]::Match($html, 'window\.MUKHBIRI_VERSION_CODE\s*=\s*(\d+)')
+          if (!$code.Success) { throw 'Embedded Android versionCode is missing.' }
+          $versionCode = [int64]$code.Groups[1].Value
+          if ($versionCode -lt 1) { throw 'Android versionCode is invalid.' }
+          $aapt = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/aapt.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$aapt) { throw 'aapt.exe was not found.' }
+          $badging = (& $aapt.FullName dump badging $apk | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
+          $m = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
+          if (!$m.Success -or $m.Groups[1].Value -ne 'dz.mukhbiri.app' -or
+              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.18') {
+            throw 'APK application ID, versionCode, or versionName does not match the expected release.'
+          }
+          $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$signer) { throw 'apksigner.bat was not found.' }
+          $signatureFile = Join-Path $env:RUNNER_TEMP 'mukhbiri-apk-signature.txt'
+          & $signer.FullName verify --verbose --print-certs $apk *> $signatureFile
+          if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
+          $signature = Get-Content $signatureFile -Raw
+          $fingerprint = [regex]::Match($signature, 'Signer #1 certificate SHA-256 digest:\s*([0-9A-F:]+)', 'IgnoreCase')
+          $normalize = { param($value) ($value -replace ':','').ToUpperInvariant() }
+          if (!$fingerprint.Success -or (& $normalize $fingerprint.Groups[1].Value) -ne (& $normalize $env:EXPECTED_CERT_SHA256)) {
+            throw 'APK was not signed by the trusted original Android certificate.'
+          }
+          "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Verified Android 2.0.18 APK; versionCode=$versionCode and trusted signing certificate."
+
+      - name: Install Windows dependencies and run Windows regression suite
+        working-directory: source/desktop-windows
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Windows npm ci failed.' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'Windows regression suite failed; publication stopped.' }
+
+      - name: Build Windows installer
+        working-directory: source/desktop-windows
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
+          $required = @('dist/mukhbiri-setup-2.0.18.exe', 'dist/latest.yml')
+          foreach ($file in $required) {
+            if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
+          }
+
+      - name: Verify current Android update manifest and monotonic versionCode
+        uses: actions/github-script@v7
+        env:
+          NEW_ANDROID_VERSION_CODE: ${{ steps.android_meta.outputs.version_code }}
+        with:
+          github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          script: |
+            const expected = Number(process.env.NEW_ANDROID_VERSION_CODE);
+            if (!Number.isSafeInteger(expected) || expected < 1) {
+              throw new Error('New Android versionCode is invalid.');
+            }
+            const { data } = await github.rest.repos.getContent({
+              owner: 'yasser3381',
+              repo: 'mukhbiri-updates',
+              path: 'android-latest.json',
+              ref: 'main'
+            });
+            if (Array.isArray(data) || !data.content) {
+              throw new Error('Current Android update manifest could not be read.');
+            }
+            const current = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+            if (current.appId !== 'dz.mukhbiri.app' || !Number.isSafeInteger(Number(current.versionCode))) {
+              throw new Error('Current Android update manifest is malformed or belongs to another app.');
+            }
+            if (expected <= Number(current.versionCode)) {
+              throw new Error('New Android versionCode is not greater than the currently published value; publication stopped.');
+            }
+            core.info(`Android versionCode check passed: ${expected} > ${current.versionCode}`);
+
+      - name: Publish Windows installer directly to updates repository
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          repository: yasser3381/mukhbiri-updates
+          tag_name: v2.0.18
+          name: المخبري المتميز 2.0.18
+          body: "إصدار Windows 2.0.18 من برنامج المخبري المتميز."
+          files: |
+            source/desktop-windows/dist/mukhbiri-setup-2.0.18.exe
+            source/desktop-windows/dist/latest.yml
+          overwrite_files: true
+          make_latest: true
+
+      - name: Publish Android APK directly to updates repository
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          repository: yasser3381/mukhbiri-updates
+          tag_name: android-latest
+          name: Android latest - 2.0.18
+          body: "تحديث Android 2.0.18 لتطبيق المخبري المتميز."
+          files: source/android/app/build/outputs/apk/release/app-release.apk
+          overwrite_files: true
+          make_latest: false
+
+      - name: Update Android live manifest after successful binary uploads
+        uses: actions/github-script@v7
+        env:
+          ANDROID_VERSION_CODE: ${{ steps.android_meta.outputs.version_code }}
+        with:
+          github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          script: |
+            const versionCode = Number(process.env.ANDROID_VERSION_CODE);
+            if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
+              throw new Error('Android versionCode is invalid.');
+            }
+            const path = 'android-latest.json';
+            const { data: currentFile } = await github.rest.repos.getContent({
+              owner: 'yasser3381', repo: 'mukhbiri-updates', path, ref: 'main'
+            });
+            const current = JSON.parse(Buffer.from(currentFile.content, 'base64').toString('utf8'));
+            if (current.appId !== 'dz.mukhbiri.app' || versionCode <= Number(current.versionCode)) {
+              throw new Error('Manifest changed or versionCode is no longer monotonic; refusing to overwrite it.');
+            }
+            const manifest = {
+              appId: 'dz.mukhbiri.app',
+              versionCode,
+              versionName: '2.0.18',
+              publishedAt: new Date().toISOString(),
+              downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
+              releaseNotes: 'Mukhbiri 2.0.18: improvements and fixes for Android and Windows.'
+            };
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: 'yasser3381',
+              repo: 'mukhbiri-updates',
+              path,
+              message: 'release(android): publish Mukhbiri 2.0.18 update manifest',
+              sha: currentFile.sha,
+              branch: 'main',
+              content: Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64')
+            });
+            core.info('Android 2.0.18 update manifest published.');

@@ -1,5 +1,5 @@
-name: Build and publish Mukhbiri 2.0.22
-# 2.0.22 rebuild attempt 4: align Windows regression version assertion with package 2.0.22.
+name: Build and publish Mukhbiri 2.0.23
+# 2.0.23 rebuild attempt 1: restore missing Android navigation groups with guarded recovery and regression tests.
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mukhbiri-2.0.22-publish
+  group: mukhbiri-2.0.23-publish
   cancel-in-progress: false
 
 jobs:
@@ -81,8 +81,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sourceVersion = (Get-Content source/package.json -Raw | ConvertFrom-Json).version
           $windowsVersion = (Get-Content source/desktop-windows/package.json -Raw | ConvertFrom-Json).version
-          if ($sourceVersion -ne '2.0.22' -or $windowsVersion -ne $sourceVersion) {
-            throw "Expected source and Windows package versions to be 2.0.22; found $sourceVersion / $windowsVersion."
+          if ($sourceVersion -ne '2.0.23' -or $windowsVersion -ne $sourceVersion) {
+            throw "Expected source and Windows package versions to be 2.0.23; found $sourceVersion / $windowsVersion."
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
             throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
@@ -218,7 +218,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
           $m = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
           if (!$m.Success -or $m.Groups[1].Value -ne 'dz.mukhbiri.app' -or
-              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.22') {
+              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.23') {
             throw 'APK application ID, versionCode, or versionName does not match the expected release.'
           }
           $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -242,7 +242,7 @@ jobs:
             throw 'APK signer certificate does not match the trusted original Android certificate; publication stopped.'
           }
           "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Verified Android 2.0.22 APK; versionCode=$versionCode and trusted signing certificate."
+          Write-Host "Verified Android 2.0.23 APK; versionCode=$versionCode and trusted signing certificate."
 
       - name: Install Windows dependencies and run Windows regression suite
         working-directory: source/desktop-windows
@@ -259,7 +259,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.22.exe', 'dist/mukhbiri-setup-2.0.22.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.23.exe', 'dist/mukhbiri-setup-2.0.23.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -298,12 +298,12 @@ jobs:
         with:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
-          tag_name: v2.0.22
-          name: المخبري المتميز 2.0.22
-          body: "إصدار Windows 2.0.22 من برنامج المخبري المتميز."
+          tag_name: v2.0.23
+          name: المخبري المتميز 2.0.23
+          body: "إصدار Windows 2.0.23 من برنامج المخبري المتميز."
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.22.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.22.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.23.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.23.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true
@@ -314,8 +314,8 @@ jobs:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
-          name: Android latest - 2.0.22
-          body: "تحديث Android 2.0.22 لتطبيق المخبري المتميز."
+          name: Android latest - 2.0.23
+          body: "تحديث Android 2.0.23 لتطبيق المخبري المتميز."
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -342,18 +342,18 @@ jobs:
             const manifest = {
               appId: 'dz.mukhbiri.app',
               versionCode,
-              versionName: '2.0.22',
+              versionName: '2.0.23',
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
-              releaseNotes: 'Mukhbiri 2.0.22: improvements and fixes for Android and Windows.'
+              releaseNotes: 'Mukhbiri 2.0.23: improvements and fixes for Android and Windows.'
             };
             await github.rest.repos.createOrUpdateFileContents({
               owner: 'yasser3381',
               repo: 'mukhbiri-updates',
               path,
-              message: 'release(android): publish Mukhbiri 2.0.22 update manifest',
+              message: 'release(android): publish Mukhbiri 2.0.23 update manifest',
               sha: currentFile.sha,
               branch: 'main',
               content: Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64')
             });
-            core.info('Android 2.0.22 update manifest published.');
+            core.info('Android 2.0.23 update manifest published.');

@@ -1,5 +1,5 @@
 name: Android navigation browser smoke test
-# Rerun with full browser error stack capture.
+# Capture Chromium console source coordinates for the Android startup syntax failure.
 
 on:
   workflow_dispatch:

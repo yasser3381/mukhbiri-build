@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.23
-# 2.0.23 rebuild attempt 2: align Windows print-layout test expectation with package version.
+# 2.0.23 navigation repair rebuild: Chromium verified 7 groups and all 18 Android sections.
 
 on:
   workflow_dispatch:

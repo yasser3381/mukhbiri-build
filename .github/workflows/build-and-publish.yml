@@ -55,6 +55,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Android SDK package installation failed.' }
 
       - name: Validate release inputs and secrets
+        env:
+          MUKHBIRI_SOURCE_READ_TOKEN: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -63,7 +65,7 @@ jobs:
           if ($sourceVersion -ne '2.0.18' -or $windowsVersion -ne $sourceVersion) {
             throw "Expected source and Windows package versions to be 2.0.18; found $sourceVersion / $windowsVersion."
           }
-          if ([string]::IsNullOrWhiteSpace("${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}")) {
+          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
             throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KS_PASSWORD)) {
@@ -179,7 +181,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.18.exe', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.18.exe', 'dist/mukhbiri-setup-2.0.18.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -223,6 +225,7 @@ jobs:
           body: "إصدار Windows 2.0.18 من برنامج المخبري المتميز."
           files: |
             source/desktop-windows/dist/mukhbiri-setup-2.0.18.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.18.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true

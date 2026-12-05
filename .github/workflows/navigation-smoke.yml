@@ -1,5 +1,5 @@
 name: Android navigation browser smoke test
-# Triggered after adding the workflow to the default branch.
+# Rerun with full browser error stack capture.
 
 on:
   workflow_dispatch:

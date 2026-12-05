@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.21
-# Diagnose APK signer metadata parsing while retaining strict original-certificate enforcement.
+# 2.0.21 rebuild: Windows regression expectation aligned with the release version; retain trusted signer enforcement.
 
 on:
   workflow_dispatch:

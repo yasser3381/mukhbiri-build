@@ -1,0 +1,57 @@
+name: Android navigation browser smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/navigation-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  navigation-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out build repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: release/2.0.18-direct-publish
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install source dependencies
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          if ($LASTEXITCODE -ne 0) { throw 'Source dependency installation failed.' }
+      - name: Prepare Android web assets
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm run prepare-www
+          if ($LASTEXITCODE -ne 0) { throw 'Preparing Android web assets failed.' }
+      - name: Install Chromium for real browser validation
+        working-directory: source
+        shell: pwsh
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed.' }
+      - name: Test Android navigation in a 390px browser viewport
+        working-directory: source
+        shell: pwsh
+        run: |
+          node mobile-navigation.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Android navigation browser smoke test failed.' }

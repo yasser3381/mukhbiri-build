@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.18
-# Revalidate the release branch after the Windows ACL diagnostic hardening.
+# Revalidate release after isolating Windows PowerShell 5.1 inbox ACL module paths.
 
 on:
   workflow_dispatch:

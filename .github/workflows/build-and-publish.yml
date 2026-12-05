@@ -34,6 +34,15 @@ jobs:
           path: source
           persist-credentials: false
 
+      - name: Check out the original signing-key snapshot from private history
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: 236cdf262c62dacf078c928b057c064b15e71971
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: signing-key-source
+          persist-credentials: false
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -71,7 +80,10 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KS_PASSWORD)) {
             throw 'MUKHBIRI_KS_PASSWORD is missing.'
           }
-          Write-Host 'Release version and required signing secret presence validated.'
+          if (!(Test-Path 'signing-key-source/mukhbiri.keystore')) {
+            throw 'Original Android signing key was not found in the pinned private-history snapshot.'
+          }
+          Write-Host 'Release version, original signing-key snapshot, and signing password presence validated.'
 
       - name: Install root dependencies and run source regression suite
         working-directory: source
@@ -91,20 +103,20 @@ jobs:
           npx cap add android
           if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android project generation failed.' }
 
-      - name: Restore original Android signing key in temporary workspace
-        working-directory: source
-        env:
-          MUKHBIRI_KEYSTORE_BASE64: ${{ secrets.MUKHBIRI_KEYSTORE_BASE64 }}
+      - name: Restore original Android signing key from private history into temporary workspace
         shell: pwsh
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KEYSTORE_BASE64)) {
-            throw 'MUKHBIRI_KEYSTORE_BASE64 is missing.'
+          $ErrorActionPreference = 'Stop'
+          $keyPath = Join-Path $PWD 'signing-key-source/mukhbiri.keystore'
+          if (!(Test-Path $keyPath)) {
+            throw 'Original Android signing key is missing from the pinned private-history checkout.'
           }
-          $bytes = [Convert]::FromBase64String($env:MUKHBIRI_KEYSTORE_BASE64)
-          [IO.File]::WriteAllBytes((Join-Path $PWD 'mukhbiri.keystore'), $bytes)
-          if ((Get-Item 'mukhbiri.keystore').Length -lt 1000) {
-            throw 'Restored Android signing key is unexpectedly small.'
+          $keyInfo = Get-Item $keyPath
+          if ($keyInfo.Length -lt 1000) {
+            throw 'Original Android signing key is unexpectedly small.'
           }
+          Copy-Item -LiteralPath $keyPath -Destination (Join-Path $PWD 'source/mukhbiri.keystore') -Force
+          Write-Host 'Original Android signing key restored inside the ephemeral runner workspace.'
 
       - name: Synchronize Android and enforce original release signing
         working-directory: source

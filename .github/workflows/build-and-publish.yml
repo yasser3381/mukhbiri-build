@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.18
-# Revalidate release after isolating Windows PowerShell 5.1 inbox ACL module paths.
+# Diagnose APK signer metadata parsing while retaining strict original-certificate enforcement.
 
 on:
   workflow_dispatch:
@@ -227,10 +227,19 @@ jobs:
           & $signer.FullName verify --verbose --print-certs $apk *> $signatureFile
           if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
           $signature = Get-Content $signatureFile -Raw
-          $fingerprint = [regex]::Match($signature, 'Signer #1 certificate SHA-256 digest:\s*([0-9A-F:]+)', 'IgnoreCase')
+          # Certificate metadata is public; log only apksigner's signer report, never key material.
+          Write-Host 'apksigner signer report:'
+          Write-Host $signature
+          $fingerprint = [regex]::Match($signature, '(?im)Signer\s*#?1\s+certificate\s+SHA-256\s+digest\s*:\s*([0-9A-F:]{64,95})')
           $normalize = { param($value) ($value -replace ':','').ToUpperInvariant() }
-          if (!$fingerprint.Success -or (& $normalize $fingerprint.Groups[1].Value) -ne (& $normalize $env:EXPECTED_CERT_SHA256)) {
-            throw 'APK was not signed by the trusted original Android certificate.'
+          if (!$fingerprint.Success) {
+            throw 'Could not parse the signer certificate SHA-256 digest from apksigner output; publication stopped.'
+          }
+          $actualFingerprint = & $normalize $fingerprint.Groups[1].Value
+          $expectedFingerprint = & $normalize $env:EXPECTED_CERT_SHA256
+          Write-Host "APK signer SHA-256: $actualFingerprint"
+          if ($actualFingerprint -ne $expectedFingerprint) {
+            throw 'APK signer certificate does not match the trusted original Android certificate; publication stopped.'
           }
           "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Verified Android 2.0.18 APK; versionCode=$versionCode and trusted signing certificate."

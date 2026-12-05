@@ -56,6 +56,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's v3 default still requests the removed SDK package "tools".
+          # Install only platform-tools here; pinned platform/build-tools are installed below.
+          packages: platform-tools
 
       - name: Install pinned Android SDK packages
         shell: pwsh

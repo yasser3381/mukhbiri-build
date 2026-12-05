@@ -116,7 +116,8 @@ jobs:
             throw 'Original Android signing key is unexpectedly small.'
           }
           Copy-Item -LiteralPath $keyPath -Destination (Join-Path $PWD 'source/mukhbiri.keystore') -Force
-          Write-Host 'Original Android signing key restored inside the ephemeral runner workspace.'
+          Remove-Item -LiteralPath (Join-Path $PWD 'signing-key-source') -Recurse -Force
+          Write-Host 'Original Android signing key restored inside the ephemeral runner workspace; historical checkout removed.'
 
       - name: Synchronize Android and enforce original release signing
         working-directory: source
@@ -142,6 +143,17 @@ jobs:
           }
           $apk = 'android/app/build/outputs/apk/release/app-release.apk'
           if (!(Test-Path $apk)) { throw 'Signed Android APK was not generated.' }
+
+      - name: Remove Android signing key from runner workspace
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $keyPath = Join-Path $PWD 'source/mukhbiri.keystore'
+          if (Test-Path $keyPath) {
+            Remove-Item -LiteralPath $keyPath -Force
+            Write-Host 'Temporary Android signing key removed from runner workspace.'
+          }
 
       - name: Verify Android package, version, and trusted signature
         id: android_meta

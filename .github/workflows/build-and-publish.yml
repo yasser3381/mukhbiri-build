@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.22
-# 2.0.22 rebuild: Windows regression expectation aligned with the release version; retain trusted signer enforcement.
+# 2.0.22 rebuild attempt 3: fixed malformed regular expression in changelog regression test.
 
 on:
   workflow_dispatch:

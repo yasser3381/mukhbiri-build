@@ -1,5 +1,6 @@
 name: Build and publish Mukhbiri 2.0.34
 # 2.0.34: redesign the A4 exit/return receipt and general-purpose loan document; publish only after all regression checks pass.
+# 2.0.34 regression correction: update stale print-layout assertions for the shared daily-report header and the redesigned exit/return and borrower fields; re-run full validation on the corrected source branch.
 # 2.0.33 regression correction: keep the test expectation aligned with the slightly larger 15px black-and-white banner.
 # 2.0.33 validation retry: fixed the viewport assertion to match the emitted inline geometry.
 # 2.0.33 Chromium retry: accept Chromium's 1px print-media rounding for the explicitly 1.5px banner border while still requiring a visible >=1px black border.

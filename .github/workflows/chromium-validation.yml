@@ -1,6 +1,6 @@
 name: Validate Mukhbiri UI in Chromium
 # Covers the current shared-toast bridge, exam-period stamp, glass progress and navigation.
-# Release 2.0.24 UI follow-up: verify 45-degree exam overlay, centered mobile toasts and unclipped bell before any packaging.
+# Release 2.0.24 UI follow-up: verify wrapped opaque 45-degree exam overlay, fixed viewport-centered mobile toasts and 52px unclipped bell before any packaging.
 
 on:
   workflow_dispatch:

@@ -1,0 +1,56 @@
+name: Validate Mukhbiri UI in Chromium
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/chromium-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-chromium-ui-validation
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    if: github.actor == 'yasser3381' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out validation workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out current application source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: release/2.0.18-direct-publish
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install application and Playwright dependencies
+        working-directory: source
+        run: npm install --no-audit --no-fund --no-package-lock
+
+      - name: Prepare Android web assets
+        working-directory: source
+        run: npm run prepare-www
+
+      - name: Install Chromium
+        working-directory: source
+        run: npx playwright install --with-deps chromium
+
+      - name: Test exam banner, glassware progress and action feedback in Chromium
+        working-directory: source
+        run: npm run test:mobile-navigation

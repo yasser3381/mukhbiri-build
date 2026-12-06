@@ -1,6 +1,6 @@
 name: Validate Mukhbiri UI in Chromium
 # Covers the current shared-toast bridge, exam-period stamp, glass progress and navigation.
-# UI verification rerun: confirm diagonal exam stamp, centered phone feedback, and unclipped notification bell in Android Chromium before any release build.
+# UI verification rerun: confirm diagonal exam stamp, centered phone feedback, unclipped bell and stable 48px toast minimum-height assertion before release build.
 
 on:
   workflow_dispatch:

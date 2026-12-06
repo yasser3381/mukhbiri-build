@@ -1,6 +1,6 @@
 name: Validate Mukhbiri UI in Chromium
 # Covers the current shared-toast bridge, exam-period stamp, glass progress and navigation.
-# Release 2.0.25 UI follow-up: rerun full source suite and Chromium geometry checks after normalizing opaque white serialization.
+# Release 2.0.25 UI follow-up: rerun source and Chromium checks after repairing Android update-page syntax and aligning Windows changelog.
 
 on:
   workflow_dispatch:

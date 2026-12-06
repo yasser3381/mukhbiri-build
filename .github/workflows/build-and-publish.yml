@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.26
-# 2.0.26 source 588c531: exam banner now measures a hidden off-screen copy, then clips to the live table body; Chromium validates the actual print-preview iframe.
+# 2.0.26 source 40372ec: exam banner measurement uses a hidden off-screen copy; stale geometry assertions were updated to verify the live print-preview output.
 # Build the 2.0.26 source commit only after its regression and Chromium checks pass.
 
 on:

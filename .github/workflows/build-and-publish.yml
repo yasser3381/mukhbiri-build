@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.26
-# 2.0.26 release: centered compact exam-period banner; regression checks verify containment, centering, tilt and unchanged table geometry.
+# 2.0.26 source ec6749a: exam banner is centered and clipped to the 10-row table body; validate full geometry and regressions before publishing.
 # Build the 2.0.26 source commit only after its regression and Chromium checks pass.
 
 on:

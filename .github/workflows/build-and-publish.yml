@@ -1,6 +1,7 @@
 name: Build and publish Mukhbiri 2.0.31
 # 2.0.31 validation retry: fixed the viewport assertion to match the emitted inline geometry.
 # 2.0.31 retry: align blank-row regression assertions with deferred diagonal geometry argument.
+# 2.0.31 Chromium regression: compute the upper-right to lower-left diagonal angle as -atan2(bodyHeight, bodyWidth), matching the measured body geometry.
 # 2.0.31 source regression: verify that the exam banner is positioned on the blank-row tbody that owns the diagonal gradient, derives its angle from that tbody's measured width/height, remains opaque, and survives native print preview.
 # Build the 2.0.31 source commit only after its regression and Chromium checks pass.
 

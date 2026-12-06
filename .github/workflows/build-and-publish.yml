@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.26
-# 2.0.26 source ec6749a: exam banner is centered and clipped to the 10-row table body; validate full geometry and regressions before publishing.
+# 2.0.26 source 4f96750: exam banner geometry is validated; Windows version regression now compares both package manifests instead of a stale 2.0.25 literal.
 # Build the 2.0.26 source commit only after its regression and Chromium checks pass.
 
 on:

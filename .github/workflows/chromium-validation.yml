@@ -44,6 +44,10 @@ jobs:
         working-directory: source
         run: npm install --no-audit --no-fund --no-package-lock
 
+      - name: Run complete source regression suite
+        working-directory: source
+        run: npm test
+
       - name: Prepare Android web assets
         working-directory: source
         run: npm run prepare-www

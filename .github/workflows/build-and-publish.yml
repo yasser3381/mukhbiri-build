@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.25
-# 2.0.25 release: Chromium and source suites pass; retry after aligning Windows regression assertions with the 40px bell and 45-degree opaque exam stamp.
+# 2.0.25 release: Chromium and source suites pass; retry after correcting the exam-period banner direction to rise from left to right (rotate -45deg) in Android and Windows.
 # Retry after aligning the Windows package-version regression assertion with 2.0.25.
 
 on:

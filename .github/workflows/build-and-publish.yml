@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.25
-# 2.0.25 release: run regression suite and real mobile Chromium navigation test before packaging.
+# 2.0.25 release: source suite and Chromium UI checks pass; retry after stabilizing toast min-height assertion for Windows timing.
 # Retry after aligning the Windows package-version regression assertion with 2.0.25.
 
 on:

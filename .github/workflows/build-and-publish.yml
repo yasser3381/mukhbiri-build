@@ -1,5 +1,6 @@
 name: Build and publish Mukhbiri 2.0.24
 # 2.0.24 release: run regression suite and real mobile Chromium navigation test before packaging.
+# Retry after aligning the Windows package-version regression assertion with 2.0.24.
 
 on:
   workflow_dispatch:

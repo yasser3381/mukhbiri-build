@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.26
-# 2.0.26 source 332f7cb: Chromium confirms the banner is visible and contained; hit-testing ignores it because the watermark correctly uses pointer-events:none.
+# 2.0.26 source regression: verify off-screen table measurement, centered -45deg opaque banner, pointer-events:none, and preservation in native print preview.
 # Build the 2.0.26 source commit only after its regression and Chromium checks pass.
 
 on:

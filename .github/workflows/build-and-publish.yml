@@ -1,4 +1,5 @@
 name: Build and publish Mukhbiri 2.0.30
+# 2.0.30 validation retry: fixed the viewport assertion to match the emitted inline geometry.
 # 2.0.30 source regression: verify that the exam banner is positioned on the blank-row tbody that owns the diagonal gradient, derives its angle from that tbody's measured width/height, remains opaque, and survives native print preview.
 # Build the 2.0.30 source commit only after its regression and Chromium checks pass.
 

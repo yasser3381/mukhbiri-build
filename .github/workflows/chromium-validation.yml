@@ -1,5 +1,6 @@
 name: Validate Mukhbiri UI in Chromium
 # Covers the current shared-toast bridge, exam-period stamp, glass progress and navigation.
+# Release 2.0.24 preflight: rerun source regression and mobile Chromium checks before packaging.
 
 on:
   workflow_dispatch:

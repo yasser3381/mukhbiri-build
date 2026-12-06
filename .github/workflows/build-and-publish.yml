@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.26
-# 2.0.26 source eef5770: Chromium failure diagnostics now capture both the hidden source DOM and the rendered print-preview geometry.
+# 2.0.26 source 332f7cb: Chromium confirms the banner is visible and contained; hit-testing ignores it because the watermark correctly uses pointer-events:none.
 # Build the 2.0.26 source commit only after its regression and Chromium checks pass.
 
 on:

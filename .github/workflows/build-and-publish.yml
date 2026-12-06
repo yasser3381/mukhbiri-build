@@ -1,5 +1,5 @@
 name: Build and publish Mukhbiri 2.0.23
-# 2.0.23 navigation repair rebuild: Chromium verified 7 groups and all 18 Android sections.
+# 2.0.23 release: run regression suite and real mobile Chromium navigation test before packaging.
 
 on:
   workflow_dispatch:
@@ -145,6 +145,20 @@ jobs:
         run: |
           npm run prepare-www
           if ($LASTEXITCODE -ne 0) { throw 'Preparing Android web assets failed.' }
+
+      - name: Verify Android interface in real Chromium before packaging
+        working-directory: source
+        shell: pwsh
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright Chromium installation failed.' }
+          npm run test:mobile-navigation
+          if ($LASTEXITCODE -ne 0) { throw 'Android Chromium navigation test failed; release build stopped.' }
+
+      - name: Generate Android platform and register native plugins
+        working-directory: source
+        shell: pwsh
+        run: |
           npx cap add android
           if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android project generation failed.' }
 

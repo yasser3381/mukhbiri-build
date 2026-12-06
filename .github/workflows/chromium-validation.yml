@@ -1,4 +1,5 @@
 name: Validate Mukhbiri UI in Chromium
+# Covers the current shared-toast bridge, exam-period stamp, glass progress and navigation.
 
 on:
   workflow_dispatch:

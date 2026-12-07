@@ -282,7 +282,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.36.exe', 'dist/mukhbiri-setup-2.0.35.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.36.exe', 'dist/mukhbiri-setup-2.0.36.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -325,8 +325,8 @@ jobs:
           name: المخبري المتميز 2.0.36
           body: "إصدار Windows 2.0.36 من برنامج المخبري المتميز."
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.35.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.35.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.36.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.36.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true

@@ -1,7 +1,27 @@
 # Mukhbiri Build
 
-Public repository for the controlled build and release workflow of Mukhbiri 2.0.18.
+Public repository dedicated to controlled, free GitHub Actions validation, Android/Windows builds, and direct publication of Mukhbiri releases.
 
-Source code remains in the private `yasser3381/mukhbiri` repository. Do not commit source archives, signing keystores, credentials, or other secrets here.
+## Repository roles
 
-Builds and releases must run only through explicitly authorized workflows and must verify application versions and Android signing identity before publication.
+- `yasser3381/mukhbiri`: private application source and development branches.
+- `yasser3381/mukhbiri-build`: this public build/CI repository. It checks out an explicitly selected private source branch using the repository secret `MUKHBIRI_SOURCE_READ_TOKEN`, runs regression and Chromium checks, builds signed Android and Windows packages, and publishes directly.
+- `yasser3381/mukhbiri-updates`: public distribution repository. It hosts Windows releases, the Android APK release channel, and `android-latest.json` for in-app update discovery.
+
+## Release controls
+
+- Releases must use an explicitly reviewed source branch and synchronized Android/Windows version values.
+- The original Android signing identity must be preserved and verified against the pinned trusted certificate fingerprint. Never replace or expose the keystore or its password.
+- Run the source regression suite, Chromium UI checks, Android signing checks, and Windows regression suite before publication.
+- Publish binaries directly to `mukhbiri-updates`; do not upload GitHub Actions artifacts as the distribution method.
+- Update the Android live manifest only after both platform binaries have been uploaded successfully and the new versionCode has been verified as strictly increasing.
+- Do not publish a release from an unvalidated branch or change the stable application version outside the agreed release plan.
+
+## Current verified release
+
+- Latest published version: `2.0.35`.
+- Build workflow: `.github/workflows/build-and-publish.yml`.
+- QR/PDF validation workflow: `.github/workflows/chromium-validation.yml` (test-only; never publishes).
+- Public update repository: https://github.com/yasser3381/mukhbiri-updates
+
+Never commit application source archives, signing keystores, credentials, access tokens, or other secrets to this public repository.

@@ -1,5 +1,6 @@
 name: Build and publish Mukhbiri 2.0.37
 # 2.0.37: complete independent report numbering on Android and Windows; publish only after all regression checks pass.
+# 2.0.37 browser regression follow-up: source commit 2467421 updates official-document assertions to the canonical YYYY/NNN format; keep the real Chromium gate enabled.
 # 2.0.35 regression correction: update stale print-layout assertions for the shared daily-report header and the redesigned exit/return and borrower fields; re-run full validation on the corrected source branch.
 # 2.0.33 regression correction: keep the test expectation aligned with the slightly larger 15px black-and-white banner.
 # 2.0.33 validation retry: fixed the viewport assertion to match the emitted inline geometry.

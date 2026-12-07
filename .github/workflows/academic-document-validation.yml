@@ -1,0 +1,76 @@
+name: Validate academic-year numbering and permanent archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private source branch to validate
+        required: true
+        default: work/2.0.37-complete-report-numbering-coverage-2026-12-08
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/academic-document-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: academic-document-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public build repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private development source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: ${{ inputs.source_ref || 'work/2.0.37-complete-report-numbering-coverage-2026-12-08' }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run focused numbering and archive regression tests
+        working-directory: source
+        run: |
+          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs desktop-windows/archive.test.js
+
+      - name: Verify Android and Windows shared module parity
+        working-directory: source
+        run: |
+          cmp document-numbering.js desktop-windows/document-numbering.js
+          cmp archive-core.js desktop-windows/archive-core.js
+          cmp archive-ui.js desktop-windows/archive-ui.js
+
+      - name: Check embedded JavaScript syntax on both platforms
+        working-directory: source
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['index.html', 'desktop-windows/index.html']) {
+            const html = fs.readFileSync(file, 'utf8');
+            const scripts = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+              .map(match => match[1]).filter(source => source.trim());
+            scripts.forEach((source, index) => new Function(source));
+            console.log(file + ': ' + scripts.length + ' inline scripts parsed');
+          }
+          for (const file of ['archive-ui.js', 'desktop-windows/archive-ui.js']) {
+            new Function(fs.readFileSync(file, 'utf8'));
+            console.log(file + ': syntax OK');
+          }
+          JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          JSON.parse(fs.readFileSync('desktop-windows/package.json', 'utf8'));
+          NODE

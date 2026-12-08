@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Private source branch to validate
+        description: Private source branch or commit to validate
         required: true
-        default: 262207ce60cb3ae36d0ca7ea12bcf7178a6411e9
+        default: fae9da9a3fecf9ccc9687b6b735c0e6297d318a4
   push:
     branches: [main]
     paths:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: ${{ inputs.source_ref || '262207ce60cb3ae36d0ca7ea12bcf7178a6411e9' }}
+          ref: ${{ inputs.source_ref || 'fae9da9a3fecf9ccc9687b6b735c0e6297d318a4' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -62,7 +62,7 @@ jobs:
           const fs = require('node:fs');
           for (const file of ['index.html', 'desktop-windows/index.html']) {
             const html = fs.readFileSync(file, 'utf8');
-            const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+            const scripts = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
               .map(match => match[1]).filter(source => source.trim());
             scripts.forEach((source, index) => new Function(source));
             console.log(file + ': ' + scripts.length + ' inline scripts parsed');
@@ -74,5 +74,3 @@ jobs:
           JSON.parse(fs.readFileSync('package.json', 'utf8'));
           JSON.parse(fs.readFileSync('desktop-windows/package.json', 'utf8'));
           NODE
-
-# Validate the expanded historical-print path and damage/exit/loan academic counters.

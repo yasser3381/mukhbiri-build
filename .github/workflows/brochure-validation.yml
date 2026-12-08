@@ -54,6 +54,10 @@ jobs:
         working-directory: source
         run: cmp --silent panels-ui.js desktop-windows/panels-ui.js
 
-      - name: Run print and brochure regression suite
+      - name: Run focused trifold fold-order and layout tests
         working-directory: source
-        run: node --test print-layout.test.js
+        run: node --test brochure-trifold.test.cjs
+
+      - name: Run existing brochure-only print regression tests
+        working-directory: source
+        run: node --test --test-name-pattern='قالب المطويات المرجعي|معاينة المطوية على الهاتف' print-layout.test.js

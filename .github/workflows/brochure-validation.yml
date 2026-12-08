@@ -1,6 +1,6 @@
 name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
-# The focused suite verifies A3/A4/A2 fit and label-aware removal of outer preview padding; test-only, no artifacts.
+# The focused suite verifies A3/A4/A2 fit and label detection from print-area markup; test-only, no artifacts.
 
 on:
   workflow_dispatch:

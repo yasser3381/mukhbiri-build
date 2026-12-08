@@ -58,6 +58,15 @@ jobs:
         working-directory: source
         run: node --test brochure-trifold.test.cjs
 
+      - name: Install Playwright and PDF inspection dependencies
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.56.1 pdf-lib@1.17.1
+          npx playwright install --with-deps chromium
+
       - name: Run existing brochure-only print regression tests
         working-directory: source
         run: node --test --test-name-pattern='قالب المطويات المرجعي|معاينة المطوية على الهاتف' print-layout.test.js
+
+      - name: Render the real brochure in Chromium and verify PDF pages
+        working-directory: source
+        run: node brochure-chromium.e2e.cjs

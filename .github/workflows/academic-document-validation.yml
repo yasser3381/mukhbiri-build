@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: ${{ inputs.source_ref || '1c79fdd53157b3151936cad89c22e82306b5b50a' }}
+          ref: ${{ inputs.source_ref || '08c86448abd18c8a326c813a179857b462e15069' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

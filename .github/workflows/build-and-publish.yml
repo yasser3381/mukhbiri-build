@@ -1,6 +1,6 @@
-name: Build and publish Mukhbiri 2.0.37
-# 2.0.37: complete independent report numbering on Android and Windows; publish only after all regression checks pass.
-# 2.0.37 browser regression follow-up: source commit 2467421 updates official-document assertions to the canonical YYYY/NNN format; keep the real Chromium gate enabled.
+name: Build and publish Mukhbiri 2.0.38
+# 2.0.38: complete independent report numbering on Android and Windows; publish only after all regression checks pass.
+# 2.0.38 browser regression follow-up: source commit 2467421 updates official-document assertions to the canonical YYYY/NNN format; keep the real Chromium gate enabled.
 # 2.0.35 regression correction: update stale print-layout assertions for the shared daily-report header and the redesigned exit/return and borrower fields; re-run full validation on the corrected source branch.
 # 2.0.33 regression correction: keep the test expectation aligned with the slightly larger 15px black-and-white banner.
 # 2.0.33 validation retry: fixed the viewport assertion to match the emitted inline geometry.
@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mukhbiri-2.0.37-publish
+  group: mukhbiri-2.0.38-publish
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: feature/2.0.37-reversed-report-numbering
+          ref: feature/2.0.38-reversed-report-numbering
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -91,8 +91,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sourceVersion = (Get-Content source/package.json -Raw | ConvertFrom-Json).version
           $windowsVersion = (Get-Content source/desktop-windows/package.json -Raw | ConvertFrom-Json).version
-          if ($sourceVersion -ne '2.0.37' -or $windowsVersion -ne $sourceVersion) {
-            throw "Expected source and Windows package versions to be 2.0.37; found $sourceVersion / $windowsVersion."
+          if ($sourceVersion -ne '2.0.38' -or $windowsVersion -ne $sourceVersion) {
+            throw "Expected source and Windows package versions to be 2.0.38; found $sourceVersion / $windowsVersion."
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
             throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
@@ -149,6 +149,20 @@ jobs:
           npm test
           if ($LASTEXITCODE -ne 0) { throw 'Source regression suite failed; publication stopped.' }
 
+      - name: Run Arabic brochure and cabinet-label structural regressions
+        working-directory: source
+        shell: pwsh
+        run: |
+          node --test brochure-trifold.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Arabic brochure/cabinet-label regression tests failed; publication stopped.' }
+
+      - name: Install PDF inspection dependency
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm install --no-save --no-audit --no-fund pdf-lib@1.17.1
+          if ($LASTEXITCODE -ne 0) { throw 'PDF inspection dependency installation failed; publication stopped.' }
+
       - name: Prepare Android web assets
         working-directory: source
         shell: pwsh
@@ -173,6 +187,14 @@ jobs:
         run: |
           npm run test:mobile-navigation
           if ($LASTEXITCODE -ne 0) { throw 'Android Chromium navigation test failed or timed out; release build stopped.' }
+
+      - name: Render Arabic brochure, posters, and cabinet labels in Chromium
+        working-directory: source
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          node brochure-chromium.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Brochure/poster/cabinet-label Chromium PDF validation failed; release build stopped.' }
 
       - name: Generate Android platform and register native plugins
         working-directory: source
@@ -251,7 +273,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
           $m = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
           if (!$m.Success -or $m.Groups[1].Value -ne 'dz.mukhbiri.app' -or
-              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.37') {
+              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.38') {
             throw 'APK application ID, versionCode, or versionName does not match the expected release.'
           }
           $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -275,7 +297,7 @@ jobs:
             throw 'APK signer certificate does not match the trusted original Android certificate; publication stopped.'
           }
           "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Verified Android 2.0.37 APK; versionCode=$versionCode and trusted signing certificate."
+          Write-Host "Verified Android 2.0.38 APK; versionCode=$versionCode and trusted signing certificate."
 
       - name: Install Windows dependencies and run Windows regression suite
         working-directory: source/desktop-windows
@@ -292,7 +314,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.37.exe', 'dist/mukhbiri-setup-2.0.37.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.38.exe', 'dist/mukhbiri-setup-2.0.38.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -331,17 +353,18 @@ jobs:
         with:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
-          tag_name: v2.0.37
-          name: المخبري المتميز 2.0.37
+          tag_name: v2.0.38
+          name: المخبري المتميز 2.0.38
           body: |
-            تحديث المخبري المتميز 2.0.37:
-            - توحيد رقم التقارير بصيغة السنة/الرقم التسلسلي، مثل 2026/052.
-            - إتاحة تعديل رقم التقرير اليومي قبل الطباعة، مع منع التكرار وحفظ الرقم.
-            - إظهار تفاصيل التغييرات في سجل التحديثات وإشعار Windows.
-            - الحفاظ على الأرقام القديمة المحفوظة وعداد مستقل لكل نوع تقرير.
+            تحديث المخبري المتميز 2.0.38:
+            - إضافة مكتبة عربية تضم 29 مطوية توعوية و12 معلقة جدارية و14 ملصقاً للخزائن.
+            - قالب مطوية ثلاثية بستة أوجه ورسوم SVG مخصصة، مع معاينة وطباعة A4 وA3 وA2.
+            - تحسين استعادة البيانات ومصالحة النسخ الاحتياطية والأرشيف ومعالجة تعارض النسخ على Android وWindows.
+            - تعزيز اختبارات الطباعة والأرشفة والتعافي والتحقق من تطابق المنصتين.
+            - يتضمن أيضاً تحسينات ترقيم التقارير المنشورة سابقاً في 2.0.37.
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.37.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.37.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.38.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.38.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true
@@ -352,10 +375,10 @@ jobs:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
-          name: Android latest - 2.0.37
+          name: Android latest - 2.0.38
           body: |
-            تحديث Android 2.0.37 لتطبيق المخبري المتميز.
-            يتضمن ترقيم التقارير بصيغة السنة/الرقم، وتعديل رقم التقرير اليومي قبل الطباعة، وعرض تفاصيل التحديث.
+            تحديث Android 2.0.38 لتطبيق المخبري المتميز.
+            مكتبة عربية للمطويات والمعلقات وملصقات الخزائن، مع تحسينات الطباعة واستعادة البيانات والأرشيف.
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -382,18 +405,18 @@ jobs:
             const manifest = {
               appId: 'dz.mukhbiri.app',
               versionCode,
-              versionName: '2.0.37',
+              versionName: '2.0.38',
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
-              releaseNotes: 'ترقيم التقارير بصيغة السنة/الرقم التسلسلي، مثل 2026/052.\\n- تعديل رقم التقرير اليومي قبل الطباعة مع منع التكرار وحفظ التعديل.\\n- عرض تفاصيل تغييرات الإصدار في سجل التحديثات وإشعار Windows.\\n- الحفاظ على أرقام الوثائق القديمة والعدادات المستقلة.'
+              releaseNotes: 'إضافة مكتبة عربية تضم 29 مطوية و12 معلقة و14 ملصق خزانة، مع قالب ثلاثي بستة أوجه ورسوم SVG مخصصة.\n- تحسين معاينة وطباعة A4 وA3 وA2، وإظهار اسم مسؤول المخبر من الإعدادات.\n- تحسين استعادة البيانات ومصالحة النسخ الاحتياطية والأرشيف ومعالجة تعارض النسخ على Android وWindows.\n- تعزيز اختبارات الطباعة والأرشفة والتعافي وتطابق المنصتين.'
             };
             await github.rest.repos.createOrUpdateFileContents({
               owner: 'yasser3381',
               repo: 'mukhbiri-updates',
               path,
-              message: 'release(android): publish Mukhbiri 2.0.37 update manifest',
+              message: 'release(android): publish Mukhbiri 2.0.38 update manifest',
               sha: currentFile.sha,
               branch: 'main',
               content: Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64')
             });
-            core.info('Android 2.0.37 update manifest published.');
+            core.info('Android 2.0.38 update manifest published.');

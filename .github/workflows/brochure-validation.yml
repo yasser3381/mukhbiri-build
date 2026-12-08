@@ -1,6 +1,6 @@
 name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
-# The focused suite rechecks expanded Arabic safety copy and all brochure/poster/label PDF page layouts; test-only, no artifacts.
+# The focused suite checks expanded Arabic copy, topic-specific SVGs, and all brochure/poster/label PDF layouts; test-only, no artifacts.
 
 on:
   workflow_dispatch:

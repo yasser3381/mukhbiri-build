@@ -2,6 +2,7 @@ name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
 # Triggered for the 2026-12-08 cover-author attribution regression guard (section 53.15).
 # Also validates dedicated SVG artwork for laboratory preparation and the lab register (section 53.16).
+# Re-run focused regression after correcting exact-topic resolver precedence (section 53.17).
 # The focused suite rechecks synchronized Android/Windows hazard-specific SVGs and all PDF page layouts; test-only, no artifacts.
 
 on:

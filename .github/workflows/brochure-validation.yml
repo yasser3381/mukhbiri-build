@@ -1,6 +1,6 @@
 name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
-# The focused suite verifies A3 385mm, A4 reset after A3, and reduced A2 560mm fit in Chromium; test-only, no artifacts.
+# The focused suite verifies A3/A4/A2 fit and captures cabinet-label A4 pagination geometry; test-only, no artifacts.
 
 on:
   workflow_dispatch:

@@ -1,6 +1,6 @@
 name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
-# The focused suite also records Chromium poster geometry to diagnose any remaining A3 pagination overflow.
+# The focused suite verifies the corrected 385mm A3 poster fit plus A4/A2 pagination in Chromium; test-only, no artifacts.
 
 on:
   workflow_dispatch:

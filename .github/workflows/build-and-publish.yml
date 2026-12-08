@@ -5,6 +5,7 @@ name: Build and publish Mukhbiri 2.0.38
 # 2.0.38 release source: feature/brochure-trifold-template-2026-12-08; includes 55 Arabic library documents and hazard-specific SVG labels.
 # Re-run after aligning print-layout regression expectations with current A2/A3, QR-last-page, academic-year, and financial-inventory contracts (source test commit 9136b23).
 # 2.0.38 validation retry: include the corrected regression-suite commit 33c90104edd1b91eb9b3c75cd51dda9b473516b5 before signing or publishing.
+# 2.0.38 validation retry 2: assert dynamic A2/A3/A4 brochure print sizing and the shared equipment academic-numbering helper.
 # 2.0.35 regression correction: update stale print-layout assertions for the shared daily-report header and the redesigned exit/return and borrower fields; re-run full validation on the corrected source branch.
 # 2.0.33 regression correction: keep the test expectation aligned with the slightly larger 15px black-and-white banner.
 # 2.0.33 validation retry: fixed the viewport assertion to match the emitted inline geometry.

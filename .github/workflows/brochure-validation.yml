@@ -3,6 +3,7 @@ name: Validate private-source brochure trifold layout
 # Triggered for the 2026-12-08 cover-author attribution regression guard (section 53.15).
 # Also validates dedicated SVG artwork for laboratory preparation and the lab register (section 53.16).
 # Re-run focused regression after correcting exact-topic resolver precedence (section 53.17).
+# Revalidate corrosion-specific cabinet art and unknown-material stop labeling (section 53.18).
 # The focused suite rechecks synchronized Android/Windows hazard-specific SVGs and all PDF page layouts; test-only, no artifacts.
 
 on:

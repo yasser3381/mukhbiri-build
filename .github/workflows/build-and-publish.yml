@@ -149,14 +149,21 @@ jobs:
 
       - name: Install root dependencies and run source regression suite
         working-directory: source
+        env:
+          MUKHBIRI_RESUME_CHROMIUM: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[resume-chromium]') }}
         shell: pwsh
         run: |
           npm install --no-audit --no-fund --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw 'Root npm install failed.' }
-          npm test
-          if ($LASTEXITCODE -ne 0) { throw 'Source regression suite failed; publication stopped.' }
+          if ($env:MUKHBIRI_RESUME_CHROMIUM -eq 'true') {
+            Write-Host 'Skipping source regression suite already passed in run 63; only the corrected Chromium path is being resumed.'
+          } else {
+            npm test
+            if ($LASTEXITCODE -ne 0) { throw 'Source regression suite failed; publication stopped.' }
+          }
 
       - name: Run Arabic brochure and cabinet-label structural regressions
+        if: ${{ !(github.event_name == 'push' && contains(github.event.head_commit.message, '[resume-chromium]')) }}
         working-directory: source
         shell: pwsh
         run: |

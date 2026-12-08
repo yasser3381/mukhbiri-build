@@ -1,4 +1,4 @@
-name: Validate archive, print layout, and durable storage
+name: Validate archive, print layout, durable storage, and final-page QR
 
 on:
   workflow_dispatch:

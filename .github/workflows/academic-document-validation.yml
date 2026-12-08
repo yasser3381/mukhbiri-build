@@ -46,13 +46,14 @@ jobs:
       - name: Run focused numbering and archive regression tests
         working-directory: source
         run: |
-          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs desktop-windows/archive.test.js
+          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs desktop-windows/archive.test.js desktop-windows/backup.test.js
 
       - name: Verify Android and Windows shared module parity
         working-directory: source
         run: |
           cmp document-numbering.js desktop-windows/document-numbering.js
           cmp archive-core.js desktop-windows/archive-core.js
+          cmp backup-core.js desktop-windows/backup-core.js
           cmp archive-ui.js desktop-windows/archive-ui.js
 
       - name: Check embedded JavaScript syntax on both platforms

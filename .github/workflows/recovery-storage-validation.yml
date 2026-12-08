@@ -1,7 +1,7 @@
 name: Validate conflict recovery storage (Node only)
 # Validation-only trigger: no build, package, release, deployment, or artifact upload.
 # The isolated bridge test runs first to distinguish environment setup from cross-test effects.
-# Source validation checkpoint: 4cc88bec4e0d51aaa17829b40fde971a8008a3e1.
+# Regression coverage includes fail-closed handling of durable-storage read errors on Android and Windows.
 
 on:
   workflow_dispatch:

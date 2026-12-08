@@ -1,6 +1,6 @@
 name: Validate private-source brochure trifold layout
 # Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
-# The focused suite also verifies all 55 typed Arabic entries, including same-titled brochure and poster records.
+# The focused suite also records Chromium poster geometry to diagnose any remaining A3 pagination overflow.
 
 on:
   workflow_dispatch:

@@ -74,3 +74,5 @@ jobs:
           JSON.parse(fs.readFileSync('package.json', 'utf8'));
           JSON.parse(fs.readFileSync('desktop-windows/package.json', 'utf8'));
           NODE
+
+# Validate the expanded historical-print path and damage/exit/loan academic counters.

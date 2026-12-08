@@ -50,6 +50,11 @@ jobs:
         run: |
           node --check panels-ui.js
           node --check desktop-windows/panels-ui.js
+          node --check android-bridge.js
+          node --check pdf-export.js
+          node --check desktop-windows/pdf-export.js
+          node --check desktop-windows/main.js
+          node --check print-layout.test.js
 
       - name: Verify Android and Windows panel parity
         working-directory: source
@@ -68,9 +73,9 @@ jobs:
         working-directory: source
         run: node --check brochure-chromium.e2e.cjs
 
-      - name: Run existing brochure-only print regression tests
+      - name: Run brochure and A2/A3/A4 print regression tests
         working-directory: source
-        run: node --test --test-name-pattern='قالب المطويات المرجعي|معاينة المطوية على الهاتف' print-layout.test.js
+        run: node --test --test-name-pattern='قالب المطويات المرجعي|معاينة المطوية على الهاتف|اتجاه عمودي صريح' print-layout.test.js
 
       - name: Render the real brochure in Chromium and verify PDF pages
         working-directory: source

@@ -6,7 +6,7 @@ on:
       source_ref:
         description: Private source branch to validate
         required: true
-        default: de955b75daca08758343cdb4f20205c6c7d7c9ce
+        default: d19c13e3ffd3dab70ebf98895b330f575ef719a4
   push:
     branches: [main]
     paths:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: ${{ inputs.source_ref || 'de955b75daca08758343cdb4f20205c6c7d7c9ce' }}
+          ref: ${{ inputs.source_ref || 'd19c13e3ffd3dab70ebf98895b330f575ef719a4' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

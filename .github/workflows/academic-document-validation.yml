@@ -1,4 +1,4 @@
-name: Validate academic-year numbering and permanent archive
+name: Validate academic-year numbering, archive, and print layout
 
 on:
   workflow_dispatch:

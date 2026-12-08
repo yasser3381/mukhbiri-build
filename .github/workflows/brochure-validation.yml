@@ -63,6 +63,10 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.56.1 pdf-lib@1.17.1
           npx playwright install --with-deps chromium
 
+      - name: Check Chromium brochure harness syntax
+        working-directory: source
+        run: node --check brochure-chromium.e2e.cjs
+
       - name: Run existing brochure-only print regression tests
         working-directory: source
         run: node --test --test-name-pattern='قالب المطويات المرجعي|معاينة المطوية على الهاتف' print-layout.test.js

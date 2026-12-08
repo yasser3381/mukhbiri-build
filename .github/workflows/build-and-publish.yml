@@ -1,3 +1,4 @@
+# 2.0.38 retry after Windows suite fixes: source commits 047b525da8ed83f03eb692eca3927dc4b6fe5391 and 9475964a61726e6826eefc1bf5e4c48e6350d9c9.
 # 2.0.38 retry: re-run the complete source and Windows suites after correcting Windows-runner test paths and refreshing A2/A3, in-flow QR, and weekly schedule assertions (source head b4d5996a1d2805e2073dc06e9c55b7b0a1e6ef60).
 # Retry after development branch advanced beyond stale 236cdf2 checkout: 44414d2462a046d9e90f472b1471757c81d62bcf.
 # Retry Chromium after correcting the test timeout-helper syntax; prior passing suites remain skipped for this resume.

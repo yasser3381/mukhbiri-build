@@ -48,6 +48,7 @@ jobs:
         working-directory: source
         run: |
           status=0
+          node --test --test-name-pattern='Android يعرض أزواج نسخ التعارض المحفوظة للمالك دون كشف محتوى البيانات' bridge.test.js || status=1
           node --test bridge.test.js || status=1
           node --test desktop-windows/data-store.test.js || status=1
           node --test android-backup-entry.test.js || status=1

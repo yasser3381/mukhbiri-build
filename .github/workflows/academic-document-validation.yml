@@ -62,7 +62,7 @@ jobs:
           const fs = require('node:fs');
           for (const file of ['index.html', 'desktop-windows/index.html']) {
             const html = fs.readFileSync(file, 'utf8');
-            const scripts = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+            const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
               .map(match => match[1]).filter(source => source.trim());
             scripts.forEach((source, index) => new Function(source));
             console.log(file + ': ' + scripts.length + ' inline scripts parsed');

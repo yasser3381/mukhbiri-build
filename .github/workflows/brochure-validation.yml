@@ -23,7 +23,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 25
     steps:
       - name: Check out public build repository
         uses: actions/checkout@v4

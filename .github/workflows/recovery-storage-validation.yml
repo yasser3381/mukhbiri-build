@@ -1,4 +1,5 @@
 name: Validate conflict recovery storage (Node only)
+# Validation-only trigger: no build, package, release, deployment, or artifact upload.
 
 on:
   workflow_dispatch:

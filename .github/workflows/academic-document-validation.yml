@@ -6,7 +6,7 @@ on:
       source_ref:
         description: Private source branch or commit to validate
         required: true
-        default: c786fdd878a3a25965df5b1eec48fd805f72767d
+        default: 0e20716fa2bbedc6a7cf10b9107f2ce3afc270e5
   push:
     branches: [main]
     paths:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: ${{ inputs.source_ref || 'c786fdd878a3a25965df5b1eec48fd805f72767d' }}
+          ref: ${{ inputs.source_ref || '0e20716fa2bbedc6a7cf10b9107f2ce3afc270e5' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -46,7 +46,7 @@ jobs:
       - name: Run focused numbering and archive regression tests
         working-directory: source
         run: |
-          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs android-backup-entry.test.js desktop-windows/archive.test.js desktop-windows/backup.test.js
+          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs android-backup-entry.test.js desktop-windows/archive.test.js desktop-windows/backup.test.js print-layout.test.js
 
       - name: Verify Android and Windows shared module parity
         working-directory: source

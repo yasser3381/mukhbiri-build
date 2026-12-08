@@ -46,7 +46,7 @@ jobs:
       - name: Run focused numbering and archive regression tests
         working-directory: source
         run: |
-          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs desktop-windows/archive.test.js desktop-windows/backup.test.js
+          node --test document-numbering.test.js daily-report-academic-numbering.test.cjs academic-document-numbering.test.cjs android-backup-entry.test.js desktop-windows/archive.test.js desktop-windows/backup.test.js
 
       - name: Verify Android and Windows shared module parity
         working-directory: source

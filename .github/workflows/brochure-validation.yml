@@ -1,0 +1,59 @@
+name: Validate private-source brochure trifold layout
+# Test-only workflow. It checks the selected private development branch and never builds or publishes binaries.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private source branch or commit to validate
+        required: true
+        default: feature/brochure-trifold-template-2026-12-08
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/brochure-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brochure-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out public build repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private application source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: ${{ inputs.source_ref || 'feature/brochure-trifold-template-2026-12-08' }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check panel JavaScript syntax
+        working-directory: source
+        run: |
+          node --check panels-ui.js
+          node --check desktop-windows/panels-ui.js
+
+      - name: Verify Android and Windows panel parity
+        working-directory: source
+        run: cmp --silent panels-ui.js desktop-windows/panels-ui.js
+
+      - name: Run print and brochure regression suite
+        working-directory: source
+        run: node --test print-layout.test.js

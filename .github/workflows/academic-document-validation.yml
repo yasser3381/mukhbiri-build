@@ -6,7 +6,7 @@ on:
       source_ref:
         description: Private source branch to validate
         required: true
-        default: 0f3249024ebd7245f685f0d2a6eb23e035262c21
+        default: 08c86448abd18c8a326c813a179857b462e15069
   push:
     branches: [main]
     paths:

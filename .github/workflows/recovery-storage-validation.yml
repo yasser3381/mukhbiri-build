@@ -1,0 +1,51 @@
+name: Validate conflict recovery storage (Node only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private source branch or commit to validate
+        required: true
+        default: fix/startup-data-reconciliation-2026-12-08
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/recovery-storage-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recovery-storage-validation
+  cancel-in-progress: false
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out public validation repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private development source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: ${{ inputs.source_ref || 'fix/startup-data-reconciliation-2026-12-08' }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run only the three pending recovery tests
+        working-directory: source
+        run: |
+          node --test bridge.test.js
+          node --test desktop-windows/data-store.test.js
+          node --test android-backup-entry.test.js

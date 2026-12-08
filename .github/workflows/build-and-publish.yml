@@ -3,6 +3,7 @@
 name: Build and publish Mukhbiri 2.0.38
 # 2.0.38: Arabic brochure/poster/cabinet-label library plus Android/Windows recovery and print improvements; publish only after full regression and Chromium/PDF checks pass.
 # 2.0.38 release source: feature/brochure-trifold-template-2026-12-08; includes 55 Arabic library documents and hazard-specific SVG labels.
+# 2.0.38 validation retry: source branch now includes the corrected A2/A3 and independent academic-numbering regression assertions.
 # Re-run after aligning print-layout regression expectations with current A2/A3, QR-last-page, academic-year, and financial-inventory contracts (source test commit 9136b23).
 # 2.0.38 validation retry: include the final print-size and independent equipment-numbering assertion fixes from source commit bdb8a02e5c0a1a4a352a1f7a1e9ae7aa31d51376 before signing or publishing.
 # 2.0.38 validation retry 2: assert dynamic A2/A3/A4 brochure print sizing and the shared equipment academic-numbering helper.

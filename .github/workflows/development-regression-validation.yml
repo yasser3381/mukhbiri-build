@@ -97,6 +97,12 @@ jobs:
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop regression suite failed." }
 
+      - name: Install QR decoder for multi-page PDF validation
+        working-directory: source
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund jsqr@1.4.0
+          if ($LASTEXITCODE -ne 0) { throw "QR decoder installation failed." }
+
       - name: Install Chromium for rendered Windows print-preview validation
         working-directory: source
         timeout-minutes: 12
@@ -112,6 +118,13 @@ jobs:
         run: |
           node desktop-windows/print-preview.chromium.e2e.cjs
           if ($LASTEXITCODE -ne 0) { throw "Windows print-preview browser validation failed." }
+
+      - name: Render multi-page PDF and decode the bottom-right QR on every page
+        working-directory: source
+        timeout-minutes: 15
+        run: |
+          node desktop-windows/pdf-qr-multipage.chromium.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Multi-page PDF QR placement validation failed." }
 
       - name: Parse inline scripts in Android and Windows interfaces
         working-directory: source

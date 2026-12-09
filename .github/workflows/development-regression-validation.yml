@@ -1,3 +1,4 @@
+# 2026-12-09: Retry after updating print-layout regression assertion for the optional edited-document exclusion ID in commitAcademic. Test-only; no release.
 # 2026-12-09: Retry after updating lifecycle-history test extraction to follow the searchable operations renderer signature. Test-only; no release.
 # 2026-12-09: Retry full regression after updating numbering assertions for edit-aware IDs and removing brittle daily-handler extraction; includes searchable exit/loan archive edit/print/delete implementation. Test-only; no release.
 # 2026-12-09: Revalidate current source after adding edit/print/delete management for exit and loan records, preserving lifecycle state and non-reused numbers; includes corrected daily archive test boundary. Test-only; no release.

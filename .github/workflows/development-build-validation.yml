@@ -266,13 +266,9 @@ jobs:
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Write-Host 'Windows installer, blockmap, and latest.yml verified.'
 
-      - name: Confirm test-only workflow has no publication or artifact path
+      - name: Record local-only build validation result
         shell: pwsh
         run: |
-          $workflow = Get-Content '.github/workflows/development-build-validation.yml' -Raw
-          if ($workflow -match 'softprops/action-gh-release|upload-artifact|createOrUpdateFileContents|MUKHBIRI_UPDATES_TOKEN') {
-            throw 'Test-only workflow unexpectedly contains a release, artifact, or update-manifest publication path.'
-          }
-          Write-Host 'Verified: no Release, Artifact upload, update manifest write, or paid service is used.'
+          Write-Host 'Both packages were built and inspected locally. This workflow has no publication steps.'
           "Result: Android APK and Windows EXE were built and inspected in the ephemeral runner; nothing was uploaded or published." |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

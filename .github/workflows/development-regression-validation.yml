@@ -117,6 +117,49 @@ jobs:
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Root regression suite failed." }
 
+      - name: Set up Java for Android compile validation
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK for native compile validation
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned Android SDK packages
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed." }
+
+      - name: Generate Android project and stage native plugins without signing material
+        working-directory: source
+        run: |
+          npm run prepare-www
+          if ($LASTEXITCODE -ne 0) { throw "Preparing Android web assets failed." }
+          npx cap add android
+          if ($LASTEXITCODE -ne 0) { throw "Capacitor Android project generation failed." }
+          if (Test-Path "mukhbiri.keystore") {
+            Remove-Item -LiteralPath "mukhbiri.keystore" -Force
+            Write-Host "Removed any repository key file from this test-only runner before native staging."
+          }
+          npx cap sync android
+          if ($LASTEXITCODE -ne 0) { throw "Capacitor Android sync failed." }
+          node post-sync.js
+          if ($LASTEXITCODE -ne 0) { throw "Android native plugin staging failed." }
+
+      - name: Compile Android app and instrumentation test sources (no APK packaging)
+        working-directory: source
+        run: |
+          Push-Location android
+          try {
+            & .\gradlew.bat --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac
+            if ($LASTEXITCODE -ne 0) { throw "Android app or instrumentation source compilation failed." }
+          } finally {
+            Pop-Location
+          }
+
       - name: Install locked Windows desktop dependencies
         working-directory: source/desktop-windows
         run: |

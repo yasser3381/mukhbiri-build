@@ -35,7 +35,7 @@ on:
       source_ref:
         description: Private application branch or commit to validate
         required: true
-        default: feature/document-archive-numbering-print-ux-2026-12-09
+        default: feature/lan-sync-direct-wifi-2026-12-09
         type: string
   push:
     branches: [main]

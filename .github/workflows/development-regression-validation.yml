@@ -1,3 +1,4 @@
+# Retry source regression after making the daily-report deletion sequence assertion independent of UI block formatting.
 name: Development regression validation (private source, no release)
 
 on:

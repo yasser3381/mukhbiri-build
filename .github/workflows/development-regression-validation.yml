@@ -10,6 +10,7 @@
 # Retry after synchronizing stale report-number and activity-print assertions with the current source contracts.
 # Retry source regression after making the daily-report deletion sequence assertion independent of UI block formatting.
 # 2026-12-09: Re-run after updating the Windows preview spacing test to assert the immediate summary-click adjustment and deferred toggle layout; source commit 22d055ba13d3e8b807a7dbd283217874b9739e23. Test-only; no release.
+# 2026-12-09: Validate lifecycle-history compatibility fix for partial legacy exit/loan histories; source branch includes Android/Windows parity and runtime regression coverage. Test-only; no release.
 name: Development regression validation (private source, no release)
 
 on:

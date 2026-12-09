@@ -67,7 +67,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: ${{ inputs.source_ref || 'feature/document-archive-numbering-print-ux-2026-12-09' }}
+          ref: ${{ inputs.source_ref || 'feature/lan-sync-direct-wifi-2026-12-09' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

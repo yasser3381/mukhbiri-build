@@ -1,4 +1,4 @@
-# 2026-12-09: Validate searchable daily archive actions, first-activity numbering, read-only printing, and Android/Windows parity; source test commit 4bc8fe351ba8b2cb5cdaddfaf7e827f39a1ffc85. Test-only; no release.
+# 2026-12-09: Re-run source regression after correcting daily print-function test boundary; source test commit 5a0cf1cb29ad03082978abf62f92276544385f55. Test-only; no release.
 # 2026-12-09: Retry lifecycle-history compatibility validation after correcting the test helper's extraction boundary; source commit c34524b40087e92f0e2d35829e154fee84afd5fc. Test-only; no release.
 # Extend Windows Chromium validation to generate a real multi-page PDF and decode its QR from every page's bottom-right corner.
 # Retry after fixing the advanced-toolbar spacing regression and reading live print CSS from its generated style elements.

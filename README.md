@@ -17,11 +17,23 @@ Public repository dedicated to controlled, free GitHub Actions validation, Andro
 - Update the Android live manifest only after both platform binaries have been uploaded successfully and the new versionCode has been verified as strictly increasing.
 - Do not publish a release from an unvalidated branch or change the stable application version outside the agreed release plan.
 
-## Current verified release
+## Latest verified public release
 
-- Latest published version: `2.0.35`.
-- Build workflow: `.github/workflows/build-and-publish.yml`.
-- QR/PDF validation workflow: `.github/workflows/chromium-validation.yml` (test-only; never publishes).
-- Public update repository: https://github.com/yasser3381/mukhbiri-updates
+- Latest published version: `2.0.38` (verified from successful build-and-publish run #67 on 2026-12-08).
+- Android update manifest: [android-latest.json](https://raw.githubusercontent.com/yasser3381/mukhbiri-updates/main/android-latest.json).
+- Android APK: [direct download](https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk).
+- Windows release: [v2.0.38](https://github.com/yasser3381/mukhbiri-updates/releases/tag/v2.0.38).
+- Successful publication run: [GitHub Actions #67](https://github.com/yasser3381/mukhbiri-build/actions/runs/48177363365).
 
-Never commit application source archives, signing keystores, credentials, access tokens, or other secrets to this public repository.
+## Workflows
+
+- `.github/workflows/build-and-publish.yml`: controlled Android/Windows build, signing, and direct publication to `mukhbiri-updates`. Run only after source review and all required validations.
+- `.github/workflows/development-regression-validation.yml`: manually selected private source branch regression checks; test-only, no package or release publication.
+- `.github/workflows/development-build-validation.yml`: development build validation; inspect its inputs and safeguards before use.
+- `.github/workflows/sync-v2-source-validation.yml`: Sync v2 JSON Schema and synthetic contract tests; test-only.
+- `.github/workflows/chromium-validation.yml`: Chromium validation; test-only.
+- `.github/workflows/academic-document-validation.yml`, `.github/workflows/brochure-validation.yml`, `.github/workflows/navigation-smoke.yml`, and `.github/workflows/recovery-storage-validation.yml`: focused validation workflows.
+
+## Security
+
+Never commit application source archives, signing keystores, credentials, access tokens, or other secrets to this public repository. The private source checkout and publication credentials must remain in GitHub Actions secrets. Keep the source repository private; this public build repository is the intended free CI/build/publish path.

@@ -1,3 +1,4 @@
+# Retry with rendered Chromium coverage for the production Windows print-preview toolbar and paper controls.
 # Retry after updating the Windows smoke and print-layout tests for the current top-toolbar and numbering behavior.
 # Retry after aligning the final daily-numbering regression assertion with the persisted allocation contract.
 # Retry after synchronizing stale report-number and activity-print assertions with the current source contracts.

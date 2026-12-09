@@ -2,6 +2,7 @@
 # Retry after fixing the advanced-toolbar spacing regression and reading live print CSS from its generated style elements.
 # Retry Chromium preview after waiting for the details-toggle layout event.
 # Retry Chromium preview validation with subpixel-tolerant CSS dimension checks.
+# 2026-12-09: Revalidate private source commit 76aa47044e0194930b46dcf71f9d80e305fd2c55 after the advanced-toolbar spacing correction; test-only, no release.
 # Retry after correcting the A3 landscape paper dimensions in the Chromium preview assertion.
 # Retry with rendered Chromium coverage for the production Windows print-preview toolbar and paper controls.
 # Retry after updating the Windows smoke and print-layout tests for the current top-toolbar and numbering behavior.

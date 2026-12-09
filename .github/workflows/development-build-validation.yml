@@ -1,4 +1,4 @@
-# 2026-12-09: Rebuild signed Android and Windows packages locally after the latest lifecycle-history and legacy equipment edit fixes passed full regression. No upload, release, update, or manifest change.
+# 2026-12-09: Run local Android/Windows package validation only after full regression #48372815151 passed (483 root tests, Windows, Chromium print preview, five-page PDF QR). Keep version 2.0.38; no upload, release, update, or manifest change.
 name: Development build validation (Android and Windows, no release)
 
 # Test-only package build on the public runner. Never uploads, publishes, or changes update manifests.

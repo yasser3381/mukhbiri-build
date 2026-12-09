@@ -1,3 +1,4 @@
+# Retry after fixing the advanced-toolbar spacing regression and reading live print CSS from its generated style elements.
 # Retry Chromium preview after waiting for the details-toggle layout event.
 # Retry Chromium preview validation with subpixel-tolerant CSS dimension checks.
 # Retry after correcting the A3 landscape paper dimensions in the Chromium preview assertion.

@@ -1,4 +1,4 @@
-# 2026-12-09: Revalidate Android/Windows package generation on current private source after the lifecycle-history compatibility fix; build only, no upload, release, or update-manifest change.
+# 2026-12-09: Revalidate signed Android APK and Windows installer locally after daily report archive and exit/loan document management changes; source branch feature/document-archive-numbering-print-ux-2026-12-09. No artifact upload, release, update, or manifest change.
 name: Development build validation (Android and Windows, no release)
 
 # Test-only package build on the public runner. Never uploads, publishes, or changes update manifests.

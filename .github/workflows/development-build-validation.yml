@@ -1,3 +1,4 @@
+# 2026-12-09: Revalidate Android/Windows package generation on current private source after the lifecycle-history compatibility fix; build only, no upload, release, or update-manifest change.
 name: Development build validation (Android and Windows, no release)
 
 # Test-only package build on the public runner. Never uploads, publishes, or changes update manifests.

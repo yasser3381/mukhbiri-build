@@ -68,6 +68,17 @@ jobs:
           path: source
           persist-credentials: false
 
+      - name: Record exact private source revision under test
+        working-directory: source
+        run: |
+          $sourceCommit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sourceCommit)) {
+            throw "Could not identify the checked-out private source revision."
+          }
+          "Private source revision under test: $sourceCommit" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host "Validating private source commit $sourceCommit"
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

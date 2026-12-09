@@ -1,0 +1,278 @@
+name: Development build validation (Android and Windows, no release)
+
+# Test-only package build on the public runner. Never uploads, publishes, or changes update manifests.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/development-build-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-development-build-validation
+  cancel-in-progress: false
+
+jobs:
+  build-validation:
+    if: github.actor == 'yasser3381' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      MUKHBIRI_KS_PASSWORD: ${{ secrets.MUKHBIRI_KS_PASSWORD }}
+      EXPECTED_CERT_SHA256: "0D:F7:82:A1:62:32:63:A9:E1:73:FD:CD:6A:20:DC:F5:AA:50:01:EA:93:B3:F9:EB:08:65:BD:62:9B:12:30:A9"
+
+    steps:
+      - name: Check out public build workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out current private development source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/document-archive-numbering-print-ux-2026-12-09
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out original Android signing-key snapshot from private history
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: 236cdf262c62dacf078c928b057c064b15e71971
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: signing-key-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned Android SDK packages
+        shell: pwsh
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          if ($LASTEXITCODE -ne 0) { throw 'Android SDK package installation failed.' }
+
+      - name: Validate source version and signing inputs
+        working-directory: source
+        shell: pwsh
+        env:
+          MUKHBIRI_SOURCE_READ_TOKEN: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sharedVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $windowsVersion = (Get-Content desktop-windows/package.json -Raw | ConvertFrom-Json).version
+          if ($sharedVersion -ne '2.0.38' -or $windowsVersion -ne $sharedVersion) {
+            throw "Expected protected baseline 2.0.38 in both packages; found $sharedVersion / $windowsVersion."
+          }
+          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KS_PASSWORD)) {
+            throw 'MUKHBIRI_KS_PASSWORD is missing; signed Android build is not permitted.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
+            throw 'Private source checkout token is missing.'
+          }
+          $key = Join-Path $env:GITHUB_WORKSPACE 'signing-key-source/mukhbiri.keystore'
+          if (!(Test-Path $key) -or (Get-Item $key).Length -lt 1000) {
+            throw 'Original Android signing key is missing or unexpectedly small.'
+          }
+          Write-Host "Validated source version $sharedVersion and presence of the original signing-key snapshot."
+
+      - name: Install root dependencies and run complete source regressions
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          if ($LASTEXITCODE -ne 0) { throw 'Root dependency installation failed.' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'Root regression suite failed; package build stopped.' }
+
+      - name: Prepare Android web assets
+        working-directory: source
+        shell: pwsh
+        run: |
+          npm run prepare-www
+          if ($LASTEXITCODE -ne 0) { throw 'Preparing Android web assets failed.' }
+
+      - name: Generate Android platform
+        working-directory: source
+        shell: pwsh
+        run: |
+          npx cap add android
+          if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android project generation failed.' }
+
+      - name: Restore original Android signing key into temporary workspace
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $keySource = Join-Path $PWD 'signing-key-source/mukhbiri.keystore'
+          if (!(Test-Path $keySource)) { throw 'Original Android signing key was not found.' }
+          Copy-Item -LiteralPath $keySource -Destination (Join-Path $PWD 'source/mukhbiri.keystore') -Force
+          Remove-Item -LiteralPath (Join-Path $PWD 'signing-key-source') -Recurse -Force
+          Write-Host 'Original signing key restored to the ephemeral runner workspace; historical checkout removed.'
+
+      - name: Synchronize Android and enforce trusted release signing
+        working-directory: source
+        env:
+          MUKHBIRI_REQUIRE_RELEASE_SIGNING: '1'
+        shell: pwsh
+        run: |
+          npx cap sync android
+          if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android sync failed.' }
+          node post-sync.js
+          if ($LASTEXITCODE -ne 0) { throw 'Android setup or trusted signing-certificate validation failed.' }
+
+      - name: Build signed Android APK (local validation only)
+        working-directory: source
+        shell: pwsh
+        run: |
+          Push-Location android
+          try {
+            & .\gradlew.bat --no-daemon assembleRelease
+            if ($LASTEXITCODE -ne 0) { throw 'Android Release build failed.' }
+          } finally {
+            Pop-Location
+          }
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          if (!(Test-Path $apk)) { throw 'Signed Android APK was not generated.' }
+
+      - name: Remove temporary Android signing key
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          foreach ($key in @(
+            (Join-Path $PWD 'source/mukhbiri.keystore'),
+            (Join-Path $PWD 'source/android/app/mukhbiri.keystore')
+          )) {
+            if (Test-Path $key) {
+              Remove-Item -LiteralPath $key -Force
+              Write-Host 'Temporary signing-key copy removed.'
+            }
+          }
+          $historical = Join-Path $PWD 'signing-key-source'
+          if (Test-Path $historical) {
+            Remove-Item -LiteralPath $historical -Recurse -Force
+          }
+
+      - name: Verify Android APK version and trusted signature
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          if (!(Test-Path $apk)) { throw 'Android APK is missing.' }
+          if ((Get-Item $apk).Length -lt 100000) { throw 'Android APK is unexpectedly small.' }
+
+          $html = Get-Content 'www/index.html' -Raw
+          $codeMatch = [regex]::Match($html, 'window\.MUKHBIRI_VERSION_CODE\s*=\s*(\d+)')
+          if (!$codeMatch.Success) { throw 'Embedded Android versionCode is missing.' }
+          $versionCode = [int64]$codeMatch.Groups[1].Value
+          if ($versionCode -lt 1) { throw 'Android versionCode is invalid.' }
+
+          $aapt = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/aapt.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$aapt) { throw 'aapt.exe was not found.' }
+          $badging = (& $aapt.FullName dump badging $apk | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
+          $meta = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
+          if (!$meta.Success -or $meta.Groups[1].Value -ne 'dz.mukhbiri.app' -or
+              [int64]$meta.Groups[2].Value -ne $versionCode -or $meta.Groups[3].Value -ne '2.0.38') {
+            throw 'APK application ID, versionCode, or versionName does not match the protected source.'
+          }
+
+          $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$signer) { throw 'apksigner.bat was not found.' }
+          $signatureFile = Join-Path $env:RUNNER_TEMP 'mukhbiri-apk-signature.txt'
+          & $signer.FullName verify --verbose --print-certs $apk *> $signatureFile
+          if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
+          $signature = Get-Content $signatureFile -Raw
+          $fingerprint = [regex]::Match($signature, '(?im)^\s*(?:V[0-9.]+\s+)?Signer(?:\s*#?1)?\s*:?\s+certificate\s+SHA-256\s+digest\s*:\s*([0-9A-F:]{64,95})')
+          if (!$fingerprint.Success) { throw 'Could not parse APK signer SHA-256 digest.' }
+          $normalize = { param($value) ($value -replace ':','').ToUpperInvariant() }
+          $actual = & $normalize $fingerprint.Groups[1].Value
+          $expected = & $normalize $env:EXPECTED_CERT_SHA256
+          if ($actual -ne $expected) { throw 'APK signer does not match the trusted original certificate.' }
+
+          $apkHash = (Get-FileHash $apk -Algorithm SHA256).Hash
+          $apkSize = (Get-Item $apk).Length
+          "APK: version 2.0.38; versionCode $versionCode; $apkSize bytes; SHA-256 $apkHash; trusted certificate verified." |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host 'Android package version, app ID, and original signing certificate verified.'
+
+      - name: Install Windows dependencies and run complete Windows regressions
+        working-directory: source/desktop-windows
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Windows dependency installation failed.' }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw 'Windows regression suite failed; package build stopped.' }
+
+      - name: Build Windows installer without publishing
+        working-directory: source/desktop-windows
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
+          $required = @(
+            'dist/mukhbiri-setup-2.0.38.exe',
+            'dist/mukhbiri-setup-2.0.38.exe.blockmap',
+            'dist/latest.yml'
+          )
+          foreach ($file in $required) {
+            if (!(Test-Path $file)) { throw "Required Windows build output is missing: $file" }
+          }
+
+      - name: Verify Windows installer version and build outputs
+        working-directory: source/desktop-windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'dist/mukhbiri-setup-2.0.38.exe'
+          $blockmap = 'dist/mukhbiri-setup-2.0.38.exe.blockmap'
+          $latest = Get-Content 'dist/latest.yml' -Raw
+          if ($latest -notmatch '(?m)^version:\s*2\.0\.38\s*$') {
+            throw 'latest.yml does not describe Windows version 2.0.38.'
+          }
+          if ($latest -notmatch 'mukhbiri-setup-2\.0\.38\.exe') {
+            throw 'latest.yml does not reference the expected Windows installer.'
+          }
+          foreach ($file in @($exe, $blockmap)) {
+            if ((Get-Item $file).Length -lt 1000) { throw "Build output is unexpectedly small: $file" }
+          }
+          $exeInfo = (Get-Item $exe).VersionInfo
+          if ($exeInfo.ProductVersion -and $exeInfo.ProductVersion -notmatch '^2\.0\.38') {
+            throw "Windows installer ProductVersion is unexpected: $($exeInfo.ProductVersion)"
+          }
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $exeSize = (Get-Item $exe).Length
+          "Windows: version 2.0.38; $exeSize bytes; SHA-256 $exeHash; NSIS installer and blockmap verified." |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host 'Windows installer, blockmap, and latest.yml verified.'
+
+      - name: Confirm test-only workflow has no publication or artifact path
+        shell: pwsh
+        run: |
+          $workflow = Get-Content '.github/workflows/development-build-validation.yml' -Raw
+          if ($workflow -match 'softprops/action-gh-release|upload-artifact|createOrUpdateFileContents|MUKHBIRI_UPDATES_TOKEN') {
+            throw 'Test-only workflow unexpectedly contains a release, artifact, or update-manifest publication path.'
+          }
+          Write-Host 'Verified: no Release, Artifact upload, update manifest write, or paid service is used.'
+          "Result: Android APK and Windows EXE were built and inspected in the ephemeral runner; nothing was uploaded or published." |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

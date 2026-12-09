@@ -1,4 +1,4 @@
-# 2026-12-10: Retry full regression after fixing Node 22 public KeyObject handling in LAN peer-store fixtures; source branch head f17f5fecb11dd9be288552cf786cf459d69065c6. Test-only; no release.
+# 2026-12-10: Revalidate after fixing Node 22 KeyObject fixtures, Windows LAN IPC sync/async rejection assertion, and Android RFC7638 instrumentation-vector serialization; source branch head 9c355b7a6408afb823d11a911446ae48605bba65. Test-only; no release.
 # 2026-12-09: Validate the new Android/Windows top-bar manual sync control and shared client parity; full regression, test-only, no release.
 # 2026-12-09: Include simulated two-device sync integration coverage for initial sync, one-sided changes, deletions, conflicts and stale-SHA races; test-only, no release.
 # 2026-12-09: Correct the simulated browser assertion to verify the deferred post-apply reload timer; test-only, no release.

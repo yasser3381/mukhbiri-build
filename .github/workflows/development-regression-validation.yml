@@ -1,3 +1,4 @@
+# 2026-12-09: Validate latest-decision lifecycle rendering and editing of legacy exit/loan records whose assets are no longer in the live register; includes regression coverage. Test-only; no release.
 # 2026-12-09: Retry Windows desktop suite after making the daily numbering parity test resolve fixtures relative to __dirname, avoiding nested desktop-windows paths. Test-only; no release.
 # 2026-12-09: Retry after updating print-layout regression assertion for the optional edited-document exclusion ID in commitAcademic. Test-only; no release.
 # 2026-12-09: Retry after updating lifecycle-history test extraction to follow the searchable operations renderer signature. Test-only; no release.

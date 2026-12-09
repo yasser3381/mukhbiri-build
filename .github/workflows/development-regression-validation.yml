@@ -92,6 +92,22 @@ jobs:
           npm test
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop regression suite failed." }
 
+      - name: Install Chromium for rendered Windows print-preview validation
+        working-directory: source
+        timeout-minutes: 12
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '120000'
+        run: |
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE -ne 0) { throw "Chromium installation failed." }
+
+      - name: Render and validate the Windows print preview in Chromium
+        working-directory: source
+        timeout-minutes: 15
+        run: |
+          node desktop-windows/print-preview.chromium.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Windows print-preview browser validation failed." }
+
       - name: Parse inline scripts in Android and Windows interfaces
         working-directory: source
         run: |

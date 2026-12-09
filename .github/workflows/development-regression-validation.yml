@@ -1,4 +1,5 @@
 # 2026-12-09: Validate the new Android/Windows top-bar manual sync control and shared client parity; full regression, test-only, no release.
+# 2026-12-09: Include simulated two-device sync integration coverage for initial sync, one-sided changes, deletions, conflicts and stale-SHA races; test-only, no release.
 # 2026-12-09: Revalidate private source after repairing escaped-newline formatting in the archived exit/loan print regression test; test-only, no release.
 # 2026-12-09: Run full source/Windows/Chromium/PDF regression after serial-only numbering fix and Android/Windows module parity repair; test-only, no release.
 # 2026-12-09: Revalidate archived-document HTML allowlist sanitization on Android and Windows; test-only, no release.

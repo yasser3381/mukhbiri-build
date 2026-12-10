@@ -1,4 +1,4 @@
-# 2026-12-10: Revalidate after fixing Node 22 KeyObject fixtures, Windows LAN IPC sync/async rejection assertion, and Android RFC7638 instrumentation-vector serialization; source branch head 9c355b7a6408afb823d11a911446ae48605bba65. Test-only; no release.
+# 2026-12-10: Validate 2.0.39 source and the initial causal LAN sync v2 engine (operations, ancestry, tombstones, conflicts and integrity) alongside Android/Windows regressions. Test-only; no release.
 # 2026-12-09: Validate the new Android/Windows top-bar manual sync control and shared client parity; full regression, test-only, no release.
 # 2026-12-09: Include simulated two-device sync integration coverage for initial sync, one-sided changes, deletions, conflicts and stale-SHA races; test-only, no release.
 # 2026-12-09: Correct the simulated browser assertion to verify the deferred post-apply reload timer; test-only, no release.
@@ -94,8 +94,8 @@ jobs:
         run: |
           $sharedVersion = node -p "require('./package.json').version"
           $desktopVersion = node -p "require('./desktop-windows/package.json').version"
-          if ($sharedVersion -ne "2.0.38" -or $desktopVersion -ne $sharedVersion) {
-            throw "Expected matching protected version 2.0.38; found $sharedVersion / $desktopVersion."
+          if ($sharedVersion -ne "2.0.39" -or $desktopVersion -ne $sharedVersion) {
+            throw "Expected matching protected version 2.0.39; found $sharedVersion / $desktopVersion."
           }
           Write-Host "Validating source version $sharedVersion. This workflow cannot publish or change releases."
 

@@ -308,6 +308,13 @@ jobs:
           npx cap add android
           npx cap sync android
           node post-sync.js
+          # Remove only Capacitor's generated sample smoke test: it hard-codes
+          # com.getcapacitor.app and fails for the real dz.mukhbiri.app ID.
+          sample_test="$(find app/src/androidTest -name 'ExampleInstrumentedTest.java' -print -quit)"
+          if [ -n "$sample_test" ]; then
+            rm -- "$sample_test"
+            echo "Removed generated Capacitor useAppContext sample; project-specific instrumentation tests remain."
+          fi
 
       - name: Compile Android app and instrumentation test sources
         working-directory: source/android

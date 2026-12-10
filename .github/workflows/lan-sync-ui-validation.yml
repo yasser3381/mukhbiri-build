@@ -1,0 +1,74 @@
+name: LAN sync UI validation (test only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/lan-sync-ui-validation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-lan-sync-ui-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.actor == 'yasser3381'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out public build workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out current private LAN development branch
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/lan-sync-direct-wifi-2026-12-09
+          token: \${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Record exact source revision
+        working-directory: source
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { throw "Could not identify source revision." }
+          "Source revision: $sha" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate shared LAN UI syntax and contract
+        working-directory: source
+        run: |
+          node --check lan-sync-ui.js
+          if ($LASTEXITCODE -ne 0) { throw "LAN UI syntax check failed." }
+          node --test lan-sync-ui.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw "LAN UI contract tests failed." }
+
+      - name: Install Windows desktop dependencies
+        working-directory: source/desktop-windows
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "Windows dependencies failed to install." }
+
+      - name: Run Windows desktop regression suite
+        working-directory: source/desktop-windows
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "Windows desktop regression suite failed." }
+
+      - name: Confirm test-only workflow
+        run: |
+          Write-Host "Validation only: no installer, APK, signing, artifact upload, release, or update manifest was produced."

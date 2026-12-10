@@ -256,7 +256,7 @@ jobs:
 
   android-emulator-lan-instrumentation:
     if: github.actor == 'yasser3381' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
       - name: Check out public build workflow repository

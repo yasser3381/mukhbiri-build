@@ -310,7 +310,7 @@ jobs:
           node post-sync.js
           # Remove only Capacitor's generated sample smoke test: it hard-codes
           # com.getcapacitor.app and fails for the real dz.mukhbiri.app ID.
-          sample_test="$(find app/src/androidTest -name 'ExampleInstrumentedTest.java' -print -quit)"
+          sample_test="$(find android/app/src/androidTest -name 'ExampleInstrumentedTest.java' -print -quit)"
           if [ -n "$sample_test" ]; then
             rm -- "$sample_test"
             echo "Removed generated Capacitor useAppContext sample; project-specific instrumentation tests remain."

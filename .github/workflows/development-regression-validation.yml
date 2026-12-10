@@ -1,4 +1,4 @@
-# 2026-12-10: Validate durable Sync v2 journal core and regression coverage on private source commit eb6c4cdca7dd5170b52e5dbb621c462614239d21. Test-only; no APK, EXE, artifacts, release, or manifest publication.
+# 2026-12-10: Full regression for replica journal remote import/export, causal conflicts, and idempotent envelope handling. Source ddebc1d0925c6d4736edd12e35cf14b19e5421d6. Test-only; no package or release.
 # 2026-12-10: Re-run pre-merge invariants suite after adding a valid asset-key mismatch fixture; source b4e263fffe19fd49836a6a021eb708b0ace6b0bf. Test-only, no release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.

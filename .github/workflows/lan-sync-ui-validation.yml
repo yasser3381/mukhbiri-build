@@ -33,7 +33,7 @@ jobs:
         with:
           repository: yasser3381/mukhbiri
           ref: feature/lan-sync-direct-wifi-2026-12-09
-          token: \${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
 

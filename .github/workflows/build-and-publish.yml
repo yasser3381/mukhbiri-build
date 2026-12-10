@@ -332,7 +332,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.39.exe', 'dist/mukhbiri-setup-2.0.38.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.39.exe', 'dist/mukhbiri-setup-2.0.39.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -380,8 +380,8 @@ jobs:
             - تحسينات وتغطية اختبارية لتوافق المزامنة وتخزين الأجهزة على المنصتين.
             - يتضمن الإصدار أيضاً تحسينات الأرشفة والترقيم والطباعة واستعادة البيانات المضافة في الإصدارات السابقة.
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.38.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.38.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.39.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.39.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true
@@ -395,7 +395,7 @@ jobs:
           name: Android latest - 2.0.39
           body: |
             تحديث Android 2.0.39 لتطبيق المخبري المتميز.
-            مكتبة عربية للمطويات والمعلقات وملصقات الخزائن، مع تحسينات الطباعة واستعادة البيانات والأرشيف.
+            مزامنة محلية مشفرة بين Android وWindows عبر Wi-Fi، مع إقران الأجهزة والتحقق من الهوية وسلامة البيانات.
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -425,7 +425,7 @@ jobs:
               versionName: '2.0.39',
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
-              releaseNotes: 'إضافة مكتبة عربية تضم 29 مطوية و12 معلقة و14 ملصق خزانة، مع قالب ثلاثي بستة أوجه ورسوم SVG مخصصة.\n- تحسين معاينة وطباعة A4 وA3 وA2، وإظهار اسم مسؤول المخبر من الإعدادات.\n- تحسين استعادة البيانات ومصالحة النسخ الاحتياطية والأرشيف ومعالجة تعارض النسخ على Android وWindows.\n- تعزيز اختبارات الطباعة والأرشفة والتعافي وتطابق المنصتين.'
+              releaseNotes: 'إضافة المزامنة المحلية المباشرة المشفرة بين Android وWindows عبر شبكة Wi-Fi نفسها دون وسيط سحابي.\n- إقران الأجهزة والتحقق من هوية الطرف ومفاتيحه وسلامة رسائل المزامنة.\n- تحسينات توافق وتخزين الأجهزة واختبارات المنصتين.'
             };
             await github.rest.repos.createOrUpdateFileContents({
               owner: 'yasser3381',

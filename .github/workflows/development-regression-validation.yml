@@ -252,3 +252,72 @@ jobs:
       - name: Confirm no installer, APK, artifact, or release was produced
         run: |
           Write-Host "This is a test-only workflow. It has no build, signing, artifact upload, release, or update-manifest steps."
+
+
+  android-emulator-lan-instrumentation:
+    if: github.actor == 'yasser3381' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Check out public build workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private development source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/lan-sync-direct-wifi-2026-12-09
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Record exact private source revision under test
+        working-directory: source
+        run: |
+          sourceCommit="$(git rev-parse HEAD)"
+          test -n "$sourceCommit"
+          echo "Private source revision under test: $sourceCommit" >> "$GITHUB_STEP_SUMMARY"
+          echo "Validating private source commit $sourceCommit"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install root dependencies and prepare Android project
+        working-directory: source
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          npm run prepare-www
+          npx cap add android
+          npx cap sync android
+          node post-sync.js
+
+      - name: Compile Android app and instrumentation test sources
+        working-directory: source/android
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Execute LAN crypto and identity instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: cd source/android && ./gradlew --no-daemon connectedDebugAndroidTest

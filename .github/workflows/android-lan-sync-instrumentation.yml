@@ -1,0 +1,79 @@
+name: Android LAN sync instrumentation (private source, no release)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-lan-sync-instrumentation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-android-lan-sync-instrumentation
+  cancel-in-progress: true
+
+jobs:
+  android-instrumentation:
+    if: github.actor == 'yasser3381'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out public build workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out selected private development source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/lan-sync-direct-wifi-2026-12-09
+          token: \${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Record exact private source revision
+        working-directory: source
+        run: |
+          echo "Private source revision: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install root dependencies
+        working-directory: source
+        run: npm install --no-audit --no-fund --no-package-lock
+
+      - name: Prepare Android assets and stage native plugins
+        working-directory: source
+        run: |
+          npm run prepare-www
+          npx cap add android
+          npx cap sync android
+          node post-sync.js
+
+      - name: Compile Android app and instrumentation tests
+        working-directory: source/android
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Execute LAN crypto and identity instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: cd source/android && ./gradlew --no-daemon connectedDebugAndroidTest
+
+      - name: Confirm this job did not sign or publish a release
+        run: echo "Test-only instrumentation completed; no release, signing key, APK publication, or artifact upload."

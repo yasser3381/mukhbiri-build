@@ -1,4 +1,4 @@
-# 2026-12-10: Validate final encrypted Android/Windows journal adapters after moving authoritative read-back into the async journal engine. Private source commit ed32949be12b1be0ec22f0317d5fce185674ca62. Test-only; no APK, EXE, artifact, release, or update manifest.
+# 2026-12-10: Final regression on latest private source after Android dangling-symlink fail-closed fix. Source branch feature/lan-sync-direct-wifi-2026-12-09, latest handoff commit 770116e6d9063630d5fdccdf6d5e2ff7db78c3fe. Test-only; no APK, EXE, artifact, release, or update manifest.
 # 2026-12-10: Re-run pre-merge invariants suite after adding a valid asset-key mismatch fixture; source b4e263fffe19fd49836a6a021eb708b0ace6b0bf. Test-only, no release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.

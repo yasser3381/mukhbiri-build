@@ -1,4 +1,4 @@
-# 2026-12-10: Full test-only regression after asset-keyed equipment-card migration and JavaScript newline fix; source 13cacfe7542003cb931eb4870fdf4b44b8a4e938. No package or release.
+# 2026-12-10: Full regression after fixing remaining literal newline in asset-card save handler; both Android and Windows inline scripts parse locally. Source b6886428d185ff20746bec5261f72064e716512a. Test-only, no release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.
 # 2026-12-10: Validate owner-gated LAN pairing UI on Android and Windows; test-only, no release.

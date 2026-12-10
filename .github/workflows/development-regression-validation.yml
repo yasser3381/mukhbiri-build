@@ -1,3 +1,4 @@
+# 2026-12-10: Retry full regression on current private source after aligning journal-status IPC denial assertion with the handler's explicit {ok:false} contract; source branch feature/lan-sync-direct-wifi-2026-12-09. Test-only; no APK, EXE, artifact, release, or update manifest.
 # 2026-12-10: Validate protected Windows journal initialization, packaged engine staging, and owner-gated IPC; test-only, no APK/EXE/release. Private source branch feature/lan-sync-direct-wifi-2026-12-09.
 # 2026-12-10: Final regression on latest private source after Android dangling-symlink fail-closed fix. Source branch feature/lan-sync-direct-wifi-2026-12-09, latest handoff commit 770116e6d9063630d5fdccdf6d5e2ff7db78c3fe. Test-only; no APK, EXE, artifact, release, or update manifest.
 # 2026-12-10: Re-run pre-merge invariants suite after adding a valid asset-key mismatch fixture; source b4e263fffe19fd49836a6a021eb708b0ace6b0bf. Test-only, no release.

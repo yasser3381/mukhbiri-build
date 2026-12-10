@@ -328,7 +328,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             set +e
-            ./source/android/gradlew --no-daemon connectedDebugAndroidTest
+            ./source/android/gradlew --project-dir ./source/android --no-daemon connectedDebugAndroidTest
             test_status=$?
             if [ "$test_status" -ne 0 ]; then
               echo "::group::Android emulator logcat crash diagnostics"
@@ -336,7 +336,7 @@ jobs:
               adb logcat -d -b all -v threadtime | grep -E -i 'FATAL EXCEPTION|AndroidRuntime|Process:|am_crash|am_anr|Fatal signal|libc|Instrumentation|AndroidJUnitRunner|OutOfMemory|lowmemorykiller|crash_dump|DEBUG' | tail -n 350 || true
               echo "::endgroup::"
               echo "::group::Android instrumentation test reports"
-              find app/build/outputs/androidTest-results app/build/reports/androidTests -type f \\( -name '*.xml' -o -name '*.html' \\) -print -exec sh -c 'case "$1" in *.xml) sed -n "1,220p" "$1";; esac' _ {} \\; 2>/dev/null || true
+              find source/android/app/build/outputs/androidTest-results source/android/app/build/reports/androidTests -type f \\( -name '*.xml' -o -name '*.html' \\) -print -exec sh -c 'case "$1" in *.xml) sed -n "1,220p" "$1";; esac' _ {} \\; 2>/dev/null || true
               echo "::endgroup::"
             fi
             exit "$test_status"

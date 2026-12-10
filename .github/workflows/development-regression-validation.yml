@@ -1,4 +1,4 @@
-# 2026-12-10: Validate Android/Windows encrypted journal storage adapters, owner-gated Android native file access, and async replica journal tests on private source commit ddf4c933f5caf4dce9fb16c5d1a5c016339a3bd7. Test-only; no package or release.
+# 2026-12-10: Revalidate Android/Windows encrypted journal storage adapters after fixing the missing-file versus decrypt-failure test. Private source commit c1a12381a78e0512e7d46ac11a1829baf90ddac8. Test-only; no package or release.
 # 2026-12-10: Re-run pre-merge invariants suite after adding a valid asset-key mismatch fixture; source b4e263fffe19fd49836a6a021eb708b0ace6b0bf. Test-only, no release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.

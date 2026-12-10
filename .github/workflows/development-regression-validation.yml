@@ -1,4 +1,4 @@
-# 2026-12-10: Full regression for stable inventory, movement, asset and jardCards IDs plus tri-fold copy IDs; latest private source branch feature/lan-sync-direct-wifi-2026-12-09. Test-only, no APK/installer/release.
+# 2026-12-10: Re-run full test-only regression after fixing identity test boundary; includes deferred durable migration persistence and asset/material IDs. Source commit 208050da3937edf842dfc35859116c699b326924. No package/release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.
 # 2026-12-10: Validate owner-gated LAN pairing UI on Android and Windows; test-only, no release.

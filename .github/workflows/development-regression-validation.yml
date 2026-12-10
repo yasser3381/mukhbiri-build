@@ -1,4 +1,4 @@
-# 2026-12-10: Re-run test-only regression after restoring exact Windows main.js statement line breaks; source commit dddf11fa3e0ce48d6a14f3a7a91d39f8a5db0ba0. No package or release.
+# 2026-12-10: Full test-only regression for stable legacy IDs on custom experiments and ID-based tri-fold CRUD; source commit b058757419a69b2522045211b8f3680580d868b9. No package or release.
 # 2026-12-10: Retry daily report numbering regression after preserving the resolver result shape; Android/Windows test-only, no release.
 # 2026-12-10: Retry 2.0.39 regression after correcting v2 full-record fixtures and including the causal delete parent; source branch now includes a8975cda85af7567287c7fc7c66e333c4fb744db. Test-only; no release.
 # 2026-12-10: Validate owner-gated LAN pairing UI on Android and Windows; test-only, no release.

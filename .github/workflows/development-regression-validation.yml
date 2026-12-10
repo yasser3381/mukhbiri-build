@@ -334,7 +334,7 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
-            set +e
+            ./source/android/gradlew --project-dir ./source/android --no-daemon --stacktrace connectedDebugAndroidTest
             ./source/android/gradlew --project-dir ./source/android --no-daemon connectedDebugAndroidTest
             test_status=$?
             if [ "$test_status" -ne 0 ]; then

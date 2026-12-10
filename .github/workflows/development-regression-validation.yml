@@ -327,9 +327,8 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
-            cd source/android
             set +e
-            ./gradlew --no-daemon connectedDebugAndroidTest
+            ./source/android/gradlew --no-daemon connectedDebugAndroidTest
             test_status=$?
             if [ "$test_status" -ne 0 ]; then
               echo "::group::Android emulator logcat crash diagnostics"

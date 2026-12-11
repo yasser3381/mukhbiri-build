@@ -1,77 +1,336 @@
-(function (root, factory) {
-  var api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  if (root) root.MukhbiriSha256 = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  'use strict';
+'use strict';
 
-  var K = [
-    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-  ];
+const sha256 = typeof module === 'object' && module.exports
+  ? require('./lan-sync-sha256')
+  : (typeof globalThis !== 'undefined' && globalThis.MukhbiriSha256);
+if (!sha256 || typeof sha256.digest !== 'function') {
+  throw new Error('Load lan-sync-sha256.js before the LAN sync v2 core.');
+}
 
-  function utf8Bytes(value) {
-    var text = String(value);
-    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text);
-    var encoded = unescape(encodeURIComponent(text));
-    var out = new Uint8Array(encoded.length);
-    for (var i = 0; i < encoded.length; i++) out[i] = encoded.charCodeAt(i);
-    return out;
+const VERSION = 2;
+const APP_ID = 'mukhbiri';
+const MAX_OPERATIONS = 100000;
+const MAX_PARENTS = 64;
+const MAX_RECORD_BYTES = 1024 * 1024;
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function canonicalize(value) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('non-finite number in sync data');
+    return JSON.stringify(value);
   }
+  if (Array.isArray(value)) return '[' + value.map(canonicalize).join(',') + ']';
+  if (!isPlainObject(value)) throw new TypeError('sync data must contain only JSON values');
+  return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalize(value[key])).join(',') + '}';
+}
 
-  function digest(value) {
-    var input = utf8Bytes(value);
-    var bitHigh = Math.floor((input.length * 8) / 0x100000000);
-    var bitLow = (input.length * 8) >>> 0;
-    var paddedLength = Math.ceil((input.length + 9) / 64) * 64;
-    var bytes = new Uint8Array(paddedLength);
-    bytes.set(input);
-    bytes[input.length] = 0x80;
-    bytes[paddedLength - 8] = (bitHigh >>> 24) & 255;
-    bytes[paddedLength - 7] = (bitHigh >>> 16) & 255;
-    bytes[paddedLength - 6] = (bitHigh >>> 8) & 255;
-    bytes[paddedLength - 5] = bitHigh & 255;
-    bytes[paddedLength - 4] = (bitLow >>> 24) & 255;
-    bytes[paddedLength - 3] = (bitLow >>> 16) & 255;
-    bytes[paddedLength - 2] = (bitLow >>> 8) & 255;
-    bytes[paddedLength - 1] = bitLow & 255;
+function digest(value) {
+  return sha256.digest(typeof value === 'string' ? value : canonicalize(value));
+}
 
-    var h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-    var w = new Uint32Array(64);
-    function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  throw error;
+}
 
-    for (var offset = 0; offset < bytes.length; offset += 64) {
-      for (var i = 0; i < 16; i++) {
-        var p = offset + i * 4;
-        w[i] = ((bytes[p] << 24) | (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3]) >>> 0;
-      }
-      for (var j = 16; j < 64; j++) {
-        var x = w[j - 15], y = w[j - 2];
-        var s0 = rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3);
-        var s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10);
-        w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
-      }
-      var a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
-      for (var t = 0; t < 64; t++) {
-        var S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
-        var ch = (e & f) ^ (~e & g);
-        var temp1 = (hh + S1 + ch + K[t] + w[t]) >>> 0;
-        var S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
-        var maj = (a & b) ^ (a & c) ^ (b & c);
-        var temp2 = (S0 + maj) >>> 0;
-        hh=g; g=f; f=e; e=(d+temp1)>>>0; d=c; c=b; b=a; a=(temp1+temp2)>>>0;
-      }
-      h[0]=(h[0]+a)>>>0; h[1]=(h[1]+b)>>>0; h[2]=(h[2]+c)>>>0; h[3]=(h[3]+d)>>>0;
-      h[4]=(h[4]+e)>>>0; h[5]=(h[5]+f)>>>0; h[6]=(h[6]+g)>>>0; h[7]=(h[7]+hh)>>>0;
+function validId(value, min, max) {
+  return typeof value === 'string' && value.length >= min && value.length <= max
+    && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function validDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
+function validateOperation(operation) {
+  if (!isPlainObject(operation)) fail('INVALID_OPERATION', 'operation must be an object');
+  const allowed = ['opId', 'deviceId', 'counter', 'entityType', 'entityId', 'parents', 'action', 'record', 'createdAt', 'transactionId', 'transactionIndex', 'transactionSize'];
+  if (Object.keys(operation).some(key => !allowed.includes(key))) fail('INVALID_OPERATION', 'operation has unknown top-level fields');
+  if (!validId(operation.deviceId, 8, 120)) fail('INVALID_OPERATION', 'invalid deviceId');
+  if (!Number.isSafeInteger(operation.counter) || operation.counter < 1) fail('INVALID_OPERATION', 'counter must be a positive safe integer');
+  if (operation.opId !== operation.deviceId + ':' + operation.counter || operation.opId.length > 180) {
+    fail('INVALID_OPERATION', 'opId must equal deviceId:counter');
+  }
+  if (typeof operation.entityType !== 'string' || !/^[A-Za-z][A-Za-z0-9._-]{0,79}$/.test(operation.entityType)) {
+    fail('INVALID_OPERATION', 'invalid entityType');
+  }
+  if (typeof operation.entityId !== 'string' || operation.entityId.length < 1 || operation.entityId.length > 240) {
+    fail('INVALID_OPERATION', 'invalid entityId');
+  }
+  if (!Array.isArray(operation.parents) || operation.parents.length > MAX_PARENTS
+      || operation.parents.some(parent => typeof parent !== 'string' || parent.length < 3 || parent.length > 180)
+      || new Set(operation.parents).size !== operation.parents.length) {
+    fail('INVALID_OPERATION', 'parents must be a unique bounded array');
+  }
+  if (operation.parents.includes(operation.opId)) fail('INVALID_OPERATION', 'an operation cannot be its own parent');
+  for (const parent of operation.parents) {
+    const split = parent.lastIndexOf(':');
+    if (split <= 0 || !/^[A-Za-z0-9_-]{8,120}$/.test(parent.slice(0, split)) || !/^[1-9]\d*$/.test(parent.slice(split + 1))) {
+      fail('INVALID_OPERATION', 'invalid parent operation ID');
     }
-    return h.map(function (part) { return part.toString(16).padStart(8, '0'); }).join('');
+    if (parent.slice(0, split) === operation.deviceId && Number(parent.slice(split + 1)) >= operation.counter) {
+      fail('INVALID_OPERATION', 'same-device parent counter must be lower than child counter');
+    }
+  }
+  if (operation.action !== 'upsert' && operation.action !== 'delete') fail('INVALID_OPERATION', 'action must be upsert or delete');
+  if (operation.action === 'upsert') {
+    if (!isPlainObject(operation.record)) fail('INVALID_OPERATION', 'upsert requires a record object');
+    const bytes = sha256.byteLength(canonicalize(operation.record));
+    if (bytes > MAX_RECORD_BYTES) fail('INVALID_OPERATION', 'record exceeds size limit');
+  } else if (Object.prototype.hasOwnProperty.call(operation, 'record')) {
+    fail('INVALID_OPERATION', 'delete operation must not contain a record');
+  }
+  if (!validDate(operation.createdAt)) fail('INVALID_OPERATION', 'createdAt must be an ISO UTC timestamp');
+  return true;
+}
+
+function validateTransactionGroups(operations) {
+  const groups = new Map();
+  for (const operation of operations) {
+    const hasId = Object.prototype.hasOwnProperty.call(operation, 'transactionId');
+    const hasIndex = Object.prototype.hasOwnProperty.call(operation, 'transactionIndex');
+    const hasSize = Object.prototype.hasOwnProperty.call(operation, 'transactionSize');
+    if (!hasId && !hasIndex && !hasSize) continue; // Legacy v2 operation: standalone transaction.
+    if (!(hasId && hasIndex && hasSize)
+        || !validId(operation.transactionId, 8, 120)
+        || !Number.isSafeInteger(operation.transactionIndex)
+        || !Number.isSafeInteger(operation.transactionSize)
+        || operation.transactionSize < 1 || operation.transactionSize > 1000
+        || operation.transactionIndex < 0 || operation.transactionIndex >= operation.transactionSize
+        || !Number.isSafeInteger(operation.counter) || operation.counter <= operation.transactionIndex
+        || operation.transactionId !== 'tx_' + digest({
+          deviceId: operation.deviceId,
+          counter: operation.counter - operation.transactionIndex
+        }).slice(0, 32)) {
+      fail('INVALID_TRANSACTION_GROUP', 'transaction metadata is incomplete or invalid');
+    }
+    if (!groups.has(operation.transactionId)) groups.set(operation.transactionId, []);
+    groups.get(operation.transactionId).push(operation);
+  }
+  for (const [transactionId, members] of groups) {
+    const size = members[0].transactionSize;
+    if (members.length !== size) fail('INCOMPLETE_TRANSACTION_GROUP', 'transaction group is incomplete: ' + transactionId);
+    const byIndex = new Array(size);
+    for (const member of members) {
+      if (member.transactionId !== transactionId || member.transactionSize !== size
+          || member.deviceId !== members[0].deviceId || byIndex[member.transactionIndex]) {
+        fail('INVALID_TRANSACTION_GROUP', 'transaction group has duplicate or inconsistent members');
+      }
+      byIndex[member.transactionIndex] = member;
+    }
+    for (let index = 0; index < size; index++) {
+      if (!byIndex[index]) fail('INCOMPLETE_TRANSACTION_GROUP', 'transaction group has a missing member');
+      if (index > 0 && byIndex[index].counter !== byIndex[index - 1].counter + 1) {
+        fail('INVALID_TRANSACTION_GROUP', 'transaction group counters must be contiguous and ordered');
+      }
+    }
+  }
+  return true;
+}
+
+function validateEnvelope(envelope) {
+  if (!isPlainObject(envelope)) fail('INVALID_ENVELOPE', 'envelope must be an object');
+  const allowed = ['v', 'app', 'schemaVersion', 'deviceId', 'updatedAt', 'operations', 'snapshot', 'checkpoint', 'integrity'];
+  if (Object.keys(envelope).some(key => !allowed.includes(key))) fail('INVALID_ENVELOPE', 'envelope has unknown fields');
+  if (envelope.v !== VERSION || envelope.app !== APP_ID) fail('INVALID_ENVELOPE', 'unsupported sync envelope version or app');
+  if (!Number.isSafeInteger(envelope.schemaVersion) || envelope.schemaVersion < 1) fail('INVALID_ENVELOPE', 'invalid schemaVersion');
+  if (!validId(envelope.deviceId, 8, 120) || !validDate(envelope.updatedAt)) fail('INVALID_ENVELOPE', 'invalid envelope identity or timestamp');
+  if (!Array.isArray(envelope.operations) || envelope.operations.length > MAX_OPERATIONS) fail('INVALID_ENVELOPE', 'invalid operation collection');
+  const seen = new Set();
+  envelope.operations.forEach(operation => {
+    validateOperation(operation);
+    if (seen.has(operation.opId)) fail('DUPLICATE_OPERATION', 'an envelope cannot repeat an opId');
+    seen.add(operation.opId);
+  });
+  validateTransactionGroups(envelope.operations);
+  if (Object.prototype.hasOwnProperty.call(envelope, 'snapshot') && !isPlainObject(envelope.snapshot)) fail('INVALID_ENVELOPE', 'snapshot must be an object');
+  if (Object.prototype.hasOwnProperty.call(envelope, 'checkpoint')) fail('CHECKPOINT_UNSUPPORTED', 'checkpoint compaction is not enabled in this runtime');
+  if (Object.prototype.hasOwnProperty.call(envelope, 'integrity')) {
+    const integrity = envelope.integrity;
+    if (!isPlainObject(integrity) || Object.keys(integrity).sort().join(',') !== 'algorithm,digest'
+        || integrity.algorithm !== 'SHA-256' || !/^[a-f0-9]{64}$/.test(integrity.digest)) {
+      fail('INVALID_ENVELOPE', 'invalid integrity metadata');
+    }
+    const copy = { ...envelope };
+    delete copy.integrity;
+    if (digest(copy) !== integrity.digest) fail('INTEGRITY_MISMATCH', 'envelope integrity check failed');
+  }
+  return true;
+}
+
+function sealEnvelope(envelope) {
+  const copy = { ...envelope };
+  delete copy.integrity;
+  copy.integrity = { algorithm: 'SHA-256', digest: digest(copy) };
+  return copy;
+}
+
+function entityKey(operation) {
+  return operation.entityType + '\u0000' + operation.entityId;
+}
+
+function mergeOperations(localOperations, remoteOperations) {
+  if (!Array.isArray(localOperations) || !Array.isArray(remoteOperations)) {
+    fail('INVALID_OPERATION_SET', 'local and remote operations must be arrays');
+  }
+  if (localOperations.length + remoteOperations.length > MAX_OPERATIONS * 2) {
+    fail('OPERATION_LIMIT', 'combined operation count exceeds limit');
   }
 
-  return Object.freeze({ digest: digest, utf8Bytes: utf8Bytes, byteLength: function (value) { return utf8Bytes(value).length; } });
-});
+  const all = new Map();
+  const combined = localOperations.concat(remoteOperations);
+  for (const operation of combined) {
+    validateOperation(operation);
+    const encoded = canonicalize(operation);
+    const previous = all.get(operation.opId);
+    if (previous && previous.encoded !== encoded) {
+      fail('OP_ID_COLLISION', 'same opId was received with different content: ' + operation.opId);
+    }
+    if (!previous) all.set(operation.opId, { operation: JSON.parse(encoded), encoded });
+    if (all.size > MAX_OPERATIONS) fail('OPERATION_LIMIT', 'merged unique operation count exceeds limit');
+  }
+
+  validateTransactionGroups(Array.from(all.values(), item => item.operation));
+
+  const accepted = new Map();
+  const quarantined = new Map();
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const [id, item] of all) {
+      if (accepted.has(id) || quarantined.has(id)) continue;
+      const op = item.operation;
+      let waiting = false;
+      let invalid = null;
+      for (const parentId of op.parents) {
+        const parent = all.get(parentId);
+        if (!parent) { waiting = true; continue; }
+        const parentOp = parent.operation;
+        if (entityKey(parentOp) !== entityKey(op)) {
+          invalid = 'parent-entity-mismatch';
+          break;
+        }
+        if (!accepted.has(parentId)) waiting = true;
+      }
+      if (invalid) {
+        quarantined.set(id, { operation: op, reason: invalid });
+        progress = true;
+      } else if (!waiting) {
+        accepted.set(id, op);
+        progress = true;
+      }
+    }
+  }
+
+  for (const [id, item] of all) {
+    if (accepted.has(id) || quarantined.has(id)) continue;
+    const hasAbsentParent = item.operation.parents.some(parentId => !all.has(parentId));
+    quarantined.set(id, { operation: item.operation, reason: hasAbsentParent ? 'missing-parent' : 'unresolved-parent-or-cycle' });
+  }
+
+  const referenced = new Set();
+  const byEntity = new Map();
+  for (const [id, operation] of accepted) {
+    for (const parent of operation.parents) referenced.add(parent);
+    const key = entityKey(operation);
+    if (!byEntity.has(key)) byEntity.set(key, []);
+    byEntity.get(key).push(operation);
+  }
+
+  const entities = [];
+  const conflicts = [];
+  for (const [key, operations] of byEntity) {
+    const heads = operations.filter(operation => !referenced.has(operation.opId))
+      .sort((a, b) => a.opId.localeCompare(b.opId));
+    if (heads.length === 1) {
+      const head = heads[0];
+      entities.push({
+        entityType: head.entityType,
+        entityId: head.entityId,
+        status: head.action === 'delete' ? 'deleted' : 'current',
+        headIds: [head.opId],
+        record: head.action === 'upsert' ? JSON.parse(canonicalize(head.record)) : null
+      });
+    } else if (heads.length > 1) {
+      const conflict = {
+        entityType: operations[0].entityType,
+        entityId: operations[0].entityId,
+        status: 'conflict',
+        headIds: heads.map(head => head.opId),
+        versions: heads.map(head => ({
+          opId: head.opId,
+          action: head.action,
+          record: head.action === 'upsert' ? JSON.parse(canonicalize(head.record)) : null,
+          createdAt: head.createdAt
+        }))
+      };
+      conflicts.push(conflict);
+      entities.push(conflict);
+    }
+  }
+
+  const operations = Array.from(accepted.values())
+    .sort((a, b) => a.deviceId.localeCompare(b.deviceId) || a.counter - b.counter || a.opId.localeCompare(b.opId));
+  const quarantine = Array.from(quarantined.values())
+    .sort((a, b) => a.operation.opId.localeCompare(b.operation.opId));
+
+  return {
+    operations,
+    entities: entities.sort((a, b) => entityKey(a).localeCompare(entityKey(b))),
+    conflicts: conflicts.sort((a, b) => entityKey(a).localeCompare(entityKey(b))),
+    quarantined: quarantine,
+    digest: digest(operations)
+  };
+}
+
+function createResolutionOperation(input) {
+  if (!isPlainObject(input)) fail('INVALID_RESOLUTION', 'resolution input must be an object');
+  if (!Array.isArray(input.headIds) || input.headIds.length < 2 || input.headIds.length > MAX_PARENTS) {
+    fail('INVALID_RESOLUTION', 'resolution must reference every conflicting head');
+  }
+  const operation = {
+    opId: String(input.deviceId || '') + ':' + String(input.counter || ''),
+    deviceId: input.deviceId,
+    counter: input.counter,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    parents: Array.from(new Set(input.headIds)).sort(),
+    action: input.action,
+    createdAt: input.createdAt
+  };
+  if (input.action === 'upsert') operation.record = input.record;
+  validateOperation(operation);
+  return operation;
+}
+
+function createEnvelope(input) {
+  if (!isPlainObject(input)) fail('INVALID_ENVELOPE', 'envelope input must be an object');
+  const envelope = {
+    v: VERSION,
+    app: APP_ID,
+    schemaVersion: input.schemaVersion,
+    deviceId: input.deviceId,
+    updatedAt: input.updatedAt,
+    operations: input.operations
+  };
+  if (input.snapshot !== undefined) envelope.snapshot = input.snapshot;
+  validateEnvelope(envelope);
+  return sealEnvelope(envelope);
+}
+
+const api = {
+  VERSION, APP_ID, MAX_OPERATIONS, MAX_PARENTS, MAX_RECORD_BYTES,
+  canonicalize, digest, validateOperation, validateTransactionGroups, validateEnvelope, sealEnvelope,
+  createEnvelope, createResolutionOperation, mergeOperations
+};
+
+if (typeof module === 'object' && module.exports) module.exports = api;
+if (typeof globalThis !== 'undefined') globalThis.MukhbiriLanSyncV2Core = api;

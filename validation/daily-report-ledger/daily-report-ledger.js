@@ -101,6 +101,7 @@ function correct(state, operation) {
   if (!Number.isSafeInteger(number) || number < 1) return fail('number', 'A positive integer number is required.');
   if (number === reservation.number) return { ok: true, reservationId: reservation.id, number, unchanged: true };
   if (usedNumbers(state, reservation.academicYear).includes(number)) return fail('duplicate', 'The number has already been reserved, including deleted or corrected numbers.');
+  if (number <= (state.highWaterMarks[reservation.academicYear] || 0)) return fail('number-below-high-water', 'A corrected number must be above the academic-year high-water mark unless it is already the current number.');
   reservation.retiredNumbers.push(reservation.number);
   reservation.number = number;
   state.highWaterMarks[reservation.academicYear] = Math.max(state.highWaterMarks[reservation.academicYear] || 0, number);

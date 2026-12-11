@@ -323,3 +323,54 @@ test('one aggregate fits the journal 1 MiB record boundary and oversized aggrega
   await assert.rejects(journal.appendBatch(rejected), { code: 'INVALID_OPERATION' });
   assert.equal(persisted, committed, 'oversized aggregate must not change durable journal bytes');
 });
+
+
+test('persistence replays the single ledger aggregate after a crash between journal and snapshot commits', async () => {
+  const { createJournalStore } = require('./lan-sync-v2-journal');
+  const { createPersistence } = require('./lan-sync-v2-persistence');
+  const ledger = require('./daily-report-ledger');
+  let journalBytes = null;
+  let snapshotBytes = null;
+  let failSnapshotWrite = false;
+  const journalStorage = {
+    async read() { return journalBytes; },
+    async writeAtomic(text) { journalBytes = text; }
+  };
+  const snapshotStorage = {
+    async read() { return snapshotBytes; },
+    async writeAtomic(text) {
+      if (failSnapshotWrite) throw new Error('simulated aggregate snapshot interruption');
+      snapshotBytes = text;
+    }
+  };
+  function openPersistence() {
+    const journal = createJournalStore({
+      deviceId: 'ledger_CrashTest01',
+      storage: journalStorage,
+      now: () => new Date('2026-12-11T13:00:00.000Z')
+    });
+    return createPersistence({ journal, snapshotStorage, emptyState: state() });
+  }
+
+  const first = openPersistence();
+  await first.save(JSON.stringify(state()));
+  const originalSnapshot = snapshotBytes;
+  const aggregate = ledger.apply(ledger.createState(), {
+    id: 'crash-reserve', type: 'reserve', date: '2026-12-11',
+    academicYear: '2027/2026', activity: { id: 'crash-activity', title: 'حفظ ذري' }
+  }).state;
+
+  failSnapshotWrite = true;
+  await assert.rejects(
+    first.save(JSON.stringify(state({ dailyReportLedger: aggregate }))),
+    /simulated aggregate snapshot interruption/
+  );
+  assert.equal(first.status().operationCount, 1);
+  assert.equal(snapshotBytes, originalSnapshot, 'failed snapshot write must leave prior snapshot intact');
+
+  failSnapshotWrite = false;
+  const reopened = openPersistence();
+  const restored = JSON.parse(await reopened.load());
+  assert.deepEqual(restored.dailyReportLedger, aggregate);
+  assert.equal(reopened.status().operationCount, 1);
+});

@@ -13,4 +13,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'mukhbiri-android-migration-backup-compile'
-include ':app'
+include ':app', ':capacitor-android'
+project(':capacitor-android').projectDir = file('node_modules/@capacitor/android/capacitor')

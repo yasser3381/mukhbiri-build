@@ -242,7 +242,7 @@ test('all daily-report ledger mutations become exactly one fixed-identity aggreg
   assert.equal(changes.length, 1);
   assert.deepEqual(
     [changes[0].entityType, changes[0].entityId, changes[0].action],
-    ['dailyReportLedger', 'daily-report-ledger:v1', 'upsert']
+    ['dailyReportLedger', 'daily-report-ledger:v2', 'upsert']
   );
   assert.deepEqual(changes[0].record, second.state);
 });
@@ -271,7 +271,7 @@ test('journal projection restores one validated aggregate idempotently without m
   const projection = {
     entities: [{
       entityType: 'dailyReportLedger',
-      entityId: 'daily-report-ledger:v1',
+      entityId: 'daily-report-ledger:v2',
       status: 'current',
       record: aggregate
     }],
@@ -284,7 +284,7 @@ test('journal projection restores one validated aggregate idempotently without m
   assert.deepEqual(once.dailyReportLedger, aggregate);
   assert.equal(Object.prototype.hasOwnProperty.call(base, 'dailyReportLedger'), false);
   assert.throws(() => applyJournalProjection(base, {
-    entities: [{ entityType: 'dailyReportLedger', entityId: 'daily-report-ledger:v1', status: 'deleted', record: null }],
+    entities: [{ entityType: 'dailyReportLedger', entityId: 'daily-report-ledger:v2', status: 'deleted', record: null }],
     conflicts: [], quarantined: []
   }), { code: 'LEDGER_TOMBSTONE_FORBIDDEN' });
   assert.throws(() => applyJournalProjection(base, {
@@ -374,4 +374,92 @@ test('persistence replays the single ledger aggregate after a crash between jour
   const restored = JSON.parse(await reopened.load());
   assert.deepEqual(restored.dailyReportLedger, aggregate);
   assert.equal(reopened.status().operationCount, 1);
+});
+
+
+test('ledger v2 preserves explicit high-water marks after gaps, deletion, and reload', () => {
+  let state = ledger.createState();
+  state.highWaterMarks['2027/2026'] = 57;
+  assert.equal(ledger.validate(state).ok, true);
+  const reserved = ledger.apply(state, {
+    id: 'after-gap', type: 'reserve', date: '2026-12-12',
+    academicYear: '2027/2026', activity: { id: 'after-gap-activity' }
+  });
+  assert.equal(reserved.ok, true);
+  assert.equal(reserved.number, 58);
+  let deleted = ledger.apply(reserved.state, {
+    id: 'delete-after-gap', type: 'delete-activity', activityId: 'after-gap-activity'
+  });
+  assert.equal(deleted.ok, true);
+  const restored = JSON.parse(JSON.stringify(deleted.state));
+  const next = ledger.apply(restored, {
+    id: 'next-after-reload', type: 'reserve', date: '2026-12-13',
+    academicYear: '2027/2026', activity: { id: 'next-after-reload-activity' }
+  });
+  assert.equal(next.ok, true);
+  assert.equal(next.number, 59);
+  assert.equal(next.state.highWaterMarks['2027/2026'], 59);
+});
+
+test('correction raises but never lowers the academic-year high-water mark', () => {
+  let state = ledger.apply(ledger.createState(), {
+    id: 'high-water-correction-reserve', type: 'reserve', date: '2026-12-12',
+    academicYear: '2027/2026', activity: { id: 'high-water-correction-activity' }
+  }).state;
+  state = ledger.apply(state, {
+    id: 'raise-number', type: 'correct', reservationId: 'reservation:high-water-correction-reserve', number: 25
+  }).state;
+  assert.equal(state.highWaterMarks['2027/2026'], 25);
+  state = ledger.apply(state, {
+    id: 'lower-number', type: 'correct', reservationId: 'reservation:high-water-correction-reserve', number: 12
+  }).state;
+  assert.equal(state.highWaterMarks['2027/2026'], 25);
+  const next = ledger.apply(state, {
+    id: 'reserve-after-lower', type: 'reserve', date: '2026-12-13',
+    academicYear: '2027/2026', activity: { id: 'after-lower-activity' }
+  });
+  assert.equal(next.number, 26);
+});
+
+test('ledger v2 validation rejects missing, malformed, or regressed high-water marks', () => {
+  const valid = ledger.apply(ledger.createState(), {
+    id: 'high-water-validation', type: 'reserve', date: '2026-12-12',
+    academicYear: '2027/2026', activity: { id: 'high-water-validation-activity' }
+  }).state;
+  const missing = JSON.parse(JSON.stringify(valid));
+  delete missing.highWaterMarks['2027/2026'];
+  assert.equal(ledger.validate(missing).reason, 'high-water');
+  const regressed = JSON.parse(JSON.stringify(valid));
+  regressed.highWaterMarks['2027/2026'] = 0;
+  assert.equal(ledger.validate(regressed).reason, 'high-water');
+  const malformed = JSON.parse(JSON.stringify(valid));
+  malformed.highWaterMarks['not-a-year'] = 8;
+  assert.equal(ledger.validate(malformed).reason, 'high-water');
+});
+
+test('explicit v1 upgrade requires and preserves supplied high-water marks', () => {
+  const v1 = {
+    schemaVersion: 1,
+    reservations: [{
+      id: 'legacy-reservation', date: '2026-12-10', academicYear: '2027/2026',
+      number: 4, retiredNumbers: [3], status: 'deleted'
+    }],
+    activities: [],
+    appliedOperationIds: ['legacy-op']
+  };
+  const rejectedMissing = ledger.upgradeV1State(v1, {});
+  assert.equal(rejectedMissing.ok, false);
+  assert.equal(rejectedMissing.reason, 'high-water');
+  const rejectedLow = ledger.upgradeV1State(v1, { '2027/2026': 3 });
+  assert.equal(rejectedLow.ok, false);
+  const upgraded = ledger.upgradeV1State(v1, { '2027/2026': 41, '2028/2027': 9 });
+  assert.equal(upgraded.ok, true);
+  assert.equal(upgraded.state.schemaVersion, 2);
+  assert.deepEqual(upgraded.state.highWaterMarks, { '2027/2026': 41, '2028/2027': 9 });
+  assert.equal(ledger.validate(upgraded.state).ok, true);
+  const next = ledger.apply(upgraded.state, {
+    id: 'reserve-after-v1-upgrade', type: 'reserve', date: '2026-12-11',
+    academicYear: '2027/2026', activity: { id: 'after-upgrade-activity' }
+  });
+  assert.equal(next.number, 42);
 });

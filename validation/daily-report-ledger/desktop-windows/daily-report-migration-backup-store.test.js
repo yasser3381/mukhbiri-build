@@ -30,7 +30,7 @@ test('Windows migration backup store writes exclusively, syncs, and verifies rea
     let syncCalls = 0;
     const result = await store.writeExclusive(folder, text, {
       platform: 'win32',
-      syncDirectory: () => { syncCalls += 1; }
+      syncDirectory: () => { syncCalls += 1; return true; }
     });
     assert.equal(result.ok, true);
     assert.equal(result.verified, true);
@@ -50,7 +50,7 @@ test('Windows migration backup store never replaces an existing operation file',
     const second = await envelope.build(changedSource, options);
     const firstResult = await store.writeExclusive(folder, first, {
       platform: 'win32',
-      syncDirectory: () => {}
+      syncDirectory: () => true
     });
     await assert.rejects(store.writeExclusive(folder, second, {
       platform: 'win32',
@@ -100,5 +100,15 @@ test('Windows migration backup store rejects invalid operation IDs and symbolic-
     } finally {
       fs.unlinkSync(link);
     }
+  });
+});
+
+test('Windows migration backup store rejects an unconfirmed directory-sync result', async () => {
+  await withFolder(async folder => {
+    const text = await envelope.build(source, options);
+    await assert.rejects(store.writeExclusive(folder, text, {
+      platform: 'win32',
+      syncDirectory: () => false
+    }), error => error.code === 'DIRECTORY_SYNC_UNCONFIRMED' && error.targetPublished === true);
   });
 });

@@ -110,3 +110,38 @@ test('accepts a validated legacy calendar-year number and converts it to academi
   assert.equal(result.state.reservations[0].number, 57);
   assert.equal(result.state.activities[0].id, 'legacy-calendar-activity');
 });
+
+
+test('browser runtime exposes migration gate and adapter after their dependencies load', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const path = require('node:path');
+  const sandbox = { window: {} };
+  for (const file of ['document-numbering.js', 'daily-report-ledger.js', 'daily-report-migration.js', 'daily-report-ledger-adapter.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), sandbox, { filename: file });
+  }
+  assert.equal(typeof sandbox.window.MukhbiriDailyReportMigration.migrateDailyReportLedger, 'function');
+  assert.equal(typeof sandbox.window.MukhbiriDailyReportLedgerAdapter.adaptLegacyDailyReportState, 'function');
+
+  for (const file of ['index.html', path.join('desktop-windows', 'index.html')]) {
+    const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    const order = ['document-numbering.js', 'daily-report-ledger.js', 'daily-report-migration.js', 'daily-report-ledger-adapter.js', 'lan-sync-v2-state-adapter.js', 'lan-sync-v2-persistence.js'];
+    let prior = -1;
+    for (const script of order) {
+      const position = html.indexOf('src="' + script + '"');
+      assert.ok(position > prior, file + ' must load ' + script + ' after its dependencies');
+      prior = position;
+    }
+  }
+});
+
+test('Windows build and asset sync include the explicit migration modules', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'desktop-windows', 'package.json'), 'utf8'));
+  const sync = fs.readFileSync(path.join(__dirname, 'desktop-windows', 'sync-ui-assets.js'), 'utf8');
+  for (const file of ['daily-report-migration.js', 'daily-report-ledger-adapter.js']) {
+    assert.ok(pkg.build.files.includes(file), 'Windows installer must package ' + file);
+    assert.ok(sync.includes("'" + file + "'"), 'Windows asset sync must copy ' + file);
+  }
+});

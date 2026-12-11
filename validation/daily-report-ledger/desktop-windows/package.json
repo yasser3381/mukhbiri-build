@@ -8,7 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "node sync-ui-assets.js && electron .",
-    "test": "node --test ../lan-sync-v2-state-adapter.test.cjs ../lan-sync-v2-transaction-coordinator.test.cjs ../lan-sync-v2-platform-storage.test.cjs lan-sync-server.test.js lan-sync-peer-store.test.js lan-sync-v2-journal-storage.test.js ../lan-sync-core.test.cjs ../lan-sync-ui.test.cjs ../document-numbering.test.js ../daily-report-academic-numbering.test.cjs ../academic-document-numbering.test.cjs sync-token-store.test.js sync-github-broker.test.js google-oauth.test.js analytics-core.test.js archive.test.js auth-core.test.js backup.test.js backup-core.test.js calc-core.test.js calendar-core.test.js data-store.test.js lab-extras-core.test.js main.smoke.test.js preview-build-config.test.js maintenance-core.test.js onboarding.test.js qr-bundle.test.js qr-payload.test.js document-share-server.test.js requests-core.test.js requests-url.test.js search-core.test.js print-layout.test.js ../correspondence-client.test.js ../teacher-timetable.test.js ../document-share.test.js backup-import-entry.test.js device-key-store.test.js root-key-store.test.js owner-file-acl.test.js owner-ipc-security.test.js credential-store.test.js security-session.test.js",
+    "test": "node --test ../lan-sync-v2-state-adapter.test.cjs ../lan-sync-v2-transaction-coordinator.test.cjs ../lan-sync-v2-platform-storage.test.cjs lan-sync-server.test.js lan-sync-peer-store.test.js lan-sync-v2-journal-storage.test.js ../lan-sync-core.test.cjs ../lan-sync-ui.test.cjs ../document-numbering.test.js ../daily-report-academic-numbering.test.cjs ../daily-report-ledger.test.cjs ../daily-report-migration.test.cjs ../daily-report-ledger-adapter.test.cjs ../academic-document-numbering.test.cjs sync-token-store.test.js sync-github-broker.test.js google-oauth.test.js analytics-core.test.js archive.test.js auth-core.test.js backup.test.js backup-core.test.js calc-core.test.js calendar-core.test.js data-store.test.js lab-extras-core.test.js main.smoke.test.js preview-build-config.test.js maintenance-core.test.js onboarding.test.js qr-bundle.test.js qr-payload.test.js document-share-server.test.js requests-core.test.js requests-url.test.js search-core.test.js print-layout.test.js ../correspondence-client.test.js ../teacher-timetable.test.js ../document-share.test.js backup-import-entry.test.js device-key-store.test.js root-key-store.test.js owner-file-acl.test.js owner-ipc-security.test.js credential-store.test.js security-session.test.js",
     "build": "node sync-ui-assets.js && electron-builder --win --publish never",
     "publish": "node sync-ui-assets.js && electron-builder --win --publish always"
   },
@@ -88,6 +88,8 @@
       "lan-sync-v2-journal.js",
       "lan-sync-v2-journal-storage.js",
       "daily-report-ledger.js",
+      "daily-report-migration.js",
+      "daily-report-ledger-adapter.js",
       "lan-sync-v2-state-adapter.js",
       "lan-sync-v2-transaction-coordinator.js",
       "lan-sync-v2-snapshot-storage.js",

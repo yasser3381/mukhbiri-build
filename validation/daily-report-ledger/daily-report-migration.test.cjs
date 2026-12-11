@@ -169,3 +169,52 @@ test('read-only migration date validator handles year one and rejects year zero'
   assert.equal(isIsoDate('0001-01-01'), true);
   assert.equal(isIsoDate('0000-01-01'), false);
 });
+
+
+test('rejects malformed legacy daily sequence metadata instead of carrying it forward', () => {
+  const base = {
+    dailyReports: [],
+    dailyReportNumbers: {},
+    dailyReportReservationLedgerVersion: 1,
+    dailyReportReservationLedgerComplete: true,
+    dailyReportReservations: []
+  };
+  for (const dailyReportSequences of [[], { '2027/2026': 0 }, { '2027/2026': -1 }, { '2027/2026': '58' }]) {
+    const result = migrateDailyReportLedger({ ...base, dailyReportSequences });
+    assert.equal(result.ok, false);
+    assert.ok(['INVALID_SEQUENCE_MAP', 'INVALID_SEQUENCE_ENTRY'].includes(result.code));
+  }
+});
+
+test('migration is read-only even when given deeply frozen legacy state', () => {
+  const state = {
+    settings: {
+      year: '2027/2026',
+      academicPeriod: { academicYear: '2027/2026', startDate: '2026-07-01', endDate: '2027-06-30' }
+    },
+    dailyReports: [{ date: '2026-07-15', no: '2027/2026-001' }],
+    dailyReportNumbers: { '2026-07-15': '2027/2026-001' },
+    dailyReportSequences: { '2027/2026': 2 },
+    dailyReportReservationLedgerVersion: 1,
+    dailyReportReservationLedgerComplete: true,
+    dailyReportReservations: [
+      { date: '2026-07-15', academicYear: '2027/2026', number: '2027/2026-001', status: 'active' }
+    ]
+  };
+  const before = JSON.stringify(state);
+  const freezeDeep = value => {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+      Object.values(value).forEach(freezeDeep);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  freezeDeep(state);
+  const result = migrateDailyReportLedger(state);
+  assert.equal(result.ok, true);
+  assert.equal(JSON.stringify(state), before);
+  result.ledger[0].number = 'tampered';
+  result.sequences['2027/2026'] = 999;
+  assert.equal(state.dailyReportReservations[0].number, '2027/2026-001');
+  assert.equal(state.dailyReportSequences['2027/2026'], 2);
+});

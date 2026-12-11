@@ -1,4 +1,9 @@
-'use strict';
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.MukhbiriDailyReportLedger = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+  'use strict';
 
 const SCHEMA_VERSION = 1;
 
@@ -225,4 +230,5 @@ function validate(state) {
   return { ok: true };
 }
 
-module.exports = { SCHEMA_VERSION, createState, apply, validate };
+return Object.freeze({ SCHEMA_VERSION, createState, apply, validate });
+});

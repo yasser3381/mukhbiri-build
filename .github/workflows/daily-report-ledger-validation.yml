@@ -37,6 +37,7 @@ jobs:
         run: node --check validation/daily-report-ledger/daily-report-migration.js
       - name: Check migration backup syntax
         run: node --check validation/daily-report-ledger/daily-report-migration-backup.js
+      # Windows CI exercises the native MoveFileExW write-through publisher.
       - name: Check Windows migration backup store syntax
         run: node --check validation/daily-report-ledger/desktop-windows/daily-report-migration-backup-store.js
       - name: Check legacy ledger adapter syntax

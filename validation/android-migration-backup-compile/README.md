@@ -1,0 +1,1 @@
+Isolated compile harness for the Android migration backup Capacitor plugin. This project compiles the staged native plugin against Android API 35 and Capacitor 6.1.2; it does not build or publish the application.

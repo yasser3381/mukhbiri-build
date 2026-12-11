@@ -5,14 +5,14 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
 function createState() {
-  return { schemaVersion: SCHEMA_VERSION, reservations: [], activities: [], appliedOperationIds: [] };
+  return { schemaVersion: SCHEMA_VERSION, reservations: [], activities: [], appliedOperationIds: [], highWaterMarks: {} };
 }
 
 function fail(reason, message) {
@@ -49,7 +49,9 @@ function usedNumbers(state, academicYear) {
 
 function nextNumber(state, academicYear) {
   const used = usedNumbers(state, academicYear);
-  const highest = used.length ? Math.max(...used) : 0;
+  const highestUsed = used.length ? Math.max(...used) : 0;
+  const highWater = state.highWaterMarks[academicYear] || 0;
+  const highest = Math.max(highestUsed, highWater);
   return highest >= Number.MAX_SAFE_INTEGER ? null : highest + 1;
 }
 
@@ -85,6 +87,7 @@ function reserve(state, operation) {
       status: 'active'
     };
     state.reservations.push(reservation);
+    state.highWaterMarks[academicYear] = Math.max(state.highWaterMarks[academicYear] || 0, number);
   }
   const added = attachActivity(state, reservation, operation.activity);
   if (!added.ok) return added;
@@ -100,6 +103,7 @@ function correct(state, operation) {
   if (usedNumbers(state, reservation.academicYear).includes(number)) return fail('duplicate', 'The number has already been reserved, including deleted or corrected numbers.');
   reservation.retiredNumbers.push(reservation.number);
   reservation.number = number;
+  state.highWaterMarks[reservation.academicYear] = Math.max(state.highWaterMarks[reservation.academicYear] || 0, number);
   return { ok: true, reservationId: reservation.id, number };
 }
 
@@ -131,6 +135,7 @@ function moveActivity(state, operation) {
       status: 'active'
     };
     state.reservations.push(destination);
+    state.highWaterMarks[operation.toAcademicYear] = Math.max(state.highWaterMarks[operation.toAcademicYear] || 0, number);
   }
   activity.date = destination.date;
   activity.academicYear = destination.academicYear;
@@ -142,7 +147,8 @@ function moveActivity(state, operation) {
 function apply(inputState, operation) {
   if (!inputState || inputState.schemaVersion !== SCHEMA_VERSION ||
       !Array.isArray(inputState.reservations) || !Array.isArray(inputState.activities) ||
-      !Array.isArray(inputState.appliedOperationIds)) return fail('state', 'Unsupported or malformed ledger state.');
+      !Array.isArray(inputState.appliedOperationIds) || !inputState.highWaterMarks ||
+      typeof inputState.highWaterMarks !== 'object' || Array.isArray(inputState.highWaterMarks)) return fail('state', 'Unsupported or malformed ledger state.');
   const integrity = validate(inputState);
   if (!integrity.ok) return integrity;
   if (!operation || typeof operation !== 'object' || Array.isArray(operation) ||
@@ -169,12 +175,14 @@ function apply(inputState, operation) {
 function validate(state) {
   if (!state || state.schemaVersion !== SCHEMA_VERSION ||
       !Array.isArray(state.reservations) || !Array.isArray(state.activities) ||
-      !Array.isArray(state.appliedOperationIds)) return fail('state', 'Malformed ledger state.');
+      !Array.isArray(state.appliedOperationIds) || !state.highWaterMarks ||
+      typeof state.highWaterMarks !== 'object' || Array.isArray(state.highWaterMarks)) return fail('state', 'Malformed ledger state.');
 
   const reservationIds = new Set();
   const activityIds = new Set();
   const operationIds = new Set();
   const usedNumbers = new Set();
+  const maxUsedByYear = new Map();
   const activeDates = new Set();
 
   for (const operationId of state.appliedOperationIds) {
@@ -206,6 +214,19 @@ function validate(state) {
       const key = reservation.academicYear + ':' + number;
       if (usedNumbers.has(key)) return fail('duplicate', 'A number is reused within an academic year.');
       usedNumbers.add(key);
+      maxUsedByYear.set(reservation.academicYear, Math.max(maxUsedByYear.get(reservation.academicYear) || 0, number));
+    }
+  }
+
+  for (const [academicYear, highWater] of Object.entries(state.highWaterMarks)) {
+    if (!validYear(academicYear) || !Number.isSafeInteger(highWater) || highWater < 0 ||
+        highWater < (maxUsedByYear.get(academicYear) || 0)) {
+      return fail('high-water', 'Each academic-year high-water mark must be a positive safe integer not below any reserved or retired number.');
+    }
+  }
+  for (const [academicYear, highestUsed] of maxUsedByYear) {
+    if (!Object.prototype.hasOwnProperty.call(state.highWaterMarks, academicYear) || state.highWaterMarks[academicYear] < highestUsed) {
+      return fail('high-water', 'A high-water mark is required for every academic year with reservations.');
     }
   }
 
@@ -230,5 +251,42 @@ function validate(state) {
   return { ok: true };
 }
 
-return Object.freeze({ SCHEMA_VERSION, createState, apply, validate });
+function upgradeV1State(input, suppliedHighWaterMarks) {
+  if (!input || input.schemaVersion !== 1 || !Array.isArray(input.reservations) ||
+      !Array.isArray(input.activities) || !Array.isArray(input.appliedOperationIds)) {
+    return fail('legacy-state', 'A valid schema v1 ledger state is required for explicit upgrade.');
+  }
+  if (!suppliedHighWaterMarks || typeof suppliedHighWaterMarks !== 'object' || Array.isArray(suppliedHighWaterMarks)) {
+    return fail('high-water', 'Explicit academic-year high-water marks are required for v1 upgrade.');
+  }
+  const derived = {};
+  for (const reservation of input.reservations) {
+    if (!reservation || typeof reservation.academicYear !== 'string' || !validYear(reservation.academicYear)) {
+      return fail('legacy-state', 'The v1 ledger contains an invalid reservation academic year.');
+    }
+    const numbers = [reservation.number, ...(Array.isArray(reservation.retiredNumbers) ? reservation.retiredNumbers : [])];
+    for (const number of numbers) {
+      if (!Number.isSafeInteger(number) || number < 1) return fail('legacy-state', 'The v1 ledger contains an invalid reserved number.');
+      derived[reservation.academicYear] = Math.max(derived[reservation.academicYear] || 0, number);
+    }
+  }
+  for (const [academicYear, minimum] of Object.entries(derived)) {
+    const supplied = suppliedHighWaterMarks[academicYear];
+    if (!Number.isSafeInteger(supplied) || supplied < minimum) {
+      return fail('high-water', 'The supplied high-water mark is missing or below a v1 reserved number for ' + academicYear + '.');
+    }
+  }
+  const upgraded = {
+    schemaVersion: SCHEMA_VERSION,
+    reservations: clone(input.reservations),
+    activities: clone(input.activities),
+    appliedOperationIds: clone(input.appliedOperationIds),
+    highWaterMarks: clone(suppliedHighWaterMarks)
+  };
+  const result = validate(upgraded);
+  if (!result.ok) return result;
+  return { ok: true, state: upgraded };
+}
+
+return Object.freeze({ SCHEMA_VERSION, createState, apply, validate, upgradeV1State });
 });

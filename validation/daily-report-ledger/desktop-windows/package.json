@@ -1,0 +1,118 @@
+{
+  "name": "mukhbiri",
+  "productName": "المخبري المتميز",
+  "version": "2.0.39",
+  "description": "إدارة المخبر العلمي والتكنولوجي",
+  "main": "main.js",
+  "author": "دوبة عبد الباسط",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "node sync-ui-assets.js && electron .",
+    "test": "node --test ../lan-sync-v2-state-adapter.test.cjs ../lan-sync-v2-transaction-coordinator.test.cjs ../lan-sync-v2-platform-storage.test.cjs lan-sync-server.test.js lan-sync-peer-store.test.js lan-sync-v2-journal-storage.test.js ../lan-sync-core.test.cjs ../lan-sync-ui.test.cjs ../document-numbering.test.js ../daily-report-academic-numbering.test.cjs ../academic-document-numbering.test.cjs sync-token-store.test.js sync-github-broker.test.js google-oauth.test.js analytics-core.test.js archive.test.js auth-core.test.js backup.test.js backup-core.test.js calc-core.test.js calendar-core.test.js data-store.test.js lab-extras-core.test.js main.smoke.test.js preview-build-config.test.js maintenance-core.test.js onboarding.test.js qr-bundle.test.js qr-payload.test.js document-share-server.test.js requests-core.test.js requests-url.test.js search-core.test.js print-layout.test.js ../correspondence-client.test.js ../teacher-timetable.test.js ../document-share.test.js backup-import-entry.test.js device-key-store.test.js root-key-store.test.js owner-file-acl.test.js owner-ipc-security.test.js credential-store.test.js security-session.test.js",
+    "build": "node sync-ui-assets.js && electron-builder --win --publish never",
+    "publish": "node sync-ui-assets.js && electron-builder --win --publish always"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "dz.mukhbiri.app",
+    "productName": "المخبري المتميز",
+    "publish": {
+      "provider": "github",
+      "owner": "yasser3381",
+      "repo": "mukhbiri-updates"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "google-oauth.js",
+      "sync-token-store.js",
+      "sync-github-broker.js",
+      "credential-store.js",
+      "security-session.js",
+      "sync-github.js",
+      "data-store.js",
+      "calendar-core.js",
+      "auth-core.js",
+      "requests-core.js",
+      "extras-ui.js",
+      "panels-ui.js",
+      "teacher-timetable-default.js",
+      "index.html",
+      "lan-sync-ui.js",
+      "document-numbering.js",
+      "ui-actions.js",
+      "ui-3d.css",
+      "correspondence-client.js",
+      "package.json",
+      "calc-core.js",
+      "qr-bundle.js",
+      "build-single.js",
+      "analytics-core.js",
+      "maintenance-core.js",
+      "search-core.js",
+      "lab-extras-core.js",
+      "chem-dict.js",
+      "coord-details.js",
+      "docx-export.js",
+      "hub-ui.js",
+      "pdf-export.js",
+      "icon.ico",
+      "workshop-ui.js",
+      "onboarding-ui.js",
+      "backup-core.js",
+      "backup-ui.js",
+      "archive-core.js",
+      "data-recovery-core.js",
+      "archive-ui.js",
+      "font-library.js",
+      "backup-store.js",
+      "topics-part1.js",
+      "topics-part2.js",
+      "topics-part3.js",
+      "topics-extra.js",
+      "desktop-identity.js",
+      "app-version.js",
+      "preview-preload.js",
+      "document-share-server.js",
+      "device-key-store.js",
+      "root-recovery.js",
+      "root-key-store.js",
+      "owner-file-acl.js",
+      "lan-sync-core.js",
+      "lan-sync-server.js",
+      "lan-sync-peer-store.js",
+      "lan-sync-v2-core.js",
+      "lan-sync-v2-journal.js",
+      "lan-sync-v2-journal-storage.js",
+      "lan-sync-v2-state-adapter.js",
+      "lan-sync-v2-transaction-coordinator.js",
+      "lan-sync-v2-snapshot-storage.js",
+      "lan-sync-v2-persistence.js"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "ia32"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "mukhbiri-setup-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "allowScripts": {
+    "electron@31.7.7": true
+  }
+}

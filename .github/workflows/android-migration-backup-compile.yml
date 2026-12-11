@@ -54,4 +54,4 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 900
           disable-linux-hw-accel: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
+          script: cd validation/android-migration-backup-compile && gradle --no-daemon :app:connectedDebugAndroidTest

@@ -3,10 +3,13 @@
     ? require('./lan-sync-v2-transaction-coordinator')
     : (root && root.MukhbiriLanSyncTransactionCoordinator);
   if (!coordinatorApi) throw new Error('Load the transaction coordinator before the persistence facade.');
-  var api = factory(coordinatorApi);
+  var migrationAdapter = typeof module === 'object' && module.exports
+    ? require('./daily-report-ledger-adapter')
+    : (root && root.MukhbiriDailyReportLedgerAdapter);
+  var api = factory(coordinatorApi, migrationAdapter);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.MukhbiriLanSyncV2Persistence = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (coordinatorApi) {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (coordinatorApi, migrationAdapter) {
   'use strict';
 
   function createPersistence(options) {
@@ -87,6 +90,36 @@
       });
     }
 
+    function migrateDailyReportLedger() {
+      return enqueue(async function () {
+        if (!await ensureReadyInternal()) {
+          return { ok: false, code: 'NO_STATE', migrated: false };
+        }
+        var currentText = await coordinator.load();
+        var current = JSON.parse(currentText);
+        if (Object.prototype.hasOwnProperty.call(current, 'dailyReportLedger')) {
+          return { ok: true, code: 'ALREADY_MIGRATED', migrated: false, ledger: current.dailyReportLedger };
+        }
+        if (!migrationAdapter || typeof migrationAdapter.adaptLegacyDailyReportState !== 'function') {
+          return { ok: false, code: 'MIGRATION_ADAPTER_UNAVAILABLE', migrated: false };
+        }
+        var adapted = migrationAdapter.adaptLegacyDailyReportState(current);
+        if (!adapted || adapted.ok !== true) {
+          return Object.assign({ migrated: false }, adapted || { ok: false, code: 'MIGRATION_REJECTED' });
+        }
+        var next = Object.assign({}, current, { dailyReportLedger: adapted.state });
+        var saved = await coordinator.save(JSON.stringify(next));
+        hasData = true;
+        return {
+          ok: true,
+          code: 'DAILY_REPORT_LEDGER_MIGRATED',
+          migrated: true,
+          generation: saved.generation,
+          ledger: adapted.state
+        };
+      });
+    }
+
     function resolveConflict(change) {
       return enqueue(async function () {
         var result = await coordinator.resolveConflict(change);
@@ -116,7 +149,7 @@
       return Object.assign({ hasData: hasData, opening: !!opening }, coordinator.status());
     }
 
-    return Object.freeze({ load: load, save: save, exportEnvelope: exportEnvelope, importEnvelope: importEnvelope, resolveConflict: resolveConflict, resolveConflicts: resolveConflicts, status: status, ensureReady: ensureReady });
+    return Object.freeze({ load: load, save: save, exportEnvelope: exportEnvelope, importEnvelope: importEnvelope, migrateDailyReportLedger: migrateDailyReportLedger, resolveConflict: resolveConflict, resolveConflicts: resolveConflicts, status: status, ensureReady: ensureReady });
   }
 
   return Object.freeze({ createPersistence: createPersistence });

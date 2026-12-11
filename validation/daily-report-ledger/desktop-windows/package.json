@@ -87,6 +87,7 @@
       "lan-sync-v2-core.js",
       "lan-sync-v2-journal.js",
       "lan-sync-v2-journal-storage.js",
+      "daily-report-ledger.js",
       "lan-sync-v2-state-adapter.js",
       "lan-sync-v2-transaction-coordinator.js",
       "lan-sync-v2-snapshot-storage.js",

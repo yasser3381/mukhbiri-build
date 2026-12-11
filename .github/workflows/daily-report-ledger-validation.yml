@@ -29,6 +29,8 @@ jobs:
           node-version: 22
       - name: Check ledger syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger.js
-      - name: Run daily report ledger and read-only migration tests
+      - name: Check migration syntax
+        run: node --check validation/daily-report-ledger/daily-report-migration.js
+      - name: Run ledger and read-only migration tests
         working-directory: validation/daily-report-ledger
-        run: node --test daily-report-ledger.test.cjs daily-report-migration.test.cjs daily-report-migration.test.cjs
+        run: node --test daily-report-ledger.test.cjs daily-report-migration.test.cjs

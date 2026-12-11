@@ -604,7 +604,8 @@ test('browser runtime exposes the explicit migration method after ordered module
   const fs = require('node:fs');
   const vm = require('node:vm');
   const path = require('node:path');
-  const sandbox = { window: {} };
+  const sandbox = {};
+  sandbox.window = sandbox;
   const files = [
     'document-numbering.js',
     'daily-report-ledger.js',

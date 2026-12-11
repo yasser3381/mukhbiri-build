@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { diffSupportedState } = require('./lan-sync-v2-state-adapter');
+const ledger = require('./daily-report-ledger');
 
 function state(overrides) {
   return Object.assign({

@@ -1,0 +1,19 @@
+'use strict';
+// مزامنة ملفات الواجهة المشتركة إلى مجلد تطبيق Windows قبل التشغيل أو البناء.
+const fs = require('fs');
+const path = require('path');
+module.exports = function syncUiAssets() {
+  const root = path.resolve(__dirname, '..');
+  const assets = ['ui-3d.css', 'ui-actions.js', 'extras-ui.js', 'lan-sync-ui.js', 'lan-sync-sha256.js', 'lan-sync-v2-core.js', 'lan-sync-v2-journal.js', 'lan-sync-v2-state-adapter.js', 'lan-sync-v2-transaction-coordinator.js', 'lan-sync-v2-persistence.js'];
+  assets.forEach((name) => {
+    const source = path.join(root, name);
+    const target = path.join(__dirname, name);
+    if (!fs.existsSync(source)) throw new Error('ملف الواجهة المشترك غير موجود: ' + source);
+    fs.copyFileSync(source, target);
+  });
+  return assets;
+};
+if (require.main === module) {
+  const copied = module.exports();
+  console.log('تمت مزامنة ملفات واجهة Windows:', copied.join('، '));
+}

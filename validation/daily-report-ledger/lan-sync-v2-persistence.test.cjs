@@ -508,3 +508,115 @@ test('persistence facade exposes the atomic multi-entity conflict resolution API
   await f.persistence.ensureReady();
   await assert.rejects(f.persistence.resolveConflicts([]), { code: 'INVALID_RESOLUTION_BATCH' });
 });
+
+
+function provenLegacyDailyState() {
+  return state({
+    settings: {
+      year: '2027/2026',
+      academicPeriod: { academicYear: '2027/2026', startDate: '2026-07-01', endDate: '2027-06-30' }
+    },
+    dailyReports: [
+      { id: 'legacy-activity-a', date: '2026-12-10', no: '2027/2026-057', title: 'أ' },
+      { id: 'legacy-activity-b', date: '2026-12-10', no: '2027/2026-057', title: 'ب' }
+    ],
+    dailyReportNumbers: { '2026-12-10': '2027/2026-057' },
+    dailyReportSequences: { '2027/2026': 58 },
+    dailyReportReservationLedgerVersion: 1,
+    dailyReportReservationLedgerComplete: true,
+    dailyReportReservations: [
+      { date: '2026-12-10', academicYear: '2027/2026', number: '2027/2026-057', status: 'active' },
+      { date: '2026-12-09', academicYear: '2027/2026', number: '2027/2026-056', status: 'deleted' }
+    ]
+  });
+}
+
+test('explicit daily report migration commits one aggregate and is idempotent', async () => {
+  const legacy = provenLegacyDailyState();
+  const snapshot = memoryStorage(JSON.stringify(legacy));
+  const f = fixture('device_DAILY_MIGRATE', snapshot);
+  await f.persistence.ensureReady();
+  const before = JSON.parse(await f.persistence.load());
+  assert.equal(Object.prototype.hasOwnProperty.call(before, 'dailyReportLedger'), false);
+
+  const migrated = await f.persistence.migrateDailyReportLedger();
+  assert.equal(migrated.ok, true);
+  assert.equal(migrated.migrated, true);
+  assert.equal(migrated.ledger.highWaterMarks['2027/2026'], 57);
+  assert.equal(f.journal.status().operationCount, 1);
+
+  const after = JSON.parse(await f.persistence.load());
+  assert.equal(after.dailyReportLedger.activities.length, 2);
+  assert.equal(after.dailyReportLedger.activities[0].id, 'legacy-activity-a');
+  assert.equal(after.dailyReportLedger.activities[1].id, 'legacy-activity-b');
+  assert.equal(after.dailyReportLedger.activities[0].reservationId, after.dailyReportLedger.activities[1].reservationId);
+
+  const repeated = await f.persistence.migrateDailyReportLedger();
+  assert.equal(repeated.ok, true);
+  assert.equal(repeated.code, 'ALREADY_MIGRATED');
+  assert.equal(repeated.migrated, false);
+  assert.equal(f.journal.status().operationCount, 1);
+});
+
+test('failed daily report migration leaves the legacy daily data and journal unchanged', async () => {
+  const legacy = state({
+    settings: { year: '2027/2026' },
+    dailyReports: [{ id: 'unproven-activity', date: '2026-12-10', no: '2027/2026-057' }],
+    dailyReportNumbers: { '2026-12-10': '2027/2026-057' },
+    dailyReportSequences: { '2027/2026': 58 }
+  });
+  const snapshot = memoryStorage(JSON.stringify(legacy));
+  const f = fixture('device_DAILY_REJECT', snapshot);
+  await f.persistence.ensureReady();
+  const before = JSON.parse(await f.persistence.load());
+  const journalCount = f.journal.status().operationCount;
+
+  const result = await f.persistence.migrateDailyReportLedger();
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'HISTORICAL_RESERVATIONS_UNPROVABLE');
+  const after = JSON.parse(await f.persistence.load());
+  assert.equal(Object.prototype.hasOwnProperty.call(after, 'dailyReportLedger'), false);
+  assert.deepEqual(after.dailyReports, before.dailyReports);
+  assert.deepEqual(after.dailyReportNumbers, before.dailyReportNumbers);
+  assert.deepEqual(after.dailyReportSequences, before.dailyReportSequences);
+  assert.equal(f.journal.status().operationCount, journalCount);
+});
+
+test('interrupted daily report migration recovers from the committed journal aggregate', async () => {
+  const snapshot = memoryStorage(JSON.stringify(provenLegacyDailyState()));
+  const backing = journalStorage();
+  const first = fixture('device_DAILY_CRASH', snapshot, backing);
+  await first.persistence.ensureReady();
+  snapshot.failWrite(true);
+  await assert.rejects(first.persistence.migrateDailyReportLedger(), /simulated snapshot write failure/);
+  assert.equal(first.journal.status().operationCount, 1);
+
+  snapshot.failWrite(false);
+  const reopened = fixture('device_DAILY_CRASH', snapshot, backing);
+  const recovered = JSON.parse(await reopened.persistence.load());
+  assert.equal(recovered.dailyReportLedger.schemaVersion, 2);
+  assert.equal(recovered.dailyReportLedger.highWaterMarks['2027/2026'], 57);
+  assert.equal(recovered.dailyReportLedger.activities.length, 2);
+});
+
+
+test('browser runtime exposes the explicit migration method after ordered module loading', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const path = require('node:path');
+  const sandbox = { window: {} };
+  const files = [
+    'document-numbering.js',
+    'daily-report-ledger.js',
+    'daily-report-migration.js',
+    'daily-report-ledger-adapter.js',
+    'lan-sync-v2-core.js',
+    'lan-sync-v2-state-adapter.js',
+    'lan-sync-v2-transaction-coordinator.js',
+    'lan-sync-v2-persistence.js'
+  ];
+  for (const file of files) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), sandbox, { filename: file });
+  }
+  assert.equal(typeof sandbox.window.MukhbiriLanSyncV2Persistence.createPersistence, 'function');
+});

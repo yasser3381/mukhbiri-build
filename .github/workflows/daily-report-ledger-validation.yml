@@ -12,14 +12,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: daily-report-ledger-validation
-  cancel-in-progress: true
-
 jobs:
-  ledger-tests:
+  ledger-and-migration-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out staged source
         uses: actions/checkout@v4

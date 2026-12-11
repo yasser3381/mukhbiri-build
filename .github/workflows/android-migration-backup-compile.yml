@@ -41,9 +41,28 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile native migration backup plugin
+      - name: Compile native migration backup plugin (retry transient repository throttling)
         working-directory: validation/android-migration-backup-compile
-        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+        shell: bash
+        run: |
+          set -euo pipefail
+          attempt=1
+          max_attempts=4
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "Gradle compile attempt $attempt/$max_attempts"
+            if gradle --no-daemon :app:compileDebugJavaWithJavac; then
+              exit 0
+            else
+              compile_status=$?
+            fi
+            if [ "$attempt" -eq "$max_attempts" ]; then
+              echo "Gradle compile failed after $max_attempts attempts."
+              exit "$compile_status"
+            fi
+            echo "Compile failed (exit $compile_status); waiting 30 seconds before retry. Gradle dependency cache will be reused."
+            sleep 30
+            attempt=$((attempt + 1))
+          done
       - name: Run Android filesystem instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         env:

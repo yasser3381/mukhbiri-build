@@ -54,4 +54,21 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 900
           disable-linux-hw-accel: true
-          script: cd validation/android-migration-backup-compile && gradle --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            set +e
+            cd validation/android-migration-backup-compile
+            gradle --no-daemon :app:connectedDebugAndroidTest
+            test_status=$?
+
+            if [ "$test_status" -ne 0 ]; then
+              echo "Instrumentation failed; collecting emulator crash diagnostics."
+              adb logcat -d -v threadtime > /tmp/mukhbiri-instrumentation-logcat.txt
+              {
+                echo "### Android instrumentation crash diagnostics"
+                echo ' ```text'
+                grep -E -i "FATAL EXCEPTION|AndroidRuntime|Process:|INSTRUMENTATION_RESULT|INSTRUMENTATION_CODE|am_crash|Fatal signal|Instrumentation.*crash|Test runner" /tmp/mukhbiri-instrumentation-logcat.txt | tail -n 160 || true
+                echo ' ```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+
+            exit "$test_status"

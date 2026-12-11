@@ -1,6 +1,14 @@
-'use strict';
+(function (root, factory) {
+  var numbering = typeof module === 'object' && module.exports
+    ? require('./document-numbering')
+    : (root && root.MukhbiriDocumentNumbering);
+  var api = factory(numbering);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.MukhbiriDailyReportMigration = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (numbering) {
+  'use strict';
 
-const numbering = require('./document-numbering');
+  if (!numbering) throw new Error('Load document-numbering before daily-report-migration.');
 
 function isIsoDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -130,4 +138,5 @@ function migrateDailyReportLedger(state) {
   };
 }
 
-module.exports = { isIsoDate, academicYearForDate, migrateDailyReportLedger };
+return Object.freeze({ isIsoDate, academicYearForDate, migrateDailyReportLedger });
+});

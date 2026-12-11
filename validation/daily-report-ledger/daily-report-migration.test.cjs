@@ -152,14 +152,20 @@ test('fails closed when a reservation date falls outside the configured custom a
         endDate: '2027-06-30'
       }
     },
-    dailyReports: [{ date: '2026-09-15', no: '2027/2026-001' }],
-    dailyReportNumbers: { '2026-09-15': '2027/2026-001' },
+    dailyReports: [{ date: '2027-07-15', no: '2027/2026-001' }],
+    dailyReportNumbers: { '2027-07-15': '2027/2026-001' },
     dailyReportReservationLedgerVersion: 1,
     dailyReportReservationLedgerComplete: true,
     dailyReportReservations: [
-      { date: '2026-09-15', academicYear: '2027/2026', number: '2027/2026-001', status: 'active' }
+      { date: '2027-07-15', academicYear: '2027/2026', number: '2027/2026-001', status: 'active' }
     ]
   };
   const result = migrateDailyReportLedger(state);
   assert.equal(result.code, 'INVALID_RESERVATION_ENTRY');
+});
+
+
+test('read-only migration date validator handles year one and rejects year zero', () => {
+  assert.equal(isIsoDate('0001-01-01'), true);
+  assert.equal(isIsoDate('0000-01-01'), false);
 });

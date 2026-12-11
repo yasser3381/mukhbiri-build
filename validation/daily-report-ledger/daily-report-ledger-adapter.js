@@ -18,6 +18,7 @@
     throw new Error('Load document-numbering, daily-report-migration, and daily-report-ledger before the legacy adapter.');
   }
   const migrateDailyReportLedger = migrationApi.migrateDailyReportLedger;
+const previewDailyReportLedger = migrationApi.previewDailyReportLedger;
 
 function fail(code, details) {
   return { ok: false, code, details: details || null, state: null };
@@ -118,5 +119,21 @@ function adaptLegacyDailyReportState(legacyState) {
   return { ok: true, code: 'LEGACY_LEDGER_ADAPTED', state: JSON.parse(JSON.stringify(state)) };
 }
 
-return Object.freeze({ adaptLegacyDailyReportState });
+function previewLegacyDailyReportState(legacyState) {
+  const report = previewDailyReportLedger(legacyState);
+  const adapted = report.ready ? adaptLegacyDailyReportState(legacyState) : null;
+  const blockers = report.blockers.slice();
+  if (report.ready && (!adapted || adapted.ok !== true)) {
+    blockers.push({ code: adapted && adapted.code || 'ADAPTER_REJECTED', details: adapted && adapted.details || null });
+  }
+  return Object.assign({}, report, {
+    ready: report.ready && !!adapted && adapted.ok === true,
+    ok: report.ready && !!adapted && adapted.ok === true,
+    code: report.ready && adapted && adapted.ok === true ? 'MIGRATION_PREVIEW_READY' : 'MIGRATION_PREVIEW_BLOCKED',
+    blockers,
+    adaptedState: report.ready && adapted && adapted.ok === true ? JSON.parse(JSON.stringify(adapted.state)) : null
+  });
+}
+
+return Object.freeze({ adaptLegacyDailyReportState, previewLegacyDailyReportState });
 });

@@ -33,6 +33,7 @@ jobs:
           for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-persistence.js; do
             node --check "$file"
           done
+      # Includes atomic daily-report aggregate mapping and the 1 MiB record-size boundary.
       - name: Run ledger, migration, journal, adapter, and conflict-batch tests
         working-directory: validation/daily-report-ledger
         run: node --test daily-report-ledger.test.cjs daily-report-migration.test.cjs lan-sync-v2-core.test.cjs lan-sync-v2-journal.test.cjs lan-sync-v2-state-adapter.test.cjs lan-sync-v2-transaction-coordinator.test.cjs lan-sync-v2-persistence.test.cjs lan-sync-v2-conflict-batch.test.cjs

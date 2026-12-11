@@ -22,8 +22,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -217,9 +221,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         String operationId = value.optString("operationId", "");
         String sourceText = value.optString("sourceText", null);
         String sourceSha = value.optString("sourceSha256", "");
-        if (!FORMAT.equals(value.optString("format")) || value.optInt("version", -1) != VERSION
+        String createdAt = value.optString("createdAt", "");
+        if (!"mukhbiri".equals(value.optString("app")) || !FORMAT.equals(value.optString("format"))
+            || value.optInt("version", -1) != VERSION
             || !validOperationId(operationId) || (expectedOperationId != null && !expectedOperationId.equals(operationId))
             || !"utf-8".equals(value.optString("sourceEncoding")) || sourceText == null
+            || !isCanonicalTimestamp(createdAt)
             || !sourceSha.matches("[a-f0-9]{64}") || !value.optString("envelopeSha256", "").matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("invalid migration backup envelope");
         }
@@ -229,7 +236,28 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             Arrays.fill(source, (byte) 0);
             throw new IllegalArgumentException("invalid source snapshot digest");
         }
-        Arrays.fill(source, (byte) 0);
+        try {
+            JSONObject state = new JSONObject(sourceText);
+            if (!(state.opt("settings") instanceof JSONObject) || !(state.opt("reference") instanceof JSONObject)) {
+                throw new IllegalArgumentException("invalid application state schema");
+            }
+            JSONObject unsigned = new JSONObject();
+            unsigned.put("app", "mukhbiri");
+            unsigned.put("format", FORMAT);
+            unsigned.put("version", VERSION);
+            unsigned.put("operationId", operationId);
+            unsigned.put("createdAt", createdAt);
+            unsigned.put("sourceEncoding", "utf-8");
+            unsigned.put("sourceBytes", source.length);
+            unsigned.put("sourceSha256", sourceSha);
+            unsigned.put("sourceText", sourceText);
+            String expectedEnvelopeSha = hex(sha256(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
+            if (!expectedEnvelopeSha.equals(value.optString("envelopeSha256"))) {
+                throw new IllegalArgumentException("invalid migration envelope digest");
+            }
+        } finally {
+            Arrays.fill(source, (byte) 0);
+        }
         return value;
     }
 
@@ -360,6 +388,16 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (error.errno == OsConstants.ENOENT) return false;
             throw error;
         }
+    }
+
+    private static boolean isCanonicalTimestamp(String value) {
+        if (value == null || !value.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z")) return false;
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT);
+        format.setLenient(false);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        ParsePosition position = new ParsePosition(0);
+        Date parsed = format.parse(value, position);
+        return parsed != null && position.getIndex() == value.length() && format.format(parsed).equals(value);
     }
 
     private static boolean validOperationId(String value) {

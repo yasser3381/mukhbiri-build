@@ -13,8 +13,8 @@ permissions:
 
 jobs:
   compile-android-plugin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Check out validation harness
         uses: actions/checkout@v4
@@ -46,8 +46,12 @@ jobs:
         run: gradle --no-daemon :app:compileDebugJavaWithJavac
       - name: Run Android filesystem instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: true
           script: gradle --no-daemon :app:connectedDebugAndroidTest

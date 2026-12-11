@@ -1,9 +1,15 @@
 (function (root, factory) {
-  var api = factory();
+  var ledger = typeof module === 'object' && module.exports
+    ? require('./daily-report-ledger')
+    : root && root.MukhbiriDailyReportLedger;
+  var api = factory(ledger);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.MukhbiriLanSyncStateAdapter = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (dailyReportLedgerApi) {
   'use strict';
+
+const DAILY_REPORT_LEDGER_ENTITY_TYPE = 'dailyReportLedger';
+const DAILY_REPORT_LEDGER_ENTITY_ID = 'daily-report-ledger:v1';
 
 const COLLECTIONS = Object.freeze([
   Object.freeze({ field: 'damageReports', entityType: 'damageReport' }),
@@ -68,8 +74,9 @@ function indexCollection(state, descriptor, label) {
 
 /**
  * Converts only explicitly approved, single-entity collections into journal changes.
- * Coupled domains (daily numbering, assets/equipment cards, inventory, teacher schedules,
- * and financial closures) are intentionally excluded until transaction groups are supported.
+ * The daily-report ledger is the sole coupled-domain exception: it is one aggregate entity,
+ * never split into reservations, activities, or number records. Its optional absence keeps
+ * legacy snapshots readable without claiming that historical reservations were migrated.
  */
 function applyJournalProjection(state, projection) {
   if (!isPlainObject(state)) fail('INVALID_STATE', 'The base application state must be an object.');
@@ -81,6 +88,9 @@ function applyJournalProjection(state, projection) {
   if (projection.quarantined.length) fail('PROJECTION_QUARANTINED', 'Quarantined operations prevent safe replay.');
 
   const byType = new Map(COLLECTIONS.map(item => [item.entityType, item]));
+  if (Object.prototype.hasOwnProperty.call(state, 'dailyReportLedger')) {
+    validateDailyReportLedger(state.dailyReportLedger, 'base state');
+  }
   const next = JSON.parse(JSON.stringify(state));
   const indexed = new Map();
   for (const descriptor of COLLECTIONS) {
@@ -93,6 +103,17 @@ function applyJournalProjection(state, projection) {
         || typeof entity.entityId !== 'string' || !entity.entityId.length
         || (entity.status !== 'current' && entity.status !== 'deleted')) {
       fail('INVALID_PROJECTION_ENTITY', 'The journal projection contains an invalid entity.');
+    }
+    if (entity.entityType === DAILY_REPORT_LEDGER_ENTITY_TYPE) {
+      if (entity.entityId !== DAILY_REPORT_LEDGER_ENTITY_ID) {
+        fail('LEDGER_ENTITY_ID_MISMATCH', 'The daily-report ledger must use its single fixed aggregate identity.');
+      }
+      if (entity.status !== 'current') {
+        fail('LEDGER_TOMBSTONE_FORBIDDEN', 'The daily-report aggregate cannot be removed by a journal tombstone.');
+      }
+      validateDailyReportLedger(entity.record, 'journal projection');
+      next.dailyReportLedger = JSON.parse(JSON.stringify(entity.record));
+      continue;
     }
     const descriptor = byType.get(entity.entityType);
     if (!descriptor) fail('UNSUPPORTED_ENTITY_TYPE', 'The journal contains an entity type that has no lossless state mapping: ' + entity.entityType);
@@ -114,6 +135,16 @@ function applyJournalProjection(state, projection) {
   return next;
 }
 
+function validateDailyReportLedger(value, label) {
+  if (!dailyReportLedgerApi || typeof dailyReportLedgerApi.validate !== 'function') {
+    fail('LEDGER_VALIDATOR_UNAVAILABLE', 'The daily-report ledger validator must load before the state adapter.');
+  }
+  const result = dailyReportLedgerApi.validate(value);
+  if (!result || result.ok !== true) {
+    fail('INVALID_DAILY_REPORT_LEDGER', label + ' contains an invalid daily-report aggregate: ' + (result && result.reason || 'unknown'));
+  }
+}
+
 function diffSupportedState(previousState, nextState) {
   if (!isPlainObject(nextState)) fail('INVALID_STATE', 'The next application state must be an object.');
   if (previousState != null && !isPlainObject(previousState)) fail('INVALID_STATE', 'The previous application state must be an object or null.');
@@ -133,10 +164,27 @@ function diffSupportedState(previousState, nextState) {
     }
   }
 
+  const hadLedger = previousState != null && Object.prototype.hasOwnProperty.call(previousState, 'dailyReportLedger');
+  const hasLedger = Object.prototype.hasOwnProperty.call(nextState, 'dailyReportLedger');
+  if (hadLedger) validateDailyReportLedger(previousState.dailyReportLedger, 'previousState');
+  if (hasLedger) validateDailyReportLedger(nextState.dailyReportLedger, 'nextState');
+  if (hadLedger && !hasLedger) {
+    fail('LEDGER_REMOVAL_FORBIDDEN', 'The daily-report aggregate cannot be removed by an ordinary state save.');
+  }
+  if (hasLedger && (!hadLedger
+      || canonicalJson(previousState.dailyReportLedger) !== canonicalJson(nextState.dailyReportLedger))) {
+    changes.push({
+      entityType: DAILY_REPORT_LEDGER_ENTITY_TYPE,
+      entityId: DAILY_REPORT_LEDGER_ENTITY_ID,
+      action: 'upsert',
+      record: JSON.parse(JSON.stringify(nextState.dailyReportLedger))
+    });
+  }
+
   changes.sort((a, b) => (a.entityType < b.entityType ? -1 : a.entityType > b.entityType ? 1 : 0)
     || (a.entityId < b.entityId ? -1 : a.entityId > b.entityId ? 1 : 0));
   return changes;
 }
 
-  return Object.freeze({ COLLECTIONS, canonicalJson, diffSupportedState, applyJournalProjection });
+  return Object.freeze({ COLLECTIONS, DAILY_REPORT_LEDGER_ENTITY_TYPE, DAILY_REPORT_LEDGER_ENTITY_ID, canonicalJson, diffSupportedState, applyJournalProjection });
 });

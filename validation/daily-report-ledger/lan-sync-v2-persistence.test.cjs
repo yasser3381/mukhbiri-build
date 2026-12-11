@@ -610,6 +610,7 @@ test('browser runtime exposes the explicit migration method after ordered module
     'daily-report-ledger.js',
     'daily-report-migration.js',
     'daily-report-ledger-adapter.js',
+    'lan-sync-sha256.js',
     'lan-sync-v2-core.js',
     'lan-sync-v2-state-adapter.js',
     'lan-sync-v2-transaction-coordinator.js',

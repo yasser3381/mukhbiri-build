@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - "validation/daily-report-ledger/**"
+      - "validation/daily-report-ledger/desktop-windows/**"
       - "validation/daily-report-ledger/daily-report-migration-preview.test.cjs"
       - "validation/daily-report-ledger/daily-report-migration-backup.js"
       - "validation/daily-report-ledger/daily-report-migration-backup.test.cjs"
@@ -40,6 +41,8 @@ jobs:
       # Windows CI exercises the native MoveFileExW write-through publisher.
       - name: Check Windows migration backup store syntax
         run: node --check validation/daily-report-ledger/desktop-windows/daily-report-migration-backup-store.js
+      - name: Check packaged migration backup modules
+        run: node --check validation/daily-report-ledger/desktop-windows/daily-report-migration-backup.js
       - name: Check legacy ledger adapter syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger-adapter.js
       - name: Check transaction modules

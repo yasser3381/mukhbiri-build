@@ -1,0 +1,36 @@
+name: Android migration backup native compile
+
+on:
+  push:
+    branches:
+      - validation/daily-report-ledger-2026-12-11
+    paths:
+      - "validation/android-migration-backup-compile/**"
+      - ".github/workflows/android-migration-backup-compile.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile-android-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out validation harness
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android API 35 compile platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile native migration backup plugin
+        working-directory: validation/android-migration-backup-compile
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac

@@ -327,7 +327,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             } finally {
                 Arrays.fill(readBack, (byte) 0);
             }
-            Os.unlink(temporary.getAbsolutePath());
+            Os.remove(temporary.getAbsolutePath());
             syncDirectory(dir);
             return target;
         } catch (Exception error) {
@@ -335,14 +335,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 try { Os.close(fd); } catch (Exception ignored) {}
             }
             if (!published) {
-                try { Os.unlink(temporary.getAbsolutePath()); } catch (Exception ignored) {}
+                try { Os.remove(temporary.getAbsolutePath()); } catch (Exception ignored) {}
             }
             throw error;
         }
     }
 
     private static void syncDirectory(File dir) throws Exception {
-        FileDescriptor directory = Os.open(dir.getAbsolutePath(), OsConstants.O_RDONLY | OsConstants.O_DIRECTORY, 0);
+        FileDescriptor directory = Os.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
         try {
             Os.fsync(directory);
         } finally {

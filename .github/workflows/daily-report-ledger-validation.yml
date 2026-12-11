@@ -1,0 +1,34 @@
+name: Daily report ledger validation
+
+on:
+  push:
+    branches:
+      - validation/daily-report-ledger-2026-12-11
+    paths:
+      - "validation/daily-report-ledger/**"
+      - ".github/workflows/daily-report-ledger-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-report-ledger-validation
+  cancel-in-progress: true
+
+jobs:
+  ledger-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out staged source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check ledger syntax
+        run: node --check validation/daily-report-ledger/daily-report-ledger.js
+      - name: Run daily report ledger tests
+        working-directory: validation/daily-report-ledger
+        run: node --test daily-report-ledger.test.cjs

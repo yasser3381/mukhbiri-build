@@ -226,6 +226,7 @@ test('serialization round-trip retains idempotency across independent state inst
 test('reservation number exhaustion is rejected without mutating input', () => {
   const state = ledger.createState();
   state.reservations.push({ id: 'max-number', date: '2026-12-10', academicYear: '2027/2026', number: Number.MAX_SAFE_INTEGER, retiredNumbers: [], status: 'deleted' });
+  state.highWaterMarks['2027/2026'] = Number.MAX_SAFE_INTEGER;
   assert.equal(ledger.validate(state).ok, true);
   const before = JSON.stringify(state);
   const result = ledger.apply(state, { id: 'after-max', type: 'reserve', date: '2026-12-11', academicYear: '2027/2026', activity: { id: 'after-max-a' } });

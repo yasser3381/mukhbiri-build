@@ -42,11 +42,11 @@ function journalStorage() {
   };
 }
 
-function fixture(snapshot, journalBacking) {
+function fixture(snapshot, journalBacking, deviceId = 'coordinator_Device01') {
   const snapshotStorage = snapshot || memoryStorage();
   const backing = journalBacking || journalStorage();
   const journal = createJournalStore({
-    deviceId: 'coordinator_Device01',
+    deviceId,
     storage: backing,
     now: () => new Date('2026-12-10T15:00:00.000Z')
   });
@@ -278,8 +278,8 @@ test('recovers a snapshot committed just before an interrupted save response wit
 
 
 test('multiple entity conflicts resolve in one transaction and snapshot only after the full batch', async () => {
-  const left = fixture();
-  const right = fixture();
+  const left = fixture(undefined, undefined, 'coordinator_LEFT01');
+  const right = fixture(undefined, undefined, 'coordinator_RIGHT1');
   await left.coordinator.open();
   await right.coordinator.open();
 

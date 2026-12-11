@@ -90,7 +90,7 @@ test('Windows migration backup store rejects invalid operation IDs and symbolic-
   assert.throws(() => store.fileNameFor('../bad'), error => error.code === 'INVALID_OPERATION_ID');
   await withFolder(async folder => {
     const link = folder + '-link';
-    fs.symlinkSync(folder, link, 'dir');
+    fs.symlinkSync(folder, link, process.platform === 'win32' ? 'junction' : 'dir');
     try {
       const text = await envelope.build(source, options);
       await assert.rejects(store.writeExclusive(link, text, {

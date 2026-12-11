@@ -402,7 +402,7 @@ test('ledger v2 preserves explicit high-water marks after gaps, deletion, and re
   assert.equal(next.state.highWaterMarks['2027/2026'], 59);
 });
 
-test('correction raises but never lowers the academic-year high-water mark', () => {
+test('correction raises high-water and rejects unproven lower numbers', () => {
   let state = ledger.apply(ledger.createState(), {
     id: 'high-water-correction-reserve', type: 'reserve', date: '2026-12-12',
     academicYear: '2027/2026', activity: { id: 'high-water-correction-activity' }
@@ -411,9 +411,11 @@ test('correction raises but never lowers the academic-year high-water mark', () 
     id: 'raise-number', type: 'correct', reservationId: 'reservation:high-water-correction-reserve', number: 25
   }).state;
   assert.equal(state.highWaterMarks['2027/2026'], 25);
-  state = ledger.apply(state, {
+  const lower = ledger.apply(state, {
     id: 'lower-number', type: 'correct', reservationId: 'reservation:high-water-correction-reserve', number: 12
-  }).state;
+  });
+  assert.equal(lower.ok, false);
+  assert.equal(lower.reason, 'number-below-high-water');
   assert.equal(state.highWaterMarks['2027/2026'], 25);
   const next = ledger.apply(state, {
     id: 'reserve-after-lower', type: 'reserve', date: '2026-12-13',

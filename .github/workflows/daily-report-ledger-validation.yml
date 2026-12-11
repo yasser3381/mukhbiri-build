@@ -42,6 +42,7 @@ jobs:
       - name: Check legacy ledger adapter syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger-adapter.js
       - name: Check transaction modules
+        shell: bash
         working-directory: validation/daily-report-ledger
         run: |
           for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-persistence.js; do

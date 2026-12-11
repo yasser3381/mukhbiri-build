@@ -36,6 +36,7 @@ function syncDirectoryPortable(folder, platform) {
   try {
     fd = fs.openSync(folder, 'r');
     fs.fsyncSync(fd);
+    return true;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
@@ -78,7 +79,13 @@ async function writeExclusive(folder, backupText, options) {
     targetPublished = true;
 
     const syncDirectory = opts.syncDirectory || syncDirectoryPortable;
-    syncDirectory(folder, opts.platform || process.platform);
+    const directorySynced = syncDirectory(folder, opts.platform || process.platform);
+    if (directorySynced !== true) {
+      fail('DIRECTORY_SYNC_UNCONFIRMED', 'Directory sync adapter did not explicitly confirm durable directory metadata.', {
+        targetPath: target,
+        targetPublished: true
+      });
+    }
 
     const readBack = fs.readFileSync(target);
     if (!readBack.equals(bytes)) {

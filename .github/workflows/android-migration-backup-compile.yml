@@ -27,6 +27,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Install pinned Capacitor Android dependency
+        working-directory: validation/android-migration-backup-compile
+        run: npm install --no-audit --no-fund --no-save @capacitor/android@6.1.2
       - name: Install Android API 35 compile platform
         shell: bash
         run: |

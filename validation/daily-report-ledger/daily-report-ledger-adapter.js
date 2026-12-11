@@ -1,8 +1,23 @@
-'use strict';
+(function (root, factory) {
+  var numbering = typeof module === 'object' && module.exports
+    ? require('./document-numbering')
+    : (root && root.MukhbiriDocumentNumbering);
+  var migration = typeof module === 'object' && module.exports
+    ? require('./daily-report-migration')
+    : (root && root.MukhbiriDailyReportMigration);
+  var ledger = typeof module === 'object' && module.exports
+    ? require('./daily-report-ledger')
+    : (root && root.MukhbiriDailyReportLedger);
+  var api = factory(numbering, migration, ledger);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.MukhbiriDailyReportLedgerAdapter = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (numbering, migrationApi, ledger) {
+  'use strict';
 
-const numbering = require('./document-numbering');
-const { migrateDailyReportLedger } = require('./daily-report-migration');
-const ledger = require('./daily-report-ledger');
+  if (!numbering || !migrationApi || !ledger) {
+    throw new Error('Load document-numbering, daily-report-migration, and daily-report-ledger before the legacy adapter.');
+  }
+  const migrateDailyReportLedger = migrationApi.migrateDailyReportLedger;
 
 function fail(code, details) {
   return { ok: false, code, details: details || null, state: null };
@@ -103,4 +118,5 @@ function adaptLegacyDailyReportState(legacyState) {
   return { ok: true, code: 'LEGACY_LEDGER_ADAPTED', state: JSON.parse(JSON.stringify(state)) };
 }
 
-module.exports = { adaptLegacyDailyReportState };
+return Object.freeze({ adaptLegacyDailyReportState });
+});

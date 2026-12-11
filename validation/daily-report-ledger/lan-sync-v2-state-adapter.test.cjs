@@ -250,10 +250,11 @@ test('all daily-report ledger mutations become exactly one fixed-identity aggreg
 test('the aggregate ledger is validated, detached, and cannot be removed by a normal save', () => {
   const ledger = require('./daily-report-ledger');
   const valid = ledger.createState();
+  const expected = JSON.parse(JSON.stringify(valid));
   const next = state({ dailyReportLedger: valid });
   const changes = diffSupportedState(null, next);
   next.dailyReportLedger.reservations.push({ id: 'mutated' });
-  assert.deepEqual(changes[0].record, valid);
+  assert.deepEqual(changes[0].record, expected);
   assert.throws(() => diffSupportedState(null, state({ dailyReportLedger: { schemaVersion: 1, reservations: 'bad', activities: [], appliedOperationIds: [] } })), { code: 'INVALID_DAILY_REPORT_LEDGER' });
   assert.throws(() => diffSupportedState(state({ dailyReportLedger: valid }), state()), { code: 'LEDGER_REMOVAL_FORBIDDEN' });
 });

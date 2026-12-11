@@ -139,14 +139,19 @@ test('browser bundle exposes the same adapter in Android and Windows WebViews', 
   const source = fs.readFileSync(path.join(__dirname, 'lan-sync-v2-state-adapter.js'), 'utf8');
   const windowsSource = fs.readFileSync(path.join(__dirname, 'desktop-windows', 'lan-sync-v2-state-adapter.js'), 'utf8');
   assert.equal(windowsSource, source, 'Android and Windows adapter sources must remain byte-identical');
+  const ledgerSource = fs.readFileSync(path.join(__dirname, 'daily-report-ledger.js'), 'utf8');
   for (const bundle of [source, windowsSource]) {
     const sandbox = { window: {} };
+    vm.runInNewContext(ledgerSource, sandbox, { filename: 'daily-report-ledger.js' });
     vm.runInNewContext(bundle, sandbox, { filename: 'lan-sync-v2-state-adapter.js' });
+    assert.equal(typeof sandbox.window.MukhbiriDailyReportLedger.validate, 'function');
     assert.equal(typeof sandbox.window.MukhbiriLanSyncStateAdapter.diffSupportedState, 'function');
   }
   for (const file of ['index.html', path.join('desktop-windows', 'index.html')]) {
     const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
+    assert.match(html, /<script src="daily-report-ledger\.js"><\/script>/);
     assert.match(html, /<script src="lan-sync-v2-state-adapter\.js"><\/script>/);
+    assert.ok(html.indexOf('daily-report-ledger.js') < html.indexOf('lan-sync-v2-state-adapter.js'));
     assert.ok(html.indexOf('lan-sync-v2-state-adapter.js') < html.indexOf('lan-sync-ui.js'));
   }
 });
@@ -155,6 +160,7 @@ test('Windows installer explicitly packages the shared state adapter', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'desktop-windows', 'package.json'), 'utf8'));
+  assert.ok(config.build.files.includes('daily-report-ledger.js'));
   assert.ok(config.build.files.includes('lan-sync-v2-state-adapter.js'));
   assert.ok(config.scripts.test.includes('../lan-sync-v2-state-adapter.test.cjs'));
 });
@@ -163,6 +169,7 @@ test('Windows UI asset sync copies the shared state adapter before packaging', (
   const fs = require('node:fs');
   const path = require('node:path');
   const source = fs.readFileSync(path.join(__dirname, 'desktop-windows', 'sync-ui-assets.js'), 'utf8');
+  assert.match(source, /'daily-report-ledger\.js'/);
   assert.match(source, /'lan-sync-v2-state-adapter\.js'/);
 });
 
@@ -208,4 +215,110 @@ test('journal projection refuses conflicts, quarantine, unknown domains, and mis
     entities: [{ entityType: 'damageReport', entityId: 'damage-1', status: 'current', record: { id: 'different' } }],
     conflicts: [], quarantined: []
   }), { code: 'ENTITY_ID_MISMATCH' });
+});
+
+
+test('legacy snapshots without the ledger remain readable and do not synthesize a migration', () => {
+  const legacy = state({ dailyReports: [{ id: 'legacy-report', no: '004' }] });
+  assert.deepEqual(diffSupportedState(null, legacy), []);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy, 'dailyReportLedger'), false);
+});
+
+test('all daily-report ledger mutations become exactly one fixed-identity aggregate upsert', () => {
+  const ledger = require('./daily-report-ledger');
+  const first = ledger.apply(ledger.createState(), {
+    id: 'reserve-a', type: 'reserve', date: '2026-12-11',
+    academicYear: '2027/2026', activity: { id: 'activity-a', title: 'نشاط أول' }
+  });
+  assert.equal(first.ok, true);
+  const before = state({ dailyReportLedger: first.state });
+  const second = ledger.apply(first.state, {
+    id: 'reserve-b', type: 'reserve', date: '2026-12-11',
+    academicYear: '2027/2026', activity: { id: 'activity-b', title: 'نشاط ثان' }
+  });
+  assert.equal(second.ok, true);
+  const after = state({ dailyReportLedger: second.state });
+  const changes = diffSupportedState(before, after);
+  assert.equal(changes.length, 1);
+  assert.deepEqual(
+    [changes[0].entityType, changes[0].entityId, changes[0].action],
+    ['dailyReportLedger', 'daily-report-ledger:v1', 'upsert']
+  );
+  assert.deepEqual(changes[0].record, second.state);
+});
+
+test('the aggregate ledger is validated, detached, and cannot be removed by a normal save', () => {
+  const ledger = require('./daily-report-ledger');
+  const valid = ledger.createState();
+  const next = state({ dailyReportLedger: valid });
+  const changes = diffSupportedState(null, next);
+  next.dailyReportLedger.reservations.push({ id: 'mutated' });
+  assert.deepEqual(changes[0].record, valid);
+  assert.throws(() => diffSupportedState(null, state({ dailyReportLedger: { schemaVersion: 1, reservations: 'bad', activities: [], appliedOperationIds: [] } })), { code: 'INVALID_DAILY_REPORT_LEDGER' });
+  assert.throws(() => diffSupportedState(state({ dailyReportLedger: valid }), state()), { code: 'LEDGER_REMOVAL_FORBIDDEN' });
+});
+
+test('journal projection restores one validated aggregate idempotently without mutating the legacy snapshot', () => {
+  const { applyJournalProjection } = require('./lan-sync-v2-state-adapter');
+  const ledger = require('./daily-report-ledger');
+  const aggregate = ledger.apply(ledger.createState(), {
+    id: 'reserve-projection', type: 'reserve', date: '2026-12-11',
+    academicYear: '2027/2026', activity: { id: 'activity-projection' }
+  }).state;
+  const base = state({ dailyReports: [{ id: 'old-report', no: '003' }] });
+  const projection = {
+    entities: [{
+      entityType: 'dailyReportLedger',
+      entityId: 'daily-report-ledger:v1',
+      status: 'current',
+      record: aggregate
+    }],
+    conflicts: [],
+    quarantined: []
+  };
+  const once = applyJournalProjection(base, projection);
+  const twice = applyJournalProjection(once, projection);
+  assert.deepEqual(once, twice);
+  assert.deepEqual(once.dailyReportLedger, aggregate);
+  assert.equal(Object.prototype.hasOwnProperty.call(base, 'dailyReportLedger'), false);
+  assert.throws(() => applyJournalProjection(base, {
+    entities: [{ entityType: 'dailyReportLedger', entityId: 'daily-report-ledger:v1', status: 'deleted', record: null }],
+    conflicts: [], quarantined: []
+  }), { code: 'LEDGER_TOMBSTONE_FORBIDDEN' });
+  assert.throws(() => applyJournalProjection(base, {
+    entities: [{ entityType: 'dailyReportLedger', entityId: 'wrong-id', status: 'current', record: aggregate }],
+    conflicts: [], quarantined: []
+  }), { code: 'LEDGER_ENTITY_ID_MISMATCH' });
+});
+
+
+test('one aggregate fits the journal 1 MiB record boundary and oversized aggregate writes nothing', async () => {
+  const core = require('./lan-sync-v2-core');
+  const { createJournalStore } = require('./lan-sync-v2-journal');
+  const empty = require('./daily-report-ledger').createState();
+  const record = { ...empty, payload: '' };
+  const emptyBytes = Buffer.byteLength(core.canonicalize(record), 'utf8');
+  record.payload = 'x'.repeat(core.MAX_RECORD_BYTES - emptyBytes);
+  assert.equal(Buffer.byteLength(core.canonicalize(record), 'utf8'), core.MAX_RECORD_BYTES);
+
+  let persisted = null;
+  const journal = createJournalStore({
+    deviceId: 'ledger_SizeCheck1',
+    storage: {
+      async read() { return persisted; },
+      async writeAtomic(text) { persisted = text; }
+    },
+    now: () => new Date('2026-12-11T12:00:00.000Z')
+  });
+  await journal.open();
+  const accepted = diffSupportedState(null, state({ dailyReportLedger: record }));
+  assert.equal(accepted.length, 1);
+  await journal.appendBatch(accepted);
+  const committed = persisted;
+
+  const oversized = { ...record, payload: record.payload + 'x' };
+  const rejected = diffSupportedState(state({ dailyReportLedger: record }), state({ dailyReportLedger: oversized }));
+  assert.equal(rejected.length, 1);
+  await assert.rejects(journal.appendBatch(rejected), { code: 'INVALID_OPERATION' });
+  assert.equal(persisted, committed, 'oversized aggregate must not change durable journal bytes');
 });

@@ -138,5 +138,94 @@ function migrateDailyReportLedger(state) {
   };
 }
 
-return Object.freeze({ isIsoDate, academicYearForDate, migrateDailyReportLedger });
+
+/**
+ * Builds a read-only migration report. This function never writes to state or storage.
+ * It deliberately reports only evidence present in the supplied legacy snapshot.
+ */
+function previewDailyReportLedger(state) {
+  const validRoot = !!state && typeof state === 'object' && !Array.isArray(state);
+  const reports = validRoot && Array.isArray(state.dailyReports) ? state.dailyReports : [];
+  const dateNumbers = validRoot && state.dailyReportNumbers && typeof state.dailyReportNumbers === 'object'
+    && !Array.isArray(state.dailyReportNumbers) ? state.dailyReportNumbers : {};
+  const reservations = validRoot && Array.isArray(state.dailyReportReservations)
+    ? state.dailyReportReservations : [];
+  const sequences = validRoot && state.dailyReportSequences && typeof state.dailyReportSequences === 'object'
+    && !Array.isArray(state.dailyReportSequences) ? state.dailyReportSequences : {};
+  const reportDates = new Set();
+  const activityIds = new Set();
+  const duplicateActivityIds = [];
+  const missingActivityIds = [];
+  const invalidActivityDates = [];
+  for (let index = 0; index < reports.length; index += 1) {
+    const report = reports[index];
+    if (!report || typeof report !== 'object') {
+      invalidActivityDates.push(index);
+      continue;
+    }
+    const date = String(report.date || '').slice(0, 10);
+    if (!isIsoDate(date)) invalidActivityDates.push(index);
+    else reportDates.add(date);
+    if (typeof report.id !== 'string' || !report.id.trim()) missingActivityIds.push(index);
+    else if (activityIds.has(report.id)) duplicateActivityIds.push(report.id);
+    else activityIds.add(report.id);
+  }
+  const sequenceEntries = Object.keys(sequences).sort().map(academicYear => ({
+    academicYear,
+    nextNumber: sequences[academicYear],
+    highestAllocated: Number.isSafeInteger(sequences[academicYear]) ? sequences[academicYear] - 1 : null,
+    valid: academicYear.length === 9 && academicYear[4] === '/'
+      && academicYear.slice(0, 4).split('').every(ch => ch >= '0' && ch <= '9')
+      && academicYear.slice(5, 9).split('').every(ch => ch >= '0' && ch <= '9')
+      && Number(academicYear.slice(0, 4)) === Number(academicYear.slice(5, 9)) + 1
+      && Number.isSafeInteger(sequences[academicYear]) && sequences[academicYear] >= 1
+  }));
+  const migration = validRoot
+    ? migrateDailyReportLedger(state)
+    : fail('INVALID_STATE');
+  const blockers = [];
+  if (!validRoot) blockers.push({ code: 'INVALID_STATE', message: 'بيانات المصدر ليست كائناً صالحاً.' });
+  if (validRoot && !Array.isArray(state.dailyReportReservations)) {
+    blockers.push({ code: 'HISTORICAL_RESERVATIONS_UNPROVABLE', message: 'لا يوجد سجل مثبت للحجوزات التاريخية والأرقام المحذوفة.' });
+  }
+  if (migration.ok === false) {
+    blockers.push({ code: migration.code, details: migration.details || null });
+  }
+  if (missingActivityIds.length) blockers.push({ code: 'ACTIVITY_ID_UNPROVEN', indexes: missingActivityIds });
+  if (duplicateActivityIds.length) blockers.push({ code: 'DUPLICATE_ACTIVITY_ID', ids: duplicateActivityIds });
+  if (invalidActivityDates.length) blockers.push({ code: 'INVALID_DAILY_REPORT', indexes: invalidActivityDates });
+  const uniqueBlockers = [];
+  const blockerCodes = new Set();
+  for (const blocker of blockers) {
+    if (!blockerCodes.has(blocker.code)) {
+      blockerCodes.add(blocker.code);
+      uniqueBlockers.push(blocker);
+    }
+  }
+  return {
+    ok: migration.ok && uniqueBlockers.length === 0,
+    readOnly: true,
+    ready: migration.ok && uniqueBlockers.length === 0,
+    code: migration.ok && uniqueBlockers.length === 0 ? 'MIGRATION_PREVIEW_READY' : 'MIGRATION_PREVIEW_BLOCKED',
+    counts: {
+      activities: validRoot && Array.isArray(state.dailyReports) ? reports.length : null,
+      visibleActivityDates: reportDates.size,
+      dateNumberEntries: Object.keys(dateNumbers).length,
+      reservations: reservations.length,
+      activeReservations: reservations.filter(entry => entry && entry.status === 'active').length,
+      deletedReservations: reservations.filter(entry => entry && entry.status === 'deleted').length,
+      academicYearSequences: sequenceEntries.length
+    },
+    sequences: sequenceEntries,
+    deletedReservationDetails: reservations.filter(entry => entry && entry.status === 'deleted').map(entry => ({
+      date: entry.date,
+      academicYear: entry.academicYear,
+      number: entry.number
+    })),
+    blockers: uniqueBlockers,
+    validation: { ok: migration.ok, code: migration.code, details: migration.details || null }
+  };
+}
+
+return Object.freeze({ isIsoDate, academicYearForDate, migrateDailyReportLedger, previewDailyReportLedger });
 });

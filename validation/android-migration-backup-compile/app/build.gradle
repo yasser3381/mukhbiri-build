@@ -16,5 +16,5 @@ android {
 }
 
 dependencies {
-    implementation 'com.getcapacitor:core:6.1.2'
+    implementation project(':capacitor-android')
 }

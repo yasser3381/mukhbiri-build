@@ -33,7 +33,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Dedicated encrypted, exclusive migration-backup storage.
- * It is isolated from DATA/, legacy backups, and the OwnerData prototype.
+ * It is isolated from the legacy application-state files and OwnerData prototype.
  */
 @CapacitorPlugin(name = "MukhbiriMigrationBackup")
 public class MukhbiriMigrationBackupPlugin extends Plugin {

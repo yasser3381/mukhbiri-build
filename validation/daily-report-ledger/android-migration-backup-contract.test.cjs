@@ -17,6 +17,9 @@ test('Android migration backup uses an isolated owner-gated AES-GCM Keystore sto
   assert.match(plugin, /setKeySize\(256\)/);
   assert.match(plugin, /setRandomizedEncryptionRequired\(true\)/);
   assert.match(plugin, /mukhbiri-migration-backups/);
+  assert.match(plugin, /isCanonicalTimestamp\(createdAt\)/);
+  assert.match(plugin, /expectedEnvelopeSha/);
+  assert.match(plugin, /new JSONObject\(sourceText\)/);
   assert.doesNotMatch(plugin, /AtomicFile|mukhbiri-data\.json|DATA\//);
 });
 

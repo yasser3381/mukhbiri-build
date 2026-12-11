@@ -9,7 +9,7 @@
   'use strict';
 
 const DAILY_REPORT_LEDGER_ENTITY_TYPE = 'dailyReportLedger';
-const DAILY_REPORT_LEDGER_ENTITY_ID = 'daily-report-ledger:v1';
+const DAILY_REPORT_LEDGER_ENTITY_ID = 'daily-report-ledger:v2';
 
 const COLLECTIONS = Object.freeze([
   Object.freeze({ field: 'damageReports', entityType: 'damageReport' }),

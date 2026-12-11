@@ -24,19 +24,29 @@ async function withFolder(fn) {
   finally { fs.rmSync(folder, { recursive: true, force: true }); }
 }
 
-test('Windows migration backup store writes exclusively, syncs, and verifies read-back', async () => {
+function windowsTestOptions() {
+  if (process.platform === 'win32') return { platform: 'win32' };
+  return {
+    platform: 'win32',
+    publishWindows: (sourcePath, targetPath) => {
+      // POSIX test stand-in for Win32 no-replace publication; Windows CI uses real MoveFileExW.
+      fs.linkSync(sourcePath, targetPath);
+      fs.unlinkSync(sourcePath);
+      return { method: 'MoveFileExW', flags: store.MOVEFILE_WRITE_THROUGH, replaceExisting: false };
+    }
+  };
+}
+
+test('Windows migration backup store publishes write-through and verifies read-back', async () => {
   await withFolder(async folder => {
     const text = await envelope.build(source, options);
-    let syncCalls = 0;
-    const result = await store.writeExclusive(folder, text, {
-      platform: 'win32',
-      syncDirectory: () => { syncCalls += 1; return true; }
-    });
+    const result = await store.writeExclusive(folder, text, windowsTestOptions());
     assert.equal(result.ok, true);
     assert.equal(result.verified, true);
     assert.equal(result.durability.fileSynced, true);
-    assert.equal(result.durability.directoryEntrySynced, true);
-    assert.equal(syncCalls, 1);
+    assert.equal(result.durability.writeThrough, true);
+    assert.equal(result.durability.directoryFsync, false);
+    assert.equal(result.durability.publicationMethod, 'MoveFileExW');
     const restored = await store.readVerified(folder, options.operationId);
     assert.equal(restored.sourceText, source);
     assert.equal(restored.envelopeSha256, result.envelopeSha256);
@@ -48,41 +58,52 @@ test('Windows migration backup store never replaces an existing operation file',
     const first = await envelope.build(source, options);
     const changedSource = source.replace('migration-store-fixture', 'different-fixture');
     const second = await envelope.build(changedSource, options);
-    const firstResult = await store.writeExclusive(folder, first, {
-      platform: 'win32',
-      syncDirectory: () => true
-    });
-    await assert.rejects(store.writeExclusive(folder, second, {
-      platform: 'win32',
-      syncDirectory: () => {}
-    }), error => error.code === 'EEXIST');
+    const firstResult = await store.writeExclusive(folder, first, windowsTestOptions());
+    await assert.rejects(store.writeExclusive(folder, second, windowsTestOptions()),
+      error => error.code === 'EEXIST');
     const after = await store.readVerified(folder, options.operationId);
     assert.equal(after.sourceText, source);
     assert.equal(after.envelopeSha256, firstResult.envelopeSha256);
   });
 });
 
-test('Windows migration backup store fails closed if directory durability cannot be confirmed', async () => {
+test('Windows migration backup store fails closed when native publication fails', async () => {
   await withFolder(async folder => {
     const text = await envelope.build(source, options);
     await assert.rejects(store.writeExclusive(folder, text, {
       platform: 'win32',
-      syncDirectory: () => {
-        const error = new Error('directory flush unavailable');
-        error.code = 'DIRECTORY_SYNC_FAILED';
+      publishWindows: () => {
+        const error = new Error('native publisher unavailable');
+        error.code = 'WINDOWS_NATIVE_BRIDGE_UNAVAILABLE';
         throw error;
       }
-    }), error => error.code === 'DIRECTORY_SYNC_FAILED' && error.targetPublished === true);
-    const restored = await store.readVerified(folder, options.operationId);
-    assert.equal(restored.sourceText, source);
+    }), error => error.code === 'WINDOWS_NATIVE_BRIDGE_UNAVAILABLE' && !error.targetPublished);
+    assert.deepEqual(fs.readdirSync(folder), []);
   });
 });
 
-test('Windows migration backup store default Windows path refuses unsupported directory sync', async () => {
+test('Windows migration backup store detects corruption after publication', async () => {
   await withFolder(async folder => {
     const text = await envelope.build(source, options);
-    await assert.rejects(store.writeExclusive(folder, text, { platform: 'win32' }),
-      error => error.code === 'WINDOWS_DIRECTORY_SYNC_UNAVAILABLE' && error.targetPublished === true);
+    await assert.rejects(store.writeExclusive(folder, text, {
+      platform: 'win32',
+      publishWindows: (sourcePath, targetPath) => {
+        fs.linkSync(sourcePath, targetPath);
+        fs.unlinkSync(sourcePath);
+        fs.appendFileSync(targetPath, 'tampered');
+        return { method: 'MoveFileExW', flags: store.MOVEFILE_WRITE_THROUGH, replaceExisting: false };
+      }
+    }), error => error.code === 'READ_BACK_MISMATCH' && error.targetPublished === true);
+  });
+});
+
+test('Windows migration backup store uses the real native publisher on Windows CI', async () => {
+  if (process.platform !== 'win32') return;
+  await withFolder(async folder => {
+    const text = await envelope.build(source, options);
+    const result = await store.writeExclusive(folder, text);
+    assert.equal(result.durability.publicationMethod, 'MoveFileExW');
+    assert.equal(result.durability.writeThrough, true);
   });
 });
 
@@ -93,22 +114,10 @@ test('Windows migration backup store rejects invalid operation IDs and symbolic-
     fs.symlinkSync(folder, link, process.platform === 'win32' ? 'junction' : 'dir');
     try {
       const text = await envelope.build(source, options);
-      await assert.rejects(store.writeExclusive(link, text, {
-        platform: 'win32',
-        syncDirectory: () => {}
-      }), error => error.code === 'UNSAFE_BACKUP_FOLDER');
+      await assert.rejects(store.writeExclusive(link, text, windowsTestOptions()),
+        error => error.code === 'UNSAFE_BACKUP_FOLDER');
     } finally {
       fs.unlinkSync(link);
     }
-  });
-});
-
-test('Windows migration backup store rejects an unconfirmed directory-sync result', async () => {
-  await withFolder(async folder => {
-    const text = await envelope.build(source, options);
-    await assert.rejects(store.writeExclusive(folder, text, {
-      platform: 'win32',
-      syncDirectory: () => false
-    }), error => error.code === 'DIRECTORY_SYNC_UNCONFIRMED' && error.targetPublished === true);
   });
 });

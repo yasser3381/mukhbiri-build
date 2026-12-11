@@ -39,6 +39,15 @@ function migrateDailyReportLedger(state) {
 
   const reports = state.dailyReports == null ? [] : state.dailyReports;
   const dateNumbers = state.dailyReportNumbers == null ? {} : state.dailyReportNumbers;
+  const sequences = state.dailyReportSequences == null ? {} : state.dailyReportSequences;
+  if (!sequences || typeof sequences !== 'object' || Array.isArray(sequences)) {
+    return fail('INVALID_SEQUENCE_MAP');
+  }
+  for (const [key, value] of Object.entries(sequences)) {
+    if (!key.trim() || !Number.isSafeInteger(value) || value < 1) {
+      return fail('INVALID_SEQUENCE_ENTRY', { key });
+    }
+  }
   if (!Array.isArray(reports) || !dateNumbers || typeof dateNumbers !== 'object' || Array.isArray(dateNumbers)) {
     return fail('INVALID_LEGACY_COLLECTIONS');
   }
@@ -117,9 +126,7 @@ function migrateDailyReportLedger(state) {
     ok: true,
     code: 'MIGRATION_VALIDATED',
     ledger: ledger.map(entry => ({ ...entry })),
-    sequences: state.dailyReportSequences && typeof state.dailyReportSequences === 'object'
-      ? { ...state.dailyReportSequences }
-      : {}
+    sequences: { ...sequences }
   };
 }
 

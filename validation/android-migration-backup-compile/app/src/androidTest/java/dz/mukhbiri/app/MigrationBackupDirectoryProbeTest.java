@@ -393,7 +393,7 @@ public final class MigrationBackupDirectoryProbeTest {
         assertTrue("anchor root must be created", anchorRoot.mkdir());
 
         try (NativeDirectoryOps.DirectoryHandle root =
-                     NativeDirectoryOps.openPathNoFollow(anchorRoot.getAbsolutePath())) {
+                     NativeDirectoryOps.openTrustedDirectory(anchorRoot.getAbsolutePath())) {
             root.mkdir("parent", 0700);
             try (NativeDirectoryOps.DirectoryHandle originalParent = root.openChild("parent")) {
                 root.renameNoReplace("parent", "moved-parent");

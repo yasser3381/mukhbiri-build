@@ -1,0 +1,246 @@
+package dz.mukhbiri.app;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Process;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
+import android.util.Log;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileDescriptor;
+import java.io.IOException;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+@RunWith(AndroidJUnit4.class)
+public final class MigrationBackupDirectoryProbeTest {
+    private static final String TAG = "MigrationDirectoryProbe";
+    private File probeRoot;
+    private boolean probePassed;
+
+    @Before
+    public void setUp() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File cache = context.getCacheDir();
+        probeRoot = new File(cache, "migration-directory-probe-" + UUID.randomUUID());
+        Os.mkdir(probeRoot.getAbsolutePath(), 0700);
+        Log.i(TAG, "uid=" + Process.myUid()
+                + " sdk=" + Build.VERSION.SDK_INT
+                + " package=" + context.getPackageName()
+                + " cache=" + cache.getAbsolutePath()
+                + " root=" + probeRoot.getAbsolutePath()
+                + " selinux_context=" + readText("/proc/self/attr/current"));
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        // Preserve all evidence on any failed assertion or unexpected syscall.
+        // Cleanup is limited to this test's UUID-scoped cache directory.
+        if (probePassed && probeRoot != null && probeRoot.exists()) {
+            deleteTree(probeRoot);
+            assertFalse("successful probe directory should be removed", probeRoot.exists());
+        }
+    }
+
+    @Test
+    public void directoryReservationRenameAndFsyncProbe() throws Exception {
+        File cache = probeRoot.getParentFile();
+        fsyncDirectory(cache);
+
+        File record = new File(probeRoot, "record-reservation");
+        Os.mkdir(record.getAbsolutePath(), 0700);
+        fsyncDirectory(probeRoot);
+
+        assertErrnoEexist(new ThrowingOperation() {
+            @Override public void run() throws Exception {
+                Os.mkdir(record.getAbsolutePath(), 0700);
+            }
+        });
+
+        File raceRecord = new File(probeRoot, "race-reservation");
+        AtomicInteger created = new AtomicInteger();
+        AtomicInteger collisions = new AtomicInteger();
+        AtomicReference<Throwable> unexpected = new AtomicReference<>();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        Runnable contender = new Runnable() {
+            @Override public void run() {
+                ready.countDown();
+                try {
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new AssertionError("race start barrier timed out");
+                    }
+                    Os.mkdir(raceRecord.getAbsolutePath(), 0700);
+                    created.incrementAndGet();
+                } catch (ErrnoException error) {
+                    if (error.errno == OsConstants.EEXIST) {
+                        collisions.incrementAndGet();
+                    } else {
+                        unexpected.compareAndSet(null, error);
+                    }
+                } catch (Throwable error) {
+                    unexpected.compareAndSet(null, error);
+                }
+            }
+        };
+
+        Thread first = new Thread(contender, "directory-probe-contender-1");
+        Thread second = new Thread(contender, "directory-probe-contender-2");
+        first.start();
+        second.start();
+        assertTrue("both contenders must reach the start barrier", ready.await(10, TimeUnit.SECONDS));
+        start.countDown();
+        first.join(10000);
+        second.join(10000);
+        assertFalse("first contender must finish", first.isAlive());
+        assertFalse("second contender must finish", second.isAlive());
+        if (unexpected.get() != null) {
+            throw new AssertionError("unexpected mkdir race error", unexpected.get());
+        }
+        assertEquals("exactly one contender must reserve the directory", 1, created.get());
+        assertEquals("the losing contender must receive EEXIST", 1, collisions.get());
+
+        File temporary = new File(record, "payload.tmp");
+        File payload = new File(record, "payload.bin");
+        byte[] payloadBytes = new byte[] { 0x4d, 0x47, 0x42, 0x01, 0x12, 0x34, 0x56 };
+        writeAndFsync(temporary, payloadBytes);
+        assertTrue("temporary payload must exist before publication", temporary.isFile());
+        assertFalse("final payload must not exist before publication", payload.exists());
+        Os.rename(temporary.getAbsolutePath(), payload.getAbsolutePath());
+        fsyncDirectory(record);
+        assertFalse("temporary name must disappear after rename", temporary.exists());
+        assertArrayEquals("published payload bytes must survive read-back",
+                payloadBytes, readAll(payload));
+
+        File replacementSource = new File(record, "replacement.tmp");
+        File existingTarget = new File(record, "existing-target.bin");
+        byte[] oldTarget = new byte[] { 1, 1, 1 };
+        byte[] replacement = new byte[] { 2, 2, 2, 2 };
+        writeAndFsync(existingTarget, oldTarget);
+        writeAndFsync(replacementSource, replacement);
+        Os.rename(replacementSource.getAbsolutePath(), existingTarget.getAbsolutePath());
+        fsyncDirectory(record);
+        assertArrayEquals("probe documents rename replacement semantics on this filesystem",
+                replacement, readAll(existingTarget));
+        Log.i(TAG, "rename_existing_target=replaced; protocol must never rely on rename for no-replace");
+
+        File danglingLink = new File(probeRoot, "dangling-record-link");
+        Os.symlink(new File(probeRoot, "missing-target").getAbsolutePath(),
+                danglingLink.getAbsolutePath());
+        StructStat linkStat = Os.lstat(danglingLink.getAbsolutePath());
+        assertEquals("lstat must identify the dangling path as a symlink",
+                OsConstants.S_IFLNK, linkStat.st_mode & OsConstants.S_IFMT);
+        assertErrnoEexist(new ThrowingOperation() {
+            @Override public void run() throws Exception {
+                Os.mkdir(danglingLink.getAbsolutePath(), 0700);
+            }
+        });
+
+        fsyncDirectory(record);
+        fsyncDirectory(probeRoot);
+        Log.i(TAG, "PROBE_PASS mkdir_exclusive=pass mkdir_race=one_winner"
+                + " file_fsync=pass rename=pass record_dir_fsync=pass"
+                + " root_dir_fsync=pass dangling_symlink_rejected=pass");
+        probePassed = true;
+    }
+
+    private static void assertErrnoEexist(ThrowingOperation operation) throws Exception {
+        try {
+            operation.run();
+        } catch (ErrnoException expected) {
+            assertEquals("operation must fail specifically with EEXIST",
+                    OsConstants.EEXIST, expected.errno);
+            return;
+        }
+        throw new AssertionError("operation unexpectedly succeeded; expected EEXIST");
+    }
+
+    private static void writeAndFsync(File file, byte[] bytes) throws Exception {
+        FileDescriptor descriptor = Os.open(file.getAbsolutePath(),
+                OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL, 0600);
+        try {
+            int offset = 0;
+            while (offset < bytes.length) {
+                int written = Os.write(descriptor, bytes, offset, bytes.length - offset);
+                assertTrue("write must make forward progress", written > 0);
+                offset += written;
+            }
+            Os.fsync(descriptor);
+        } finally {
+            Os.close(descriptor);
+        }
+    }
+
+    private static void fsyncDirectory(File directory) throws Exception {
+        FileDescriptor descriptor = Os.open(directory.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+        try {
+            Os.fsync(descriptor);
+        } finally {
+            Os.close(descriptor);
+        }
+    }
+
+    private static byte[] readAll(File file) throws IOException {
+        FileInputStream input = new FileInputStream(file);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[1024];
+        try {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+        } finally {
+            input.close();
+        }
+        return output.toByteArray();
+    }
+
+    private static String readText(String path) {
+        try {
+            byte[] bytes = readAll(new File(path));
+            return new String(bytes, "UTF-8").trim();
+        } catch (Exception ignored) {
+            return "unavailable:" + ignored.getClass().getSimpleName();
+        }
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    deleteTree(child);
+                } else {
+                    child.delete();
+                }
+            }
+        }
+        file.delete();
+    }
+
+    private interface ThrowingOperation {
+        void run() throws Exception;
+    }
+}

@@ -179,10 +179,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             throw new IllegalStateException("unsafe backup parent directory");
         }
         File dir = new File(parent, ROOT);
-        boolean created = false;
         try {
             Os.mkdir(dir.getAbsolutePath(), 0700);
-            created = true;
         } catch (ErrnoException error) {
             if (error.errno != OsConstants.EEXIST) throw error;
         }

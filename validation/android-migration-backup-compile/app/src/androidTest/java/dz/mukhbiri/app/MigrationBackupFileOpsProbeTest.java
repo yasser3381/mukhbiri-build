@@ -55,6 +55,18 @@ public final class MigrationBackupFileOpsProbeTest {
             assertArrayEquals("EINTR must retry and preserve the full payload",
                     new byte[] {4, 5, 6, 7}, root.readFile("eintr.bin"));
             root.unlinkFile("eintr.bin");
+            try (NativeDirectoryOps.FileHandle syncRetried =
+                         root.createFile("sync-eintr.bin", 0600)) {
+                NativeDirectoryOps.setFileSyncEintrCountForTest(1);
+                try {
+                    syncRetried.sync();
+                } finally {
+                    NativeDirectoryOps.setFileSyncEintrCountForTest(0);
+                }
+            }
+            assertEquals("fsync must retry after EINTR and complete the sync",
+                    0, root.readFile("sync-eintr.bin").length);
+            root.unlinkFile("sync-eintr.bin");
             try (NativeDirectoryOps.FileHandle partial = root.createFile("partial.bin", 0600)) {
                 NativeDirectoryOps.setWriteChunkLimitForTest(2);
                 NativeDirectoryOps.setFileFaultsForTest(5, 2, 0, 0, 0);

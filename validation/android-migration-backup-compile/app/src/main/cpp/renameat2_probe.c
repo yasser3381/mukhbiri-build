@@ -230,6 +230,7 @@ static atomic_int next_write_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_write_error_after_bytes = ATOMIC_VAR_INIT(0);
 static atomic_int next_write_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_sync_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_file_sync_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
@@ -323,14 +324,32 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
 }
 
 
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileSyncEintrCountForTest(
+        JNIEnv *env, jclass clazz, jint count) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_file_sync_eintr_count,
+                          count > 0 ? count : 0, memory_order_release);
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
     int injected_error = atomic_exchange_explicit(&next_file_sync_errno, 0, memory_order_acq_rel);
     if (injected_error != 0) return injected_error;
+    int simulated_eintr = atomic_exchange_explicit(
+            &next_file_sync_eintr_count, 0, memory_order_acq_rel);
     int result;
-    do { result = fsync(file_fd); } while (result < 0 && errno == EINTR);
+    do {
+        if (simulated_eintr > 0) {
+            simulated_eintr--;
+            errno = EINTR;
+            result = -1;
+        } else {
+            result = fsync(file_fd);
+        }
+    } while (result < 0 && errno == EINTR);
     return result == 0 ? 0 : errno;
 }
 

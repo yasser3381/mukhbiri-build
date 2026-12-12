@@ -126,6 +126,7 @@ final class NativeDirectoryOps {
 
     static int openFileHandleCountForTest() { return nativeOpenFileHandleCount(); }
     static void setWriteChunkLimitForTest(int limit) { nativeSetWriteChunkLimitForTest(limit); }
+    static void setFileSyncEintrCountForTest(int count) { nativeSetFileSyncEintrCountForTest(count); }
     static void setFileFaultsForTest(int writeErrno, int writeErrorAfterBytes,
             int writeEintrCount, int syncErrno, int unlinkErrno) {
         nativeSetFileFaultsForTest(writeErrno, writeErrorAfterBytes, writeEintrCount,
@@ -139,6 +140,7 @@ final class NativeDirectoryOps {
     private static native int nativeCreateFileAt(int parentFd, String name, int mode);
     private static native int nativeWriteFully(int fileFd, byte[] data);
     private static native int nativeSyncFile(int fileFd);
+    private static native void nativeSetFileSyncEintrCountForTest(int count);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
     private static native byte[] nativeReadFileAt(int dirFd, String name);

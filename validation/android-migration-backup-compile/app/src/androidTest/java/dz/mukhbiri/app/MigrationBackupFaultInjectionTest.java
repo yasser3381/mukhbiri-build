@@ -24,11 +24,9 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Fault-injection contract tests for the durable publication protocol.
- *
- * This is an isolated protocol model, not a syscall shim around the production plugin.
- * It verifies the required state transitions and cleanup invariants deterministically.
- * Real Android syscall behavior remains covered separately by the device instrumentation tests.
+ * Fault-injection tests for the isolated validation copy of the durable publication protocol.
+ * Some tests exercise a deterministic filesystem model; the actual-publication tests call
+ * the copied plugin method and use validation-only JNI/I/O seams. This is not production code.
  */
 @RunWith(AndroidJUnit4.class)
 public final class MigrationBackupFaultInjectionTest {
@@ -172,6 +170,65 @@ public final class MigrationBackupFaultInjectionTest {
             assertFalse("temporary file must not remain: " + entry.getName(),
                     entry.getName().endsWith(".tmp"));
         }
+    }
+
+    @Test
+    public void actualPublicationHandlesRepeatedShortWritesAndPreservesExactBytes() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int callsBefore = MukhbiriMigrationBackupPlugin.TestFaults.writeCalls();
+        MukhbiriMigrationBackupPlugin.TestFaults.setWriteChunkLimit(2);
+        File published = MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+        assertEquals(target.getCanonicalFile(), published.getCanonicalFile());
+        assertTrue("short writes must require multiple write calls",
+                MukhbiriMigrationBackupPlugin.TestFaults.writeCalls() - callsBefore > 1);
+        assertArrayEquals("loop must publish exact bytes after partial writes", payload, readAll(target));
+        assertNoTemporaryFiles();
+    }
+
+    @Test
+    public void actualPublicationZeroProgressWriteFailsWithoutPublishingAndClosesDescriptor() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int openedBefore = MukhbiriMigrationBackupPlugin.TestFaults.openedCount();
+        int closedBefore = MukhbiriMigrationBackupPlugin.TestFaults.closedCount();
+        MukhbiriMigrationBackupPlugin.TestFaults.failNextWriteWithZero();
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+            fail("zero-progress write must fail");
+        } catch (IllegalStateException expected) {
+            // Expected: no forward progress is not a successful write.
+        }
+        assertFalse("zero-progress write must not publish target", target.exists());
+        assertNoTemporaryFiles();
+        assertEquals("file descriptor must close after zero-progress failure",
+                MukhbiriMigrationBackupPlugin.TestFaults.openedCount() - openedBefore,
+                MukhbiriMigrationBackupPlugin.TestFaults.closedCount() - closedBefore);
+    }
+
+    @Test
+    public void actualPublicationNeverReplacesExistingTarget() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        byte[] original = new byte[] { 0x11, 0x22, 0x33, 0x44 };
+        try (FileOutputStream output = new FileOutputStream(target)) {
+            output.write(original);
+            output.flush();
+        }
+        int openedBefore = MukhbiriMigrationBackupPlugin.TestFaults.openedCount();
+        int closedBefore = MukhbiriMigrationBackupPlugin.TestFaults.closedCount();
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+            fail("RENAME_NOREPLACE must reject an existing target");
+        } catch (ErrnoException expected) {
+            assertEquals("existing target must be rejected with EEXIST",
+                    OsConstants.EEXIST, expected.errno);
+        }
+        assertArrayEquals("existing target bytes must never be replaced", original, readAll(target));
+        assertNoTemporaryFiles();
+        assertEquals("all descriptors opened before failed publication must close",
+                MukhbiriMigrationBackupPlugin.TestFaults.openedCount() - openedBefore,
+                MukhbiriMigrationBackupPlugin.TestFaults.closedCount() - closedBefore);
     }
 
     @Test

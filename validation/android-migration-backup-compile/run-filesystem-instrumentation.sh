@@ -58,6 +58,10 @@ logcat_pid=$!
   i=0
   while [ "$i" -lt 600 ]; do
     snapshot="$(adb shell "run-as dz.mukhbiri.app sh -c 'for d in /data/user/0/dz.mukhbiri.app/cache/migration-backup-test-*; do [ -d \"\$d\" ] || continue; echo \"DIR=\$d\"; ls -ldZ \"\$d\"; ls -laZ \"\$d\"; done'" 2>&1 || true)"
+    if printf '%s' "$snapshot" | grep -Fq 'run-as: unknown package:'; then
+      echo "Package disappeared during snapshot collection; stopping watcher."
+      break
+    fi
     if [ -n "$snapshot" ] && ! printf '%s' "$snapshot" | grep -q 'No such file'; then
       printf '%s\\n' "--- cache snapshot $i ---" "$snapshot"
     fi

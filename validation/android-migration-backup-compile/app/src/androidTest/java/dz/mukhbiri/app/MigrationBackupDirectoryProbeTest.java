@@ -399,11 +399,15 @@ public final class MigrationBackupDirectoryProbeTest {
         File regularFile = new File(anchorRoot, "regular-file");
         writeAndFsync(regularFile, new byte[] { 9, 8, 7 });
 
+        Log.i(TAG, "TEST_START childSymlinkAndRegularFileAreRejectedAndDirectoryHandlesCloseExactlyOnce");
         int baseline = NativeDirectoryOps.openHandleCountForTest();
+        int kernelFdBaseline = countProcSelfFdEntries();
         NativeDirectoryOps.DirectoryHandle root =
                 NativeDirectoryOps.openTrustedDirectory(anchorRoot.getAbsolutePath());
         assertEquals("opening trusted root increments owned handle count",
                 baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("opening trusted root must add exactly one kernel fd",
+                kernelFdBaseline + 1, countProcSelfFdEntries());
         try {
             assertOpenChildRejected(root, "child-link");
             assertOpenChildRejected(root, "regular-file");
@@ -413,19 +417,27 @@ public final class MigrationBackupDirectoryProbeTest {
             try (NativeDirectoryOps.DirectoryHandle child = root.openChild("real-child")) {
                 assertEquals("opening child increments owned handle count",
                         baseline + 2, NativeDirectoryOps.openHandleCountForTest());
+                assertEquals("opening child must add exactly one kernel fd",
+                        kernelFdBaseline + 2, countProcSelfFdEntries());
                 child.sync();
             }
             assertEquals("closing child returns handle count to root-only",
                     baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+            assertEquals("closing child must release exactly one kernel fd",
+                    kernelFdBaseline + 1, countProcSelfFdEntries());
         } finally {
             root.close();
         }
 
         assertEquals("closing root releases the final owned descriptor",
                 baseline, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("closing root must restore the kernel fd baseline",
+                kernelFdBaseline, countProcSelfFdEntries());
         root.close(); // idempotent close must not close or decrement twice
         assertEquals("repeated close must not change handle count",
                 baseline, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("repeated close must not change kernel fd count",
+                kernelFdBaseline, countProcSelfFdEntries());
         try {
             root.sync();
             throw new AssertionError("closed directory handle must reject further operations");
@@ -434,21 +446,32 @@ public final class MigrationBackupDirectoryProbeTest {
                     expected.getMessage().contains("closed"));
         }
         Log.i(TAG, "directory_handle_lifecycle=baseline_restored=pass"
-                + " close_idempotent=pass closed_use_rejected=pass"
+                + " kernel_fd_baseline_restored=pass close_idempotent=pass closed_use_rejected=pass"
                 + " child_symlink_rejected=pass regular_file_rejected=pass"
                 + " invalid_components_rejected=pass");
+        Log.i(TAG, "TEST_PASS childSymlinkAndRegularFileAreRejectedAndDirectoryHandlesCloseExactlyOnce");
         probePassed = true;
+    }
+
+    private static int countProcSelfFdEntries() throws IOException {
+        String[] entries = new File("/proc/self/fd").list();
+        if (entries == null) {
+            throw new IOException("cannot enumerate /proc/self/fd");
+        }
+        return entries.length;
     }
 
     private static void assertOpenChildRejected(NativeDirectoryOps.DirectoryHandle parent,
                                                  String name) throws Exception {
+        NativeDirectoryOps.DirectoryHandle unexpected;
         try {
-            NativeDirectoryOps.DirectoryHandle unexpected = parent.openChild(name);
-            unexpected.close();
-            throw new AssertionError("openChild unexpectedly accepted entry: " + name);
+            unexpected = parent.openChild(name);
         } catch (IOException expected) {
-            // O_NOFOLLOW/O_DIRECTORY and single-component validation must reject the entry.
+            // Only openChild failure proves rejection; close failures must not be swallowed.
+            return;
         }
+        unexpected.close();
+        throw new AssertionError("openChild unexpectedly accepted entry: " + name);
     }
 
     @Test

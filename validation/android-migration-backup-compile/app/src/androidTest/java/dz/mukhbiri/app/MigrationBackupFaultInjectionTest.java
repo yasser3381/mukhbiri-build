@@ -8,6 +8,7 @@ import static org.junit.Assert.fail;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -37,6 +38,11 @@ public final class MigrationBackupFaultInjectionTest {
                 .getTargetContext().getCacheDir();
         root = new File(cache, "migration-fault-injection-" + UUID.randomUUID());
         assertTrue("fault test root must be created", root.mkdir());
+    }
+
+    @After
+    public void tearDown() {
+        if (root != null && root.exists()) deleteTree(root);
     }
 
     @Test
@@ -161,6 +167,14 @@ public final class MigrationBackupFaultInjectionTest {
                 if (!published && temporary.exists()) temporary.delete();
             }
         }
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        file.delete();
     }
 
     private static byte[] readAll(File file) throws IOException {

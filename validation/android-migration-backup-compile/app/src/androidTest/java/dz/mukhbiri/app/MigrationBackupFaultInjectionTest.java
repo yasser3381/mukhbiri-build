@@ -96,6 +96,44 @@ public final class MigrationBackupFaultInjectionTest {
     }
 
     @Test
+    public void injectedNativeRenameErrnoExercisesActualPublicationMethod() throws Exception {
+        String operationId = "0123456789abcdef0123456789abcdef";
+        File expectedTarget = new File(root,
+                "daily-report-migration-" + operationId + ".mgbak");
+
+        NativeRenameNoReplace.failNextRenameWithErrno(OsConstants.EIO);
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+            fail("injected native rename errno must be surfaced by the publication method");
+        } catch (ErrnoException expected) {
+            assertEquals("publication method must preserve the native errno",
+                    OsConstants.EIO, expected.errno);
+        }
+
+        assertFalse("failed native publication must not create the final target",
+                expectedTarget.exists());
+        File[] leftovers = root.listFiles();
+        assertTrue("test directory listing must be available", leftovers != null);
+        for (File entry : leftovers) {
+            assertFalse("pre-publication temporary file must be cleaned: " + entry.getName(),
+                    entry.getName().endsWith(".tmp"));
+        }
+
+        // The injected errno is one-shot. The next call must reach the real renameat2 syscall.
+        File source = new File(root, "one-shot-source.tmp");
+        File target = new File(root, "one-shot-target.bin");
+        try (FileOutputStream output = new FileOutputStream(source)) {
+            output.write(payload);
+            output.flush();
+        }
+        assertEquals("one-shot injection must not poison the next syscall",
+                0, NativeRenameNoReplace.renameNoReplace(
+                        source.getAbsolutePath(), target.getAbsolutePath()));
+        assertFalse("successful native rename must consume its source", source.exists());
+        assertArrayEquals("real syscall must publish exact bytes", payload, readAll(target));
+    }
+
+    @Test
     public void successfulPublicationHasOneFinalNameAndExactBytes() throws Exception {
         FaultOps ops = new FaultOps(Failure.NONE);
         ops.publish(payload);

@@ -13,9 +13,14 @@ final class NativeDirectoryOps {
 
     private NativeDirectoryOps() {}
 
-    static DirectoryHandle openPathNoFollow(String absolutePath) throws IOException {
-        int fd = nativeOpenPathNoFollow(absolutePath);
-        if (fd < 0) throw error("open path without symlinks", -fd);
+    /**
+     * Opens an OS-provided trusted anchor directory. Ancestors of this path
+     * must be trusted by the caller; the final component is opened O_NOFOLLOW.
+     * Every child operation after this point is relative to the pinned fd.
+     */
+    static DirectoryHandle openTrustedDirectory(String absolutePath) throws IOException {
+        int fd = nativeOpenTrustedDirectory(absolutePath);
+        if (fd < 0) throw error("open trusted directory", -fd);
         return new DirectoryHandle(fd);
     }
 
@@ -76,7 +81,7 @@ final class NativeDirectoryOps {
         return new IOException(operation + " failed; errno=" + errno);
     }
 
-    private static native int nativeOpenPathNoFollow(String absolutePath);
+    private static native int nativeOpenTrustedDirectory(String absolutePath);
     private static native int nativeOpenChild(int parentFd, String name);
     private static native int nativeMkdirAt(int parentFd, String name, int mode);
     private static native int nativeRenameNoReplaceAt(int dirFd, String source, String target);

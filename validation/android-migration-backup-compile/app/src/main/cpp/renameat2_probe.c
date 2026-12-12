@@ -83,56 +83,29 @@ static int java_string_to_utf(JNIEnv *env, jstring value, const char **out) {
 }
 
 JNIEXPORT jint JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenPathNoFollow(
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenTrustedDirectory(
         JNIEnv *env, jclass clazz, jstring java_path) {
     (void) clazz;
     const char *path = NULL;
     int conversion_error = java_string_to_utf(env, java_path, &path);
     if (conversion_error != 0) return -conversion_error;
-    if (path[0] != '/') {
+    if (path[0] != '/' || path[1] == '\0') {
         (*env)->ReleaseStringUTFChars(env, java_path, path);
         return -EINVAL;
     }
 
-    char *copy = strdup(path);
+    /*
+     * Android apps cannot open/list the filesystem root under SELinux.
+     * The caller must supply an OS-provided, app-private trusted anchor
+     * (for this harness: Context.getCacheDir() plus a test-created child).
+     * O_NOFOLLOW rejects a symlink at the final component. All subsequent
+     * traversal is descriptor-relative and each child uses O_NOFOLLOW.
+     * This intentionally does not claim to validate ancestors of the anchor.
+     */
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_path, path);
-    if (copy == NULL) return -ENOMEM;
-
-    int current = open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (current < 0) {
-        int saved = errno;
-        free(copy);
-        return -saved;
-    }
-
-    char *save = NULL;
-    char *component = strtok_r(copy, "/", &save);
-    while (component != NULL) {
-        if (!valid_single_component(component)) {
-            close(current);
-            free(copy);
-            return -EINVAL;
-        }
-        int next = openat(current, component,
-                          O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        if (next < 0) {
-            int saved = errno;
-            close(current);
-            free(copy);
-            return -saved;
-        }
-        if (close(current) != 0) {
-            int saved = errno;
-            close(next);
-            free(copy);
-            return -saved;
-        }
-        current = next;
-        component = strtok_r(NULL, "/", &save);
-    }
-
-    free(copy);
-    return current;
+    return fd < 0 ? -saved : fd;
 }
 
 JNIEXPORT jint JNICALL

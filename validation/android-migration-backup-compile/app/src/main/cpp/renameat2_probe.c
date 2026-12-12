@@ -227,14 +227,23 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenDirectoryHandleCount(
 static atomic_int open_file_handles = ATOMIC_VAR_INIT(0);
 static atomic_int write_chunk_limit = ATOMIC_VAR_INIT(0);
 static atomic_int next_write_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_write_error_after_bytes = ATOMIC_VAR_INIT(0);
+static atomic_int next_write_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_sync_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
-        JNIEnv *env, jclass clazz, jint write_error, jint sync_error, jint unlink_error) {
+        JNIEnv *env, jclass clazz, jint write_error, jint write_error_after_bytes,
+        jint write_eintr_count, jint sync_error, jint unlink_error) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_write_errno, write_error > 0 ? write_error : 0, memory_order_release);
+    atomic_store_explicit(&next_write_error_after_bytes,
+                          write_error_after_bytes > 0 ? write_error_after_bytes : 0,
+                          memory_order_release);
+    atomic_store_explicit(&next_write_eintr_count,
+                          write_eintr_count > 0 ? write_eintr_count : 0,
+                          memory_order_release);
     atomic_store_explicit(&next_file_sync_errno, sync_error > 0 ? sync_error : 0, memory_order_release);
     atomic_store_explicit(&next_unlink_errno, unlink_error > 0 ? unlink_error : 0, memory_order_release);
 }
@@ -279,14 +288,24 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
     jsize length = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
     if (bytes == NULL) return ENOMEM;
-    int injected_error = atomic_exchange_explicit(&next_write_errno, 0, memory_order_acq_rel);
-    if (injected_error != 0) {
-        (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
-        return injected_error;
-    }
+    int simulated_eintr = atomic_exchange_explicit(
+            &next_write_eintr_count, 0, memory_order_acq_rel);
     jsize offset = 0;
     int saved = 0;
     while (offset < length) {
+        /* One-shot EINTR injection enters the same retry branch as a syscall EINTR. */
+        if (simulated_eintr > 0) {
+            simulated_eintr--;
+            continue;
+        }
+        int pending_error = atomic_load_explicit(&next_write_errno, memory_order_acquire);
+        int fail_after = atomic_load_explicit(
+                &next_write_error_after_bytes, memory_order_relaxed);
+        if (pending_error != 0 && offset >= fail_after) {
+            int injected_error = atomic_exchange_explicit(
+                    &next_write_errno, 0, memory_order_acq_rel);
+            if (injected_error != 0) { saved = injected_error; break; }
+        }
         size_t amount = (size_t) (length - offset);
         int limit = atomic_load_explicit(&write_chunk_limit, memory_order_relaxed);
         if (limit > 0 && amount > (size_t) limit) amount = (size_t) limit;

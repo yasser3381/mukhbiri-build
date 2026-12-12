@@ -126,8 +126,10 @@ final class NativeDirectoryOps {
 
     static int openFileHandleCountForTest() { return nativeOpenFileHandleCount(); }
     static void setWriteChunkLimitForTest(int limit) { nativeSetWriteChunkLimitForTest(limit); }
-    static void setFileFaultsForTest(int writeErrno, int syncErrno, int unlinkErrno) {
-        nativeSetFileFaultsForTest(writeErrno, syncErrno, unlinkErrno);
+    static void setFileFaultsForTest(int writeErrno, int writeErrorAfterBytes,
+            int writeEintrCount, int syncErrno, int unlinkErrno) {
+        nativeSetFileFaultsForTest(writeErrno, writeErrorAfterBytes, writeEintrCount,
+                syncErrno, unlinkErrno);
     }
 
     private static IOException error(String operation, int errno) {
@@ -141,7 +143,8 @@ final class NativeDirectoryOps {
     private static native int nativeUnlinkAt(int dirFd, String name);
     private static native byte[] nativeReadFileAt(int dirFd, String name);
     private static native void nativeSetWriteChunkLimitForTest(int limit);
-    private static native void nativeSetFileFaultsForTest(int writeErrno, int syncErrno, int unlinkErrno);
+    private static native void nativeSetFileFaultsForTest(int writeErrno, int writeErrorAfterBytes,
+            int writeEintrCount, int syncErrno, int unlinkErrno);
     private static native int nativeOpenFileHandleCount();
     private static native int nativeOpenTrustedDirectory(String absolutePath);
     private static native int nativeOpenChild(int parentFd, String name);

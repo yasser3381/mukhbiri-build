@@ -43,15 +43,45 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
+            assertArrayEquals("short-write loop must preserve every byte",
+                    expected, root.readFile("payload.bin"));
+            try (NativeDirectoryOps.FileHandle retried = root.createFile("eintr.bin", 0600)) {
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 1, 0, 0);
+                try {
+                    retried.writeFully(new byte[] {4, 5, 6, 7});
+                } finally {
+                    NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
+                }
+                retried.sync();
+            }
+            assertArrayEquals("EINTR must retry and preserve the full payload",
+                    new byte[] {4, 5, 6, 7}, root.readFile("eintr.bin"));
+            root.unlinkFile("eintr.bin");
+            try (NativeDirectoryOps.FileHandle partial = root.createFile("partial.bin", 0600)) {
+                NativeDirectoryOps.setWriteChunkLimitForTest(2);
+                NativeDirectoryOps.setFileFaultsForTest(5, 2, 0, 0, 0);
+                try {
+                    partial.writeFully(new byte[] {9, 8, 7, 6, 5, 4});
+                    throw new AssertionError("EIO after a partial write must be reported");
+                } catch (IOException expectedPartialFailure) {
+                    assertTrue(expectedPartialFailure.getMessage().contains("errno=5"));
+                } finally {
+                    NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
+                    NativeDirectoryOps.setWriteChunkLimitForTest(0);
+                }
+            }
+            assertArrayEquals("partial failure must leave only the bytes already written",
+                    new byte[] {9, 8}, root.readFile("partial.bin"));
+            root.unlinkFile("partial.bin");
             try (NativeDirectoryOps.FileHandle faulted = root.createFile("faulted.bin", 0600)) {
-                NativeDirectoryOps.setFileFaultsForTest(5, 0, 0);
+                NativeDirectoryOps.setFileFaultsForTest(5, 0, 0, 0, 0);
                 try {
                     faulted.writeFully(new byte[] {1, 2, 3});
                     throw new AssertionError("injected write EIO must be reported");
                 } catch (IOException expectedWriteFailure) {
                     assertTrue(expectedWriteFailure.getMessage().contains("errno=5"));
                 }
-                NativeDirectoryOps.setFileFaultsForTest(0, 5, 0);
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 5, 0);
                 try {
                     faulted.sync();
                     throw new AssertionError("injected fsync EIO must be reported");
@@ -59,16 +89,16 @@ public final class MigrationBackupFileOpsProbeTest {
                     assertTrue(expectedSyncFailure.getMessage().contains("errno=5"));
                 }
             } finally {
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0);
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
             }
-            NativeDirectoryOps.setFileFaultsForTest(0, 0, 5);
+            NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 5);
             try {
                 root.unlinkFile("faulted.bin");
                 throw new AssertionError("injected unlink EIO must be reported");
             } catch (IOException expectedUnlinkFailure) {
                 assertTrue(expectedUnlinkFailure.getMessage().contains("errno=5"));
             } finally {
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0);
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
             }
             assertTrue("failed unlink must leave the entry available for retry",
                     root.entryExists("faulted.bin"));

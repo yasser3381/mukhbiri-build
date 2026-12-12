@@ -387,6 +387,40 @@ public final class MigrationBackupDirectoryProbeTest {
         probePassed = true;
     }
 
+    @Test
+    public void openedParentDescriptorRemainsAnchoredAfterRenameAndReplacement() throws Exception {
+        File anchorRoot = new File(probeRoot, "descriptor-anchor");
+        assertTrue("anchor root must be created", anchorRoot.mkdir());
+
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openPathNoFollow(anchorRoot.getAbsolutePath())) {
+            root.mkdir("parent", 0700);
+            try (NativeDirectoryOps.DirectoryHandle originalParent = root.openChild("parent")) {
+                root.renameNoReplace("parent", "moved-parent");
+                root.mkdir("parent", 0700);
+
+                try (NativeDirectoryOps.DirectoryHandle replacementParent = root.openChild("parent");
+                     NativeDirectoryOps.DirectoryHandle movedParent = root.openChild("moved-parent")) {
+                    originalParent.mkdir("anchored-child", 0700);
+
+                    assertTrue("child creation must remain attached to the opened parent inode",
+                            originalParent.entryExists("anchored-child"));
+                    assertTrue("renamed directory name must resolve to the original parent inode",
+                            movedParent.entryExists("anchored-child"));
+                    assertFalse("replacement directory at the old pathname must remain untouched",
+                            replacementParent.entryExists("anchored-child"));
+
+                    originalParent.sync();
+                    movedParent.sync();
+                    root.sync();
+                    Log.i(TAG, "directory_fd_anchor=rename_parent_then_replace_path=pass"
+                            + " child_created_in_original_inode=pass replacement_untouched=pass");
+                }
+            }
+        }
+        probePassed = true;
+    }
+
     private static boolean isExpectedRecordDirectory(File directory) throws Exception {
         StructStat stat = Os.lstat(directory.getAbsolutePath());
         return (stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFDIR;

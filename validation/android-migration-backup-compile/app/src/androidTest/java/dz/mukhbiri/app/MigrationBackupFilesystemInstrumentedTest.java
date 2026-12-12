@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.content.Context;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -20,6 +22,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
 public final class MigrationBackupFilesystemInstrumentedTest {
@@ -44,6 +50,86 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             }
             directory.delete();
         }
+    }
+
+    @Test
+    public void newlyCreatedBackupDirectorySyncsItsParentAndIsIdempotent() throws Exception {
+        File parent = new File(directory, "backup-parent");
+        assertTrue(parent.mkdir());
+
+        File first = MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+        assertTrue(first.isDirectory());
+        assertEquals(new File(parent, "mukhbiri-migration-backups").getCanonicalPath(),
+                first.getCanonicalPath());
+
+        File second = MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+        assertEquals(first.getCanonicalPath(), second.getCanonicalPath());
+    }
+
+    @Test
+    public void concurrentFullPublicationForSameOperationHasOneWinner() throws Exception {
+        final String operationId = "fedcba9876543210fedcba9876543210";
+        final byte[] firstBytes = validStoredBackup(operationId, (byte) 0x21);
+        final byte[] secondBytes = validStoredBackup(operationId, (byte) 0x62);
+        final CountDownLatch ready = new CountDownLatch(2);
+        final CountDownLatch start = new CountDownLatch(1);
+        final AtomicInteger successes = new AtomicInteger();
+        final AtomicInteger collisions = new AtomicInteger();
+        final AtomicReference<Throwable> unexpected = new AtomicReference<>();
+
+        Runnable first = new Runnable() {
+            @Override public void run() {
+                ready.countDown();
+                try {
+                    if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError("start barrier timed out");
+                    MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, firstBytes);
+                    successes.incrementAndGet();
+                } catch (ErrnoException error) {
+                    if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
+                    else unexpected.compareAndSet(null, error);
+                } catch (Throwable error) {
+                    unexpected.compareAndSet(null, error);
+                }
+            }
+        };
+        Runnable second = new Runnable() {
+            @Override public void run() {
+                ready.countDown();
+                try {
+                    if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError("start barrier timed out");
+                    MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, secondBytes);
+                    successes.incrementAndGet();
+                } catch (ErrnoException error) {
+                    if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
+                    else unexpected.compareAndSet(null, error);
+                } catch (Throwable error) {
+                    unexpected.compareAndSet(null, error);
+                }
+            }
+        };
+
+        Thread one = new Thread(first, "full-publication-contender-1");
+        Thread two = new Thread(second, "full-publication-contender-2");
+        one.start();
+        two.start();
+        assertTrue("both writers must reach the start barrier", ready.await(10, TimeUnit.SECONDS));
+        start.countDown();
+        one.join(15000);
+        two.join(15000);
+        assertFalse("first writer must finish", one.isAlive());
+        assertFalse("second writer must finish", two.isAlive());
+        if (unexpected.get() != null) throw new AssertionError("unexpected publication race failure", unexpected.get());
+
+        assertEquals("exactly one full publication must succeed", 1, successes.get());
+        assertEquals("the losing full publication must receive EEXIST", 1, collisions.get());
+
+        File target = new File(directory, "daily-report-migration-" + operationId + ".mgbak");
+        byte[] actual = readAll(target);
+        assertTrue("target must exactly match one contender",
+                java.util.Arrays.equals(firstBytes, actual) || java.util.Arrays.equals(secondBytes, actual));
+        File[] children = directory.listFiles();
+        assertEquals("no temporary files should remain after a completed race", 1,
+                children == null ? 0 : children.length);
     }
 
     @Test

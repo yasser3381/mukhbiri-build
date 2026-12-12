@@ -226,6 +226,18 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenDirectoryHandleCount(
 /* Descriptor-relative regular-file operations for the isolated migration harness. */
 static atomic_int open_file_handles = ATOMIC_VAR_INIT(0);
 static atomic_int write_chunk_limit = ATOMIC_VAR_INIT(0);
+static atomic_int next_write_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_file_sync_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
+
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
+        JNIEnv *env, jclass clazz, jint write_error, jint sync_error, jint unlink_error) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_write_errno, write_error > 0 ? write_error : 0, memory_order_release);
+    atomic_store_explicit(&next_file_sync_errno, sync_error > 0 ? sync_error : 0, memory_order_release);
+    atomic_store_explicit(&next_unlink_errno, unlink_error > 0 ? unlink_error : 0, memory_order_release);
+}
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
@@ -267,6 +279,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
     jsize length = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
     if (bytes == NULL) return ENOMEM;
+    int injected_error = atomic_exchange_explicit(&next_write_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) {
+        (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+        return injected_error;
+    }
     jsize offset = 0;
     int saved = 0;
     while (offset < length) {
@@ -287,6 +304,8 @@ JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
+    int injected_error = atomic_exchange_explicit(&next_file_sync_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) return injected_error;
     int result;
     do { result = fsync(file_fd); } while (result < 0 && errno == EINTR);
     return result == 0 ? 0 : errno;
@@ -312,6 +331,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeUnlinkAt(
     if (!valid_single_component(name)) {
         (*env)->ReleaseStringUTFChars(env, java_name, name);
         return EINVAL;
+    }
+    int injected_error = atomic_exchange_explicit(&next_unlink_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) {
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        return injected_error;
     }
     int result = unlinkat(dir_fd, name, 0);
     int saved = result == 0 ? 0 : errno;

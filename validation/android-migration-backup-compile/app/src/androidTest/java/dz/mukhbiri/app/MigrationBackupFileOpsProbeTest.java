@@ -43,6 +43,36 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
+            try (NativeDirectoryOps.FileHandle faulted = root.createFile("faulted.bin", 0600)) {
+                NativeDirectoryOps.setFileFaultsForTest(5, 0, 0);
+                try {
+                    faulted.writeFully(new byte[] {1, 2, 3});
+                    throw new AssertionError("injected write EIO must be reported");
+                } catch (IOException expectedWriteFailure) {
+                    assertTrue(expectedWriteFailure.getMessage().contains("errno=5"));
+                }
+                NativeDirectoryOps.setFileFaultsForTest(0, 5, 0);
+                try {
+                    faulted.sync();
+                    throw new AssertionError("injected fsync EIO must be reported");
+                } catch (IOException expectedSyncFailure) {
+                    assertTrue(expectedSyncFailure.getMessage().contains("errno=5"));
+                }
+            } finally {
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0);
+            }
+            NativeDirectoryOps.setFileFaultsForTest(0, 0, 5);
+            try {
+                root.unlinkFile("faulted.bin");
+                throw new AssertionError("injected unlink EIO must be reported");
+            } catch (IOException expectedUnlinkFailure) {
+                assertTrue(expectedUnlinkFailure.getMessage().contains("errno=5"));
+            } finally {
+                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0);
+            }
+            assertTrue("failed unlink must leave the entry available for retry",
+                    root.entryExists("faulted.bin"));
+            root.unlinkFile("faulted.bin");
             try (NativeDirectoryOps.FileHandle empty = root.createFile("empty.bin", 0600)) {
                 empty.sync();
             }

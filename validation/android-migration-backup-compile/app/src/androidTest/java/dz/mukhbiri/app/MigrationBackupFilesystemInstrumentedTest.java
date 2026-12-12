@@ -60,6 +60,53 @@ public final class MigrationBackupFilesystemInstrumentedTest {
     }
 
     @Test
+    public void backupDirectoryRejectsUnsafeParentAndExistingChildTypes() throws Exception {
+        File missingParent = new File(directory, "missing-parent");
+        assertBackupDirectoryRejected(missingParent,
+                "missing parent must not be created implicitly");
+
+        File regularFileParent = new File(directory, "regular-file-parent");
+        assertTrue(regularFileParent.createNewFile());
+        assertBackupDirectoryRejected(regularFileParent,
+                "regular file cannot be used as backup parent");
+
+        File parentTarget = new File(directory, "parent-symlink-target");
+        assertTrue(parentTarget.mkdir());
+        File parentLink = new File(directory, "parent-symlink");
+        android.system.Os.symlink(parentTarget.getAbsolutePath(), parentLink.getAbsolutePath());
+        assertBackupDirectoryRejected(parentLink,
+                "symbolic-link parent must be rejected");
+
+        File childFileParent = new File(directory, "child-file-parent");
+        assertTrue(childFileParent.mkdir());
+        File childFile = new File(childFileParent, "mukhbiri-migration-backups");
+        assertTrue(childFile.createNewFile());
+        assertBackupDirectoryRejected(childFileParent,
+                "regular file at reserved backup-directory name must be rejected");
+
+        File childLinkParent = new File(directory, "child-link-parent");
+        assertTrue(childLinkParent.mkdir());
+        File childTarget = new File(directory, "child-symlink-target");
+        assertTrue(childTarget.mkdir());
+        File childLink = new File(childLinkParent, "mukhbiri-migration-backups");
+        android.system.Os.symlink(childTarget.getAbsolutePath(), childLink.getAbsolutePath());
+        assertBackupDirectoryRejected(childLinkParent,
+                "symbolic link at reserved backup-directory name must be rejected");
+
+        assertTrue("symlink targets must remain intact", parentTarget.isDirectory());
+        assertTrue("child symlink target must remain intact", childTarget.isDirectory());
+    }
+
+    private static void assertBackupDirectoryRejected(File parent, String message) throws Exception {
+        try {
+            MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+            fail(message);
+        } catch (IllegalStateException expected) {
+            // The helper must fail closed for missing, non-directory, or symlink paths.
+        }
+    }
+
+    @Test
     public void newlyCreatedBackupDirectorySyncsItsParentAndIsIdempotent() throws Exception {
         File parent = new File(directory, "backup-parent");
         assertTrue(parent.mkdir());

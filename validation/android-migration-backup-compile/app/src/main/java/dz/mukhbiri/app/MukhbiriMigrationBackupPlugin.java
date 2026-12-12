@@ -311,6 +311,64 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
+    /**
+     * Deterministic, one-shot I/O fault seam for this isolated validation copy only.
+     * Production sources are not modified. Descriptor counters let instrumentation
+     * assert that every descriptor opened by the publication path is closed.
+     */
+    static final class TestFaults {
+        enum Point { FILE_FSYNC, FILE_CLOSE, DIRECTORY_FSYNC, READ_BACK }
+
+        private static final java.util.concurrent.atomic.AtomicReference<Point> NEXT =
+            new java.util.concurrent.atomic.AtomicReference<>();
+        private static final java.util.concurrent.atomic.AtomicInteger OPENED =
+            new java.util.concurrent.atomic.AtomicInteger();
+        private static final java.util.concurrent.atomic.AtomicInteger CLOSED =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+        static void failNext(Point point) { NEXT.set(point); }
+        static void clear() { NEXT.set(null); }
+        static int openedCount() { return OPENED.get(); }
+        static int closedCount() { return CLOSED.get(); }
+
+        private static void maybeFail(Point point) throws java.io.IOException {
+            if (NEXT.compareAndSet(point, null)) {
+                throw new java.io.IOException("injected migration backup failure: " + point);
+            }
+        }
+
+        static FileDescriptor open(String path, int flags, int mode) throws Exception {
+            FileDescriptor descriptor = Os.open(path, flags, mode);
+            OPENED.incrementAndGet();
+            return descriptor;
+        }
+
+        static void close(FileDescriptor descriptor) throws Exception {
+            Os.close(descriptor);
+            CLOSED.incrementAndGet();
+        }
+
+        static void fsyncFile(FileDescriptor descriptor) throws Exception {
+            maybeFail(Point.FILE_FSYNC);
+            Os.fsync(descriptor);
+        }
+
+        static void closeFile(FileDescriptor descriptor) throws Exception {
+            // Inject before close; the outer failure path must still close the live FD.
+            maybeFail(Point.FILE_CLOSE);
+            close(descriptor);
+        }
+
+        static void fsyncDirectory(FileDescriptor descriptor) throws Exception {
+            maybeFail(Point.DIRECTORY_FSYNC);
+            Os.fsync(descriptor);
+        }
+
+        static void beforeReadBack() throws Exception {
+            maybeFail(Point.READ_BACK);
+        }
+    }
+
     static File writeExclusiveDurable(File dir, String operationId, byte[] bytes) throws Exception {
         if (!validOperationId(operationId) || bytes == null || bytes.length < 1 || bytes.length > MAX_STORED_BYTES) {
             throw new IllegalArgumentException("invalid exclusive backup write");
@@ -321,7 +379,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         FileDescriptor fd = null;
         boolean published = false;
         try {
-            fd = Os.open(temporary.getAbsolutePath(),
+            fd = TestFaults.open(temporary.getAbsolutePath(),
                 OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL, 0600);
             int offset = 0;
             while (offset < bytes.length) {
@@ -329,8 +387,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 if (count <= 0) throw new IllegalStateException("short native backup write");
                 offset += count;
             }
-            Os.fsync(fd);
-            Os.close(fd);
+            TestFaults.fsyncFile(fd);
+            TestFaults.closeFile(fd);
             fd = null;
 
             // RENAME_NOREPLACE performs the no-replace check atomically in the kernel.
@@ -344,6 +402,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             published = true;
             syncDirectory(dir);
 
+            TestFaults.beforeReadBack();
             byte[] readBack = readStoredFile(target);
             try {
                 if (!MessageDigest.isEqual(bytes, readBack)) throw new IllegalStateException("native backup read-back mismatch");
@@ -353,7 +412,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             return target;
         } catch (Exception error) {
             if (fd != null) {
-                try { Os.close(fd); } catch (Exception ignored) {}
+                try { TestFaults.close(fd); } catch (Exception ignored) {}
             }
             if (!published) {
                 try { Os.remove(temporary.getAbsolutePath()); } catch (Exception ignored) {}
@@ -363,11 +422,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     private static void syncDirectory(File dir) throws Exception {
-        FileDescriptor directory = Os.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+        FileDescriptor directory = TestFaults.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
         try {
-            Os.fsync(directory);
+            TestFaults.fsyncDirectory(directory);
         } finally {
-            Os.close(directory);
+            TestFaults.close(directory);
         }
     }
 

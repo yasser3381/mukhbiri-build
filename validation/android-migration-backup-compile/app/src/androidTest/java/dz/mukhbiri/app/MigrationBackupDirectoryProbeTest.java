@@ -254,6 +254,139 @@ public final class MigrationBackupDirectoryProbeTest {
         probePassed = true;
     }
 
+    @Test
+    public void nativeRenameat2NoReplaceIsAtomicAndPreservesExistingTarget() throws Exception {
+        File record = new File(probeRoot, "renameat2-no-replace");
+        Os.mkdir(record.getAbsolutePath(), 0700);
+
+        // Existing target: RENAME_NOREPLACE must return EEXIST and preserve both files.
+        File existing = new File(record, "existing.bin");
+        File incoming = new File(record, "incoming.tmp");
+        byte[] original = new byte[] { 0x11, 0x22, 0x33 };
+        byte[] attempted = new byte[] { 0x44, 0x55, 0x66, 0x77 };
+        writeAndFsync(existing, original);
+        writeAndFsync(incoming, attempted);
+
+        int existingErrno = NativeRenameNoReplace.renameNoReplace(
+                incoming.getAbsolutePath(), existing.getAbsolutePath());
+        assertEquals("renameat2(RENAME_NOREPLACE) must reject existing target with EEXIST",
+                OsConstants.EEXIST, existingErrno);
+        assertArrayEquals("existing target bytes must remain unchanged",
+                original, readAll(existing));
+        assertArrayEquals("source bytes must remain after rejected publication",
+                attempted, readAll(incoming));
+        Log.i(TAG, "renameat2_existing_target=EEXIST_existing_and_source_preserved=pass");
+
+        // Absent target: the syscall must publish atomically and consume the source name.
+        File source = new File(record, "publish.tmp");
+        File target = new File(record, "published.bin");
+        byte[] publishBytes = new byte[] { 0x21, 0x31, 0x41, 0x51 };
+        writeAndFsync(source, publishBytes);
+        int publishErrno = NativeRenameNoReplace.renameNoReplace(
+                source.getAbsolutePath(), target.getAbsolutePath());
+        assertEquals("renameat2(RENAME_NOREPLACE) must publish when target is absent",
+                0, publishErrno);
+        assertFalse("successful atomic rename must consume source name", source.exists());
+        assertArrayEquals("published bytes must be intact", publishBytes, readAll(target));
+        Log.i(TAG, "renameat2_absent_target=published_source_consumed=pass");
+
+        // Two independent source files race for one absent destination.
+        File raceSourceA = new File(record, "race-a.tmp");
+        File raceSourceB = new File(record, "race-b.tmp");
+        File raceTarget = new File(record, "race-final.bin");
+        byte[] bytesA = new byte[] { 0x61, 0x62, 0x63 };
+        byte[] bytesB = new byte[] { 0x71, 0x72, 0x73, 0x74 };
+        writeAndFsync(raceSourceA, bytesA);
+        writeAndFsync(raceSourceB, bytesB);
+
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger existsErrors = new AtomicInteger();
+        AtomicReference<Throwable> unexpected = new AtomicReference<>();
+        AtomicReference<String> winner = new AtomicReference<>();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        Runnable contenderA = new Runnable() {
+            @Override public void run() {
+                ready.countDown();
+                try {
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new AssertionError("renameat2 race start barrier timed out");
+                    }
+                    int errno = NativeRenameNoReplace.renameNoReplace(
+                            raceSourceA.getAbsolutePath(), raceTarget.getAbsolutePath());
+                    if (errno == 0) {
+                        winner.set("A");
+                        successes.incrementAndGet();
+                    } else if (errno == OsConstants.EEXIST) {
+                        existsErrors.incrementAndGet();
+                    } else {
+                        unexpected.compareAndSet(null,
+                                new AssertionError("contender A returned errno=" + errno));
+                    }
+                } catch (Throwable error) {
+                    unexpected.compareAndSet(null, error);
+                }
+            }
+        };
+        Runnable contenderB = new Runnable() {
+            @Override public void run() {
+                ready.countDown();
+                try {
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new AssertionError("renameat2 race start barrier timed out");
+                    }
+                    int errno = NativeRenameNoReplace.renameNoReplace(
+                            raceSourceB.getAbsolutePath(), raceTarget.getAbsolutePath());
+                    if (errno == 0) {
+                        winner.set("B");
+                        successes.incrementAndGet();
+                    } else if (errno == OsConstants.EEXIST) {
+                        existsErrors.incrementAndGet();
+                    } else {
+                        unexpected.compareAndSet(null,
+                                new AssertionError("contender B returned errno=" + errno));
+                    }
+                } catch (Throwable error) {
+                    unexpected.compareAndSet(null, error);
+                }
+            }
+        };
+
+        Thread first = new Thread(contenderA, "renameat2-contender-a");
+        Thread second = new Thread(contenderB, "renameat2-contender-b");
+        first.start();
+        second.start();
+        assertTrue("both renameat2 contenders must reach barrier", ready.await(10, TimeUnit.SECONDS));
+        start.countDown();
+        first.join(10000);
+        second.join(10000);
+        assertFalse("renameat2 contender A must finish", first.isAlive());
+        assertFalse("renameat2 contender B must finish", second.isAlive());
+        if (unexpected.get() != null) {
+            throw new AssertionError("unexpected renameat2 race result", unexpected.get());
+        }
+        assertEquals("exactly one renameat2 contender must win", 1, successes.get());
+        assertEquals("loser must receive EEXIST", 1, existsErrors.get());
+        assertTrue("winner identity must be recorded", winner.get() != null);
+
+        if ("A".equals(winner.get())) {
+            assertFalse("winning source A must be consumed", raceSourceA.exists());
+            assertTrue("losing source B must remain", raceSourceB.isFile());
+            assertArrayEquals("race target must contain winner A bytes", bytesA, readAll(raceTarget));
+        } else {
+            assertFalse("winning source B must be consumed", raceSourceB.exists());
+            assertTrue("losing source A must remain", raceSourceA.isFile());
+            assertArrayEquals("race target must contain winner B bytes", bytesB, readAll(raceTarget));
+        }
+
+        fsyncDirectory(record);
+        fsyncDirectory(probeRoot);
+        Log.i(TAG, "renameat2_race=one_success_one_EEXIST winner=" + winner.get()
+                + " loser_source_preserved=pass final_bytes_match_winner=pass");
+        probePassed = true;
+    }
+
     private static boolean isExpectedRecordDirectory(File directory) throws Exception {
         StructStat stat = Os.lstat(directory.getAbsolutePath());
         return (stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFDIR;

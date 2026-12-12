@@ -293,23 +293,26 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
     jsize offset = 0;
     int saved = 0;
     while (offset < length) {
-        /* One-shot EINTR injection enters the same retry branch as a syscall EINTR. */
+        /* Inject EINTR as a failed write syscall so the production retry branch is exercised. */
+        ssize_t written;
         if (simulated_eintr > 0) {
             simulated_eintr--;
-            continue;
+            errno = EINTR;
+            written = -1;
+        } else {
+            int pending_error = atomic_load_explicit(&next_write_errno, memory_order_acquire);
+            int fail_after = atomic_load_explicit(
+                    &next_write_error_after_bytes, memory_order_relaxed);
+            if (pending_error != 0 && offset >= fail_after) {
+                int injected_error = atomic_exchange_explicit(
+                        &next_write_errno, 0, memory_order_acq_rel);
+                if (injected_error != 0) { saved = injected_error; break; }
+            }
+            size_t amount = (size_t) (length - offset);
+            int limit = atomic_load_explicit(&write_chunk_limit, memory_order_relaxed);
+            if (limit > 0 && amount > (size_t) limit) amount = (size_t) limit;
+            written = write(file_fd, bytes + offset, amount);
         }
-        int pending_error = atomic_load_explicit(&next_write_errno, memory_order_acquire);
-        int fail_after = atomic_load_explicit(
-                &next_write_error_after_bytes, memory_order_relaxed);
-        if (pending_error != 0 && offset >= fail_after) {
-            int injected_error = atomic_exchange_explicit(
-                    &next_write_errno, 0, memory_order_acq_rel);
-            if (injected_error != 0) { saved = injected_error; break; }
-        }
-        size_t amount = (size_t) (length - offset);
-        int limit = atomic_load_explicit(&write_chunk_limit, memory_order_relaxed);
-        if (limit > 0 && amount > (size_t) limit) amount = (size_t) limit;
-        ssize_t written = write(file_fd, bytes + offset, amount);
         if (written < 0 && errno == EINTR) continue;
         if (written < 0) { saved = errno; break; }
         if (written == 0) { saved = EIO; break; }
@@ -318,6 +321,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return saved;
 }
+
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(

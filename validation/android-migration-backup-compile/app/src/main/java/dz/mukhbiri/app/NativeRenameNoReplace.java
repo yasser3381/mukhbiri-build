@@ -17,4 +17,7 @@ public final class NativeRenameNoReplace {
      * @return 0 on success, otherwise the positive errno value.
      */
     public static native int renameNoReplace(String source, String target);
+
+    /** Injects one errno at the JNI/syscall boundary; consumed by the next rename call only. */
+    public static native void failNextRenameWithErrno(int errno);
 }

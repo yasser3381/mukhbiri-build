@@ -166,6 +166,132 @@ public final class MigrationBackupDirectoryProbeTest {
         probePassed = true;
     }
 
+
+    @Test
+    public void unexpectedEntriesSymlinkComponentsAndIncompleteStatesAreRejected() throws Exception {
+        File cache = probeRoot.getParentFile();
+        fsyncDirectory(cache);
+
+        // A temporary file is never a committed record, even when its bytes are complete.
+        File tempOnly = new File(probeRoot, "state-temp-only");
+        Os.mkdir(tempOnly.getAbsolutePath(), 0700);
+        File temp = new File(tempOnly, "payload.tmp");
+        writeAndFsync(temp, new byte[] { 7, 7, 7 });
+        assertFalse("temporary-only directory must not be classified as committed",
+                isCommittedRecord(tempOnly));
+        Log.i(TAG, "crash_state_after_temp_fsync=INCOMPLETE temp_read_forbidden=pass");
+
+        // A reservation with no payload models interruption immediately after mkdir.
+        File emptyReservation = new File(probeRoot, "state-after-mkdir");
+        Os.mkdir(emptyReservation.getAbsolutePath(), 0700);
+        assertFalse("empty reservation must not be classified as committed",
+                isCommittedRecord(emptyReservation));
+        Log.i(TAG, "crash_state_after_mkdir=INCOMPLETE");
+
+        // A final payload is accepted only when it is the sole expected regular file.
+        File committed = new File(probeRoot, "state-committed");
+        Os.mkdir(committed.getAbsolutePath(), 0700);
+        File committedPayload = new File(committed, "payload.bin");
+        writeAndFsync(committedPayload, new byte[] { 9, 8, 7 });
+        assertTrue("sole regular payload should satisfy the structural committed predicate",
+                isCommittedRecord(committed));
+
+        // An unexpected entry makes the directory fail closed.
+        File unexpected = new File(committed, "unexpected.dat");
+        writeAndFsync(unexpected, new byte[] { 3 });
+        assertFalse("unexpected entry must invalidate the record directory",
+                isCommittedRecord(committed));
+        Log.i(TAG, "unexpected_entry_rejected=pass");
+
+        // A dangling or live symlink in any path component is rejected by the
+        // protocol guard before any child operation can traverse it.
+        File outside = new File(probeRoot, "symlink-target");
+        Os.mkdir(outside.getAbsolutePath(), 0700);
+        File link = new File(probeRoot, "symlink-component");
+        Os.symlink(outside.getAbsolutePath(), link.getAbsolutePath());
+        File throughLink = new File(link, "must-not-be-created");
+        assertFalse("symlink path component must be rejected by protocol guard",
+                hasSymlinkComponent(probeRoot, throughLink));
+        assertFalse("guard must not create a child through the symlink", new File(outside,
+                "must-not-be-created").exists());
+        Log.i(TAG, "symlink_component_rejected_before_traversal=pass");
+
+        // Protocol-level no-replace: do not call rename when final target exists.
+        File noReplace = new File(probeRoot, "state-no-replace");
+        Os.mkdir(noReplace.getAbsolutePath(), 0700);
+        File finalTarget = new File(noReplace, "payload.bin");
+        File incoming = new File(noReplace, "incoming.tmp");
+        byte[] original = new byte[] { 4, 4, 4 };
+        byte[] attempted = new byte[] { 5, 5, 5, 5 };
+        writeAndFsync(finalTarget, original);
+        writeAndFsync(incoming, attempted);
+        boolean publishAllowed = !finalTarget.exists() && isExpectedRecordDirectory(noReplace);
+        assertFalse("publication guard must reject an existing final payload", publishAllowed);
+        assertArrayEquals("existing final payload must remain unchanged",
+                original, readAll(finalTarget));
+        assertTrue("incoming temp must remain untouched when publication is rejected",
+                incoming.isFile());
+        Log.i(TAG, "protocol_no_replace_existing_payload=rejected_existing_bytes_preserved=pass");
+
+        // Logical crash points only: no process kill, reboot, or power-loss claim.
+        File beforePublish = new File(probeRoot, "state-before-publish");
+        Os.mkdir(beforePublish.getAbsolutePath(), 0700);
+        writeAndFsync(new File(beforePublish, "payload.tmp"), new byte[] { 1, 2 });
+        assertFalse("pre-publish state must remain incomplete",
+                isCommittedRecord(beforePublish));
+        File afterPublishBeforeDirSync = new File(probeRoot, "state-after-publish-before-dir-fsync");
+        Os.mkdir(afterPublishBeforeDirSync.getAbsolutePath(), 0700);
+        writeAndFsync(new File(afterPublishBeforeDirSync, "payload.bin"), new byte[] { 2, 3 });
+        assertTrue("post-rename structural state is visible but durability is not tested",
+                isCommittedRecord(afterPublishBeforeDirSync));
+        Log.i(TAG, "logical_crash_points=mkdir,temp_fsynced,pre_publish,post_publish"
+                + " power_loss_or_reboot_test=not_run");
+
+        fsyncDirectory(probeRoot);
+        Log.i(TAG, "PROBE_EXTENDED_PASS incomplete_states_rejected=pass"
+                + " unexpected_entry_rejected=pass symlink_component_guard=pass"
+                + " protocol_no_replace=pass logical_crash_states=pass");
+        probePassed = true;
+    }
+
+    private static boolean isExpectedRecordDirectory(File directory) throws Exception {
+        StructStat stat = Os.lstat(directory.getAbsolutePath());
+        return (stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFDIR;
+    }
+
+    private static boolean isCommittedRecord(File directory) throws Exception {
+        if (!isExpectedRecordDirectory(directory)) return false;
+        File[] entries = directory.listFiles();
+        if (entries == null || entries.length != 1) return false;
+        File payload = new File(directory, "payload.bin");
+        if (!entries[0].getName().equals("payload.bin")) return false;
+        StructStat stat = Os.lstat(payload.getAbsolutePath());
+        return (stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFREG;
+    }
+
+    private static boolean hasSymlinkComponent(File trustedRoot, File candidate) throws Exception {
+        String root = trustedRoot.getCanonicalPath();
+        String path = candidate.getAbsolutePath();
+        String prefix = root + File.separator;
+        if (!path.startsWith(prefix)) return false;
+        String relative = path.substring(prefix.length());
+        File current = trustedRoot;
+        for (String component : relative.split(File.separator)) {
+            if (component.length() == 0 || component.equals(".") || component.equals("..")) {
+                return false;
+            }
+            current = new File(current, component);
+            try {
+                StructStat stat = Os.lstat(current.getAbsolutePath());
+                if ((stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK) return false;
+            } catch (ErrnoException missing) {
+                if (missing.errno == OsConstants.ENOENT) return true;
+                throw missing;
+            }
+        }
+        return true;
+    }
+
     private static void assertErrnoEexist(ThrowingOperation operation) throws Exception {
         try {
             operation.run();

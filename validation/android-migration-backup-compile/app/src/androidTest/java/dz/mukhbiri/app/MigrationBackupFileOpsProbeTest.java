@@ -43,8 +43,6 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
-            assertArrayEquals("short-write loop must preserve every byte",
-                    expected, root.readFile("payload.bin"));
             try (NativeDirectoryOps.FileHandle retried = root.createFile("eintr.bin", 0600)) {
                 NativeDirectoryOps.setFileFaultsForTest(0, 0, 1, 0, 0);
                 try {

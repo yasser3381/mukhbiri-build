@@ -32,8 +32,8 @@ logcat_pid=$!
   adb shell getenforce 2>&1 || true
   echo "--- app package identity ---"
   adb shell dumpsys package dz.mukhbiri.app 2>&1 | grep -E 'userId=|pkgFlags=|DEBUGGABLE' | head -n 20 || true
-  echo "--- initial app process identity ---"
-  adb shell 'ps -AZ | grep -E "dz\\.mukhbiri\\.app" || true' 2>&1
+  echo "--- app process labels and UIDs ---"
+  adb shell "ps -AZ | grep 'dz.mukhbiri.app' || true" 2>&1
   echo "--- run-as identity and storage roots ---"
   adb shell run-as dz.mukhbiri.app sh -c 'id; cat /proc/self/attr/current; ls -ldZ /data/user/0/dz.mukhbiri.app /data/user/0/dz.mukhbiri.app/cache /data/user/0/dz.mukhbiri.app/files' 2>&1 || true
 
@@ -45,7 +45,7 @@ logcat_pid=$!
     fi
     if printf '%s' "$snapshot" | grep -q '\.tmp'; then
       echo "--- temporary entry observed; capture process contexts ---"
-      adb shell 'ps -AZ | grep -E "dz\\.mukhbiri\\.app" || true' 2>&1
+      adb shell "ps -AZ | grep 'dz.mukhbiri.app' || true" 2>&1
       break
     fi
     sleep 0.1
@@ -76,7 +76,7 @@ if [ "$test_status" -ne 0 ]; then
     echo "--- recent SELinux audit records ---"
     grep -E -i 'avc:|audit\(' "$live_log" | tail -n 160 || true
   } | tee "$diagnostics_dir/summary.txt"
-  if [ -n "\${GITHUB_STEP_SUMMARY:-}" ]; then
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$diagnostics_dir/summary.txt" >> "$GITHUB_STEP_SUMMARY"
   fi
 fi

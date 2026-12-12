@@ -37,6 +37,7 @@ public final class MigrationBackupFaultInjectionTest {
 
     @Before
     public void setUp() throws Exception {
+        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir();
         root = new File(cache, "migration-fault-injection-" + UUID.randomUUID());
@@ -45,6 +46,7 @@ public final class MigrationBackupFaultInjectionTest {
 
     @After
     public void tearDown() {
+        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         if (root != null && root.exists()) deleteTree(root);
     }
 
@@ -96,6 +98,80 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("read-back failure must not mutate published bytes", payload, readAll(ops.target));
         assertFalse("temporary name must remain consumed", ops.temporary.exists());
         assertEquals("fallback rename must never run", 0, ops.fallbackCalls);
+    }
+
+    @Test
+    public void actualPublicationFileFsyncFailureCleansTempAndClosesDescriptor() throws Exception {
+        assertActualPrePublicationFailure(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.FILE_FSYNC);
+    }
+
+    @Test
+    public void actualPublicationFileCloseFailureCleansTempAndClosesDescriptor() throws Exception {
+        assertActualPrePublicationFailure(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.FILE_CLOSE);
+    }
+
+    private void assertActualPrePublicationFailure(
+            MukhbiriMigrationBackupPlugin.TestFaults.Point point) throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int openedBefore = MukhbiriMigrationBackupPlugin.TestFaults.openedCount();
+        int closedBefore = MukhbiriMigrationBackupPlugin.TestFaults.closedCount();
+        MukhbiriMigrationBackupPlugin.TestFaults.failNext(point);
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+            fail("injected pre-publication failure must be surfaced: " + point);
+        } catch (IOException expected) {
+            // Expected: the target must remain unpublished.
+        }
+        assertFalse("pre-publication failure must not create target", target.exists());
+        assertNoTemporaryFiles();
+        assertEquals("all descriptors opened before publication must be closed",
+                MukhbiriMigrationBackupPlugin.TestFaults.openedCount() - openedBefore,
+                MukhbiriMigrationBackupPlugin.TestFaults.closedCount() - closedBefore);
+    }
+
+    @Test
+    public void actualPublicationDirectoryFsyncFailureRetainsTargetAndClosesDescriptors() throws Exception {
+        assertActualPostPublicationFailure(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.DIRECTORY_FSYNC);
+    }
+
+    @Test
+    public void actualPublicationReadBackFailureRetainsTargetAndClosesDescriptors() throws Exception {
+        assertActualPostPublicationFailure(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.READ_BACK);
+    }
+
+    private void assertActualPostPublicationFailure(
+            MukhbiriMigrationBackupPlugin.TestFaults.Point point) throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int openedBefore = MukhbiriMigrationBackupPlugin.TestFaults.openedCount();
+        int closedBefore = MukhbiriMigrationBackupPlugin.TestFaults.closedCount();
+        MukhbiriMigrationBackupPlugin.TestFaults.failNext(point);
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
+            fail("injected post-publication failure must be surfaced: " + point);
+        } catch (IOException expected) {
+            // Expected: publication has already happened and must be retained.
+        }
+        assertTrue("post-publication failure must retain the final target", target.isFile());
+        assertArrayEquals("published target bytes must remain unchanged", payload, readAll(target));
+        assertNoTemporaryFiles();
+        assertEquals("all descriptors opened by publication and directory sync must be closed",
+                MukhbiriMigrationBackupPlugin.TestFaults.openedCount() - openedBefore,
+                MukhbiriMigrationBackupPlugin.TestFaults.closedCount() - closedBefore);
+    }
+
+    private void assertNoTemporaryFiles() {
+        File[] entries = root.listFiles();
+        assertTrue("test directory listing must be available", entries != null);
+        for (File entry : entries) {
+            assertFalse("temporary file must not remain: " + entry.getName(),
+                    entry.getName().endsWith(".tmp"));
+        }
     }
 
     @Test

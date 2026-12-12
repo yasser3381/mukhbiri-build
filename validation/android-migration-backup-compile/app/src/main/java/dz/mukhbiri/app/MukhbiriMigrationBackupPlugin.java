@@ -171,9 +171,26 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     private File backupDirectory() throws Exception {
-        File dir = new File(getContext().getFilesDir(), ROOT);
-        if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("backup directory unavailable");
-        if (isSymbolicLink(dir) || !dir.isDirectory()) throw new IllegalStateException("unsafe backup directory");
+        return ensureBackupDirectory(getContext().getFilesDir());
+    }
+
+    static File ensureBackupDirectory(File parent) throws Exception {
+        if (parent == null || isSymbolicLink(parent) || !parent.isDirectory()) {
+            throw new IllegalStateException("unsafe backup parent directory");
+        }
+        File dir = new File(parent, ROOT);
+        boolean created = false;
+        try {
+            Os.mkdir(dir.getAbsolutePath(), 0700);
+            created = true;
+        } catch (ErrnoException error) {
+            if (error.errno != OsConstants.EEXIST) throw error;
+        }
+        if (isSymbolicLink(dir) || !dir.isDirectory()) {
+            throw new IllegalStateException("unsafe backup directory");
+        }
+        // Persist the new directory entry in its parent before relying on it.
+        if (created) syncDirectory(parent);
         return dir;
     }
 

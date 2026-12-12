@@ -387,6 +387,70 @@ public final class MigrationBackupDirectoryProbeTest {
         probePassed = true;
     }
 
+
+    @Test
+    public void childSymlinkAndRegularFileAreRejectedAndDirectoryHandlesCloseExactlyOnce() throws Exception {
+        File anchorRoot = new File(probeRoot, "handle-lifecycle-anchor");
+        assertTrue("anchor root must be created", anchorRoot.mkdir());
+        File realChild = new File(anchorRoot, "real-child");
+        assertTrue("real child must be created", realChild.mkdir());
+        File childLink = new File(anchorRoot, "child-link");
+        Os.symlink(realChild.getAbsolutePath(), childLink.getAbsolutePath());
+        File regularFile = new File(anchorRoot, "regular-file");
+        writeAndFsync(regularFile, new byte[] { 9, 8, 7 });
+
+        int baseline = NativeDirectoryOps.openHandleCountForTest();
+        NativeDirectoryOps.DirectoryHandle root =
+                NativeDirectoryOps.openTrustedDirectory(anchorRoot.getAbsolutePath());
+        assertEquals("opening trusted root increments owned handle count",
+                baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+        try {
+            assertOpenChildRejected(root, "child-link");
+            assertOpenChildRejected(root, "regular-file");
+            assertOpenChildRejected(root, "..");
+            assertOpenChildRejected(root, "nested/name");
+
+            try (NativeDirectoryOps.DirectoryHandle child = root.openChild("real-child")) {
+                assertEquals("opening child increments owned handle count",
+                        baseline + 2, NativeDirectoryOps.openHandleCountForTest());
+                child.sync();
+            }
+            assertEquals("closing child returns handle count to root-only",
+                    baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+        } finally {
+            root.close();
+        }
+
+        assertEquals("closing root releases the final owned descriptor",
+                baseline, NativeDirectoryOps.openHandleCountForTest());
+        root.close(); // idempotent close must not close or decrement twice
+        assertEquals("repeated close must not change handle count",
+                baseline, NativeDirectoryOps.openHandleCountForTest());
+        try {
+            root.sync();
+            throw new AssertionError("closed directory handle must reject further operations");
+        } catch (IOException expected) {
+            assertTrue("closed handle error must be explicit",
+                    expected.getMessage().contains("closed"));
+        }
+        Log.i(TAG, "directory_handle_lifecycle=baseline_restored=pass"
+                + " close_idempotent=pass closed_use_rejected=pass"
+                + " child_symlink_rejected=pass regular_file_rejected=pass"
+                + " invalid_components_rejected=pass");
+        probePassed = true;
+    }
+
+    private static void assertOpenChildRejected(NativeDirectoryOps.DirectoryHandle parent,
+                                                 String name) throws Exception {
+        try {
+            NativeDirectoryOps.DirectoryHandle unexpected = parent.openChild(name);
+            unexpected.close();
+            throw new AssertionError("openChild unexpectedly accepted entry: " + name);
+        } catch (IOException expected) {
+            // O_NOFOLLOW/O_DIRECTORY and single-component validation must reject the entry.
+        }
+    }
+
     @Test
     public void openedParentDescriptorRemainsAnchoredAfterRenameAndReplacement() throws Exception {
         File anchorRoot = new File(probeRoot, "descriptor-anchor");

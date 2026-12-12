@@ -87,5 +87,10 @@ final class NativeDirectoryOps {
     private static native int nativeRenameNoReplaceAt(int dirFd, String source, String target);
     private static native int nativeEntryExistsAt(int dirFd, String name);
     private static native int nativeFsyncDirectory(int dirFd);
+    static int openHandleCountForTest() {
+        return nativeOpenDirectoryHandleCount();
+    }
+
+    private static native int nativeOpenDirectoryHandleCount();
     private static native int nativeCloseDirectory(int dirFd);
 }

@@ -17,6 +17,7 @@
 #endif
 
 static atomic_int next_rename_errno = ATOMIC_VAR_INIT(0);
+static atomic_int open_directory_handles = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_failNextRenameWithErrno(
@@ -105,6 +106,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenTrustedDirectory(
     int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_path, path);
+    if (fd >= 0) atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
     return fd < 0 ? -saved : fd;
 }
 
@@ -123,6 +125,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenChild(
                        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     int saved = child < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
+    if (child >= 0) atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
     return child < 0 ? -saved : child;
 }
 
@@ -204,5 +207,16 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
-    return close(dir_fd) == 0 ? 0 : errno;
+    int result = close(dir_fd);
+    int saved = result == 0 ? 0 : errno;
+    atomic_fetch_sub_explicit(&open_directory_handles, 1, memory_order_relaxed);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenDirectoryHandleCount(
+        JNIEnv *env, jclass clazz) {
+    (void) env;
+    (void) clazz;
+    return atomic_load_explicit(&open_directory_handles, memory_order_relaxed);
 }

@@ -43,12 +43,27 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
+            try (NativeDirectoryOps.FileHandle empty = root.createFile("empty.bin", 0600)) {
+                empty.sync();
+            }
+            assertEquals("empty regular files must read as empty arrays", 0,
+                    root.readFile("empty.bin").length);
+            root.unlinkFile("empty.bin");
             try {
                 root.createFile("payload.bin", 0600);
                 throw new AssertionError("exclusive create must reject an existing entry");
             } catch (IOException expectedExists) {
                 assertTrue(expectedExists.getMessage().contains("errno="));
             }
+            File fifo = new File(anchor, "payload-fifo");
+            Os.mkfifo(fifo.getAbsolutePath(), 0600);
+            try {
+                root.readFile("payload-fifo");
+                throw new AssertionError("FIFO read must be rejected without blocking");
+            } catch (IOException expectedFifo) {
+                assertTrue(expectedFifo.getMessage().contains("errno="));
+            }
+            assertTrue("oversized files must be rejected", createOversizedAndCheck(root, anchor));
             File linkTarget = new File(anchor, "outside-target");
             Os.symlink(linkTarget.getAbsolutePath(), new File(anchor, "payload-link").getAbsolutePath());
             try {
@@ -58,6 +73,8 @@ public final class MigrationBackupFileOpsProbeTest {
                 assertTrue(expectedLink.getMessage().contains("errno="));
             }
             root.unlinkFile("payload.bin");
+            root.unlinkFile("payload-fifo");
+            root.unlinkFile("oversized.bin");
             assertFalse(root.entryExists("payload.bin"));
             root.unlinkFile("payload-link");
             root.sync();
@@ -70,6 +87,20 @@ public final class MigrationBackupFileOpsProbeTest {
         Log.i(TAG, "TEST_PASS descriptorRelativeCreateWriteReadUnlinkAndHandleLifecycle"
                 + " short_write_loop=pass symlink_rejected=pass exclusive_create=pass"
                 + " file_fd_baseline_restored=pass");
+    }
+
+    private static boolean createOversizedAndCheck(NativeDirectoryOps.DirectoryHandle root,
+            File anchor) throws Exception {
+        File oversized = new File(anchor, "oversized.bin");
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(oversized, "rw")) {
+            file.setLength(1048577L);
+        }
+        try {
+            root.readFile("oversized.bin");
+            return false;
+        } catch (IOException expected) {
+            return expected.getMessage().contains("errno=");
+        }
     }
 
     private static int fdCount() throws IOException {

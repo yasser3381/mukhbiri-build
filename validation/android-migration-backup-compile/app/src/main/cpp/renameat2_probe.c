@@ -336,7 +336,8 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
         if (ex != NULL) (*env)->ThrowNew(env, ex, "invalid file name");
         return NULL;
     }
-    int fd = openat(dir_fd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    /* O_NONBLOCK prevents a raced FIFO/device entry from hanging before fstat. */
+    int fd = openat(dir_fd, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
     if (fd < 0) {

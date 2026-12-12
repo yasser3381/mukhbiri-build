@@ -31,7 +31,15 @@ import java.util.UUID;
 @RunWith(AndroidJUnit4.class)
 public final class MigrationBackupFaultInjectionTest {
     private File root;
-    private final byte[] payload = new byte[] { 0x4d, 0x47, 0x42, 0x01, 0x21, 0x32, 0x43 };
+    // Stored-file read-back enforces the production container's minimum encoded size.
+    // Keep the test payload above that boundary while retaining deterministic byte checks.
+    private final byte[] payload = createPayload();
+
+    private static byte[] createPayload() {
+        byte[] bytes = new byte[96];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (i * 31 + 7);
+        return bytes;
+    }
 
     @Before
     public void setUp() throws Exception {

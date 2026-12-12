@@ -67,6 +67,7 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_renameNoReplace(
 
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -219,4 +220,189 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenDirectoryHandleCount(
     (void) env;
     (void) clazz;
     return atomic_load_explicit(&open_directory_handles, memory_order_relaxed);
+}
+
+
+/* Descriptor-relative regular-file operations for the isolated migration harness. */
+static atomic_int open_file_handles = ATOMIC_VAR_INIT(0);
+static atomic_int write_chunk_limit = ATOMIC_VAR_INIT(0);
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
+        JNIEnv *env, jclass clazz, jint parent_fd, jstring java_name, jint mode) {
+    (void) clazz;
+    const char *name = NULL;
+    int conversion_error = java_string_to_utf(env, java_name, &name);
+    if (conversion_error != 0) return -conversion_error;
+    if (!valid_single_component(name) || mode < 0 || (mode & ~0777) != 0) {
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        return -EINVAL;
+    }
+    int fd = openat(parent_fd, name,
+                    O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                    (mode_t) mode);
+    int saved = fd < 0 ? errno : 0;
+    if (fd >= 0) {
+        struct stat st;
+        if (fstat(fd, &st) != 0) {
+            saved = errno;
+            close(fd);
+            fd = -1;
+        } else if (!S_ISREG(st.st_mode)) {
+            saved = EINVAL;
+            close(fd);
+            fd = -1;
+        }
+    }
+    (*env)->ReleaseStringUTFChars(env, java_name, name);
+    if (fd >= 0) atomic_fetch_add_explicit(&open_file_handles, 1, memory_order_relaxed);
+    return fd < 0 ? -saved : fd;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
+        JNIEnv *env, jclass clazz, jint file_fd, jbyteArray data) {
+    (void) clazz;
+    if (data == NULL) return EINVAL;
+    jsize length = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (bytes == NULL) return ENOMEM;
+    jsize offset = 0;
+    int saved = 0;
+    while (offset < length) {
+        size_t amount = (size_t) (length - offset);
+        int limit = atomic_load_explicit(&write_chunk_limit, memory_order_relaxed);
+        if (limit > 0 && amount > (size_t) limit) amount = (size_t) limit;
+        ssize_t written = write(file_fd, bytes + offset, amount);
+        if (written < 0 && errno == EINTR) continue;
+        if (written < 0) { saved = errno; break; }
+        if (written == 0) { saved = EIO; break; }
+        offset += (jsize) written;
+    }
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
+        JNIEnv *env, jclass clazz, jint file_fd) {
+    (void) env; (void) clazz;
+    int result;
+    do { result = fsync(file_fd); } while (result < 0 && errno == EINTR);
+    return result == 0 ? 0 : errno;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseFile(
+        JNIEnv *env, jclass clazz, jint file_fd) {
+    (void) env; (void) clazz;
+    int result = close(file_fd);
+    int saved = result == 0 ? 0 : errno;
+    atomic_fetch_sub_explicit(&open_file_handles, 1, memory_order_relaxed);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeUnlinkAt(
+        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name) {
+    (void) clazz;
+    const char *name = NULL;
+    int conversion_error = java_string_to_utf(env, java_name, &name);
+    if (conversion_error != 0) return conversion_error;
+    if (!valid_single_component(name)) {
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        return EINVAL;
+    }
+    int result = unlinkat(dir_fd, name, 0);
+    int saved = result == 0 ? 0 : errno;
+    (*env)->ReleaseStringUTFChars(env, java_name, name);
+    return saved;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
+        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name) {
+    (void) clazz;
+    const char *name = NULL;
+    int conversion_error = java_string_to_utf(env, java_name, &name);
+    if (conversion_error != 0) {
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, "invalid file name");
+        return NULL;
+    }
+    if (!valid_single_component(name)) {
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, "invalid file name");
+        return NULL;
+    }
+    int fd = openat(dir_fd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    int saved = fd < 0 ? errno : 0;
+    (*env)->ReleaseStringUTFChars(env, java_name, name);
+    if (fd < 0) {
+        char message[96]; snprintf(message, sizeof(message), "openat read failed; errno=%d", saved);
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, message);
+        return NULL;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0) saved = errno;
+    else if (!S_ISREG(st.st_mode)) saved = EINVAL;
+    else if (st.st_size < 0 || st.st_size > 1048576) saved = EFBIG;
+    if (saved != 0) {
+        close(fd);
+        char message[96]; snprintf(message, sizeof(message), "unsafe file rejected; errno=%d", saved);
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, message);
+        return NULL;
+    }
+    jsize length = (jsize) st.st_size;
+    jbyteArray result = (*env)->NewByteArray(env, length);
+    if (result == NULL) { close(fd); return NULL; }
+    jbyte *buffer = length == 0 ? NULL : (jbyte *) malloc((size_t) length);
+    if (length > 0 && buffer == NULL) {
+        close(fd);
+        jclass ex = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, "file read allocation failed");
+        return NULL;
+    }
+    jsize offset = 0;
+    while (offset < length) {
+        ssize_t count = read(fd, buffer + offset, (size_t) (length - offset));
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) { saved = errno; break; }
+        if (count == 0) { saved = EIO; break; }
+        offset += (jsize) count;
+    }
+    if (saved == 0) {
+        unsigned char extra;
+        ssize_t count;
+        do { count = read(fd, &extra, 1); } while (count < 0 && errno == EINTR);
+        if (count < 0) saved = errno;
+        else if (count != 0) saved = EFBIG;
+    }
+    close(fd);
+    if (saved == 0 && length > 0) (*env)->SetByteArrayRegion(env, result, 0, length, buffer);
+    free(buffer);
+    if (saved != 0) {
+        char message[96]; snprintf(message, sizeof(message), "read file failed; errno=%d", saved);
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex != NULL) (*env)->ThrowNew(env, ex, message);
+        return NULL;
+    }
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetWriteChunkLimitForTest(
+        JNIEnv *env, jclass clazz, jint limit) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&write_chunk_limit, limit > 0 ? limit : 0, memory_order_relaxed);
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenFileHandleCount(
+        JNIEnv *env, jclass clazz) {
+    (void) env; (void) clazz;
+    return atomic_load_explicit(&open_file_handles, memory_order_relaxed);
 }

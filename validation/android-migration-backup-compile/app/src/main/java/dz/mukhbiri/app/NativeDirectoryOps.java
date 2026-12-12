@@ -38,6 +38,24 @@ final class NativeDirectoryOps {
             return new DirectoryHandle(child);
         }
 
+        synchronized FileHandle createFile(String name, int mode) throws IOException {
+            ensureOpen();
+            int fileFd = nativeCreateFileAt(fd, name, mode);
+            if (fileFd < 0) throw error("openat exclusive create", -fileFd);
+            return new FileHandle(fileFd);
+        }
+
+        synchronized byte[] readFile(String name) throws IOException {
+            ensureOpen();
+            return nativeReadFileAt(fd, name);
+        }
+
+        synchronized void unlinkFile(String name) throws IOException {
+            ensureOpen();
+            int errno = nativeUnlinkAt(fd, name);
+            if (errno != 0) throw error("unlinkat", errno);
+        }
+
         synchronized void mkdir(String name, int mode) throws IOException {
             ensureOpen();
             int errno = nativeMkdirAt(fd, name, mode);
@@ -77,10 +95,50 @@ final class NativeDirectoryOps {
         }
     }
 
+    static final class FileHandle implements AutoCloseable {
+        private int fd;
+        private FileHandle(int fd) { this.fd = fd; }
+
+        synchronized void writeFully(byte[] bytes) throws IOException {
+            ensureOpen();
+            int errno = nativeWriteFully(fd, bytes);
+            if (errno != 0) throw error("write", errno);
+        }
+
+        synchronized void sync() throws IOException {
+            ensureOpen();
+            int errno = nativeSyncFile(fd);
+            if (errno != 0) throw error("fsync file", errno);
+        }
+
+        private void ensureOpen() throws IOException {
+            if (fd < 0) throw new IOException("file handle is closed");
+        }
+
+        @Override public synchronized void close() throws IOException {
+            if (fd < 0) return;
+            int closing = fd;
+            fd = -1;
+            int errno = nativeCloseFile(closing);
+            if (errno != 0) throw error("close file", errno);
+        }
+    }
+
+    static int openFileHandleCountForTest() { return nativeOpenFileHandleCount(); }
+    static void setWriteChunkLimitForTest(int limit) { nativeSetWriteChunkLimitForTest(limit); }
+
     private static IOException error(String operation, int errno) {
         return new IOException(operation + " failed; errno=" + errno);
     }
 
+    private static native int nativeCreateFileAt(int parentFd, String name, int mode);
+    private static native int nativeWriteFully(int fileFd, byte[] data);
+    private static native int nativeSyncFile(int fileFd);
+    private static native int nativeCloseFile(int fileFd);
+    private static native int nativeUnlinkAt(int dirFd, String name);
+    private static native byte[] nativeReadFileAt(int dirFd, String name);
+    private static native void nativeSetWriteChunkLimitForTest(int limit);
+    private static native int nativeOpenFileHandleCount();
     private static native int nativeOpenTrustedDirectory(String absolutePath);
     private static native int nativeOpenChild(int parentFd, String name);
     private static native int nativeMkdirAt(int parentFd, String name, int mode);

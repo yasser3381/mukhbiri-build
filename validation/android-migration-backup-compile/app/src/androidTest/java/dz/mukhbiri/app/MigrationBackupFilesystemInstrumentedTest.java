@@ -67,6 +67,37 @@ public final class MigrationBackupFilesystemInstrumentedTest {
     }
 
     @Test
+    public void parentDirectoryFsyncFailureIsRetriedForExistingBackupDirectory() throws Exception {
+        File parent = new File(directory, "backup-parent-fsync-retry");
+        assertTrue(parent.mkdir());
+
+        MukhbiriMigrationBackupPlugin.TestFaults.failNext(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.DIRECTORY_FSYNC);
+        try {
+            MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+            fail("first parent directory fsync failure must be surfaced");
+        } catch (java.io.IOException expected) {
+            // mkdir succeeded, but durability was not confirmed.
+        }
+
+        File backupDirectory = new File(parent, "mukhbiri-migration-backups");
+        assertTrue("created directory remains available for a safe retry", backupDirectory.isDirectory());
+
+        MukhbiriMigrationBackupPlugin.TestFaults.failNext(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.DIRECTORY_FSYNC);
+        try {
+            MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+            fail("EEXIST retry must fsync the parent again rather than skip durability");
+        } catch (java.io.IOException expected) {
+            // The existing-directory path must perform the parent fsync too.
+        }
+
+        File recovered = MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
+        assertEquals("retry after transient fsync failures must return the same directory",
+                backupDirectory.getCanonicalPath(), recovered.getCanonicalPath());
+    }
+
+    @Test
     public void concurrentFullPublicationForSameOperationHasOneWinner() throws Exception {
         final String operationId = "fedcba9876543210fedcba9876543210";
         final byte[] firstBytes = validStoredBackup(operationId, (byte) 0x21);

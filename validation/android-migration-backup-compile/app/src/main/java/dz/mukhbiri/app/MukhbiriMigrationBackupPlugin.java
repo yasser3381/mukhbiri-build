@@ -189,8 +189,10 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         if (isSymbolicLink(dir) || !dir.isDirectory()) {
             throw new IllegalStateException("unsafe backup directory");
         }
-        // Persist the new directory entry in its parent before relying on it.
-        if (created) syncDirectory(parent);
+        // Always sync the parent, not only on the mkdir winner. If mkdir succeeded
+        // but the first parent fsync failed, a later EEXIST retry must re-establish
+        // the durability guarantee instead of silently treating the entry as durable.
+        syncDirectory(parent);
         return dir;
     }
 

@@ -33,23 +33,30 @@ public final class MigrationBackupFilesystemInstrumentedTest {
 
     @Before
     public void setUp() {
+        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         directory = new File(context.getCacheDir(), "migration-backup-test-" + UUID.randomUUID());
         assertTrue("test directory must be created", directory.mkdirs());
     }
 
     @After
-    public void tearDown() {
-        if (directory != null && directory.exists()) {
-            File[] children = directory.listFiles();
-            if (children != null) {
-                for (File child : children) {
-                    // Test-only cleanup; production plugin intentionally exposes no delete API.
-                    child.delete();
-                }
+    public void tearDown() throws Exception {
+        try {
+            if (directory != null && directory.exists()) {
+                deleteTree(directory);
             }
-            directory.delete();
+        } finally {
+            MukhbiriMigrationBackupPlugin.TestFaults.clear();
         }
+    }
+
+    private static void deleteTree(File entry) throws Exception {
+        if (entry == null || !entry.exists()) return;
+        File[] children = entry.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        assertTrue("test-only cleanup must remove " + entry.getAbsolutePath(), entry.delete());
     }
 
     @Test

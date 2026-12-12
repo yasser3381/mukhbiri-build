@@ -30,7 +30,7 @@ logcat_pid=$!
 (
   i=0
   package_ready=0
-  while [ "$i" -lt 120 ]; do
+  while [ "$i" -lt 1200 ]; do
     package_path="$(adb shell pm path dz.mukhbiri.app 2>&1 || true)"
     if printf '%s' "$package_path" | grep -q '^package:'; then
       package_ready=1
@@ -56,7 +56,7 @@ logcat_pid=$!
   adb shell "run-as dz.mukhbiri.app sh -c 'id; cat /proc/self/attr/current; ls -ldZ /data/user/0/dz.mukhbiri.app /data/user/0/dz.mukhbiri.app/cache /data/user/0/dz.mukhbiri.app/files'" 2>&1 || true
 
   i=0
-  while [ "$i" -lt 80 ]; do
+  while [ "$i" -lt 600 ]; do
     snapshot="$(adb shell "run-as dz.mukhbiri.app sh -c 'for d in /data/user/0/dz.mukhbiri.app/cache/migration-backup-test-*; do [ -d \"\$d\" ] || continue; echo \"DIR=\$d\"; ls -ldZ \"\$d\"; ls -laZ \"\$d\"; done'" 2>&1 || true)"
     if [ -n "$snapshot" ] && ! printf '%s' "$snapshot" | grep -q 'No such file'; then
       printf '%s\\n' "--- cache snapshot $i ---" "$snapshot"

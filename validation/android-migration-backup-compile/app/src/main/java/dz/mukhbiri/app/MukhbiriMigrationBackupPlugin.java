@@ -115,7 +115,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             out.put("operationId", operationId);
             out.put("bytes", stored.length);
             out.put("verified", true);
-            out.put("publication", "exclusive-link+file-fsync+directory-fsync+read-back");
+            out.put("publication", "renameat2-noreplace+file-fsync+directory-fsync+read-back");
             call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة.");
@@ -316,8 +316,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             Os.close(fd);
             fd = null;
 
-            // link() is an atomic no-replace publication on the app-private filesystem.
-            Os.link(temporary.getAbsolutePath(), target.getAbsolutePath());
+            // RENAME_NOREPLACE performs the no-replace check atomically in the kernel.
+            // Do not fall back to link() or rename(): Android SELinux may deny hard links,
+            // while ordinary rename() is allowed to replace an existing target.
+            int publishErrno = NativeRenameNoReplace.renameNoReplace(
+                temporary.getAbsolutePath(), target.getAbsolutePath());
+            if (publishErrno != 0) {
+                throw new ErrnoException("renameat2(RENAME_NOREPLACE)", publishErrno);
+            }
             published = true;
             syncDirectory(dir);
 
@@ -327,8 +333,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             } finally {
                 Arrays.fill(readBack, (byte) 0);
             }
-            Os.remove(temporary.getAbsolutePath());
-            syncDirectory(dir);
             return target;
         } catch (Exception error) {
             if (fd != null) {

@@ -20,6 +20,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.nio.file.Files;
 import java.io.ByteArrayOutputStream;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -51,12 +52,22 @@ public final class MigrationBackupFilesystemInstrumentedTest {
     }
 
     private static void deleteTree(File entry) throws Exception {
-        if (entry == null || !entry.exists()) return;
+        if (entry == null) return;
+        java.nio.file.Path path = entry.toPath();
+        // Do not follow symlinks during cleanup: their targets may be removed
+        // earlier in directory iteration, leaving a dangling link behind.
+        if (Files.isSymbolicLink(path)) {
+            assertTrue("test-only cleanup must unlink " + entry.getAbsolutePath(),
+                    Files.deleteIfExists(path));
+            return;
+        }
+        if (!entry.exists()) return;
         File[] children = entry.listFiles();
         if (children != null) {
             for (File child : children) deleteTree(child);
         }
-        assertTrue("test-only cleanup must remove " + entry.getAbsolutePath(), entry.delete());
+        assertTrue("test-only cleanup must remove " + entry.getAbsolutePath(),
+                Files.deleteIfExists(path));
     }
 
     @Test

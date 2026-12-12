@@ -1,0 +1,67 @@
+name: Android migration backup directory filesystem probe
+
+on:
+  push:
+    branches:
+      - validation/daily-report-ledger-2026-12-11
+    paths:
+      - "validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupDirectoryProbeTest.java"
+      - "validation/android-migration-backup-compile/run-directory-probe.sh"
+      - ".github/workflows/android-migration-backup-directory-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  directory-filesystem-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out isolated validation harness
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Install pinned Capacitor Android dependency
+        working-directory: validation/android-migration-backup-compile
+        run: npm install --no-audit --no-fund --no-save @capacitor/android@6.1.2
+      - name: Install Android API 35 compile platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - name: Enable KVM for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::This runner does not expose /dev/kvm; hardware-accelerated instrumentation cannot run."
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+      - name: Run only the isolated directory filesystem probe
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 900
+          script: bash validation/android-migration-backup-compile/run-directory-probe.sh

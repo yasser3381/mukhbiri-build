@@ -96,6 +96,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         byte[] stored = null;
         byte[] readBack = null;
         byte[] verifiedPlain = null;
+        byte[] iv = null;
         try {
             JSONObject envelope = validateEnvelope(text, null);
             String operationId = envelope.getString("operationId");
@@ -104,7 +105,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             SecretKey key = getOrCreateKey(dir);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key);
-            byte[] iv = cipher.getIV();
+            iv = cipher.getIV();
             if (iv == null || iv.length != IV_BYTES) throw new IllegalStateException("invalid AES-GCM IV");
             byte[] associatedData = aad(operationId);
             try {
@@ -138,6 +139,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (stored != null) Arrays.fill(stored, (byte) 0);
             if (readBack != null) Arrays.fill(readBack, (byte) 0);
             if (verifiedPlain != null) Arrays.fill(verifiedPlain, (byte) 0);
+            if (iv != null) Arrays.fill(iv, (byte) 0);
         }
     }
 
@@ -448,15 +450,19 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     private static byte[] encodeStored(String operationId, byte[] iv, byte[] ciphertext) throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream(MAGIC.length + 1 + 16 + IV_BYTES + ciphertext.length);
+        byte[] output = new byte[MAGIC.length + 1 + 16 + iv.length + ciphertext.length];
         byte[] operationIdBytes = hexToBytes(operationId);
         try {
-            output.write(MAGIC);
-            output.write(VERSION);
-            output.write(operationIdBytes);
-            output.write(iv);
-            output.write(ciphertext);
-            return output.toByteArray();
+            int offset = 0;
+            System.arraycopy(MAGIC, 0, output, offset, MAGIC.length);
+            offset += MAGIC.length;
+            output[offset++] = (byte) VERSION;
+            System.arraycopy(operationIdBytes, 0, output, offset, operationIdBytes.length);
+            offset += operationIdBytes.length;
+            System.arraycopy(iv, 0, output, offset, iv.length);
+            offset += iv.length;
+            System.arraycopy(ciphertext, 0, output, offset, ciphertext.length);
+            return output;
         } finally {
             Arrays.fill(operationIdBytes, (byte) 0);
         }

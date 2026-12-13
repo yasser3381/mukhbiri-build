@@ -236,6 +236,9 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
         rejectDuplicateEnvelopeKeys(text);
         JSONObject value = new JSONObject(text);
+        if (!text.equals(value.toString())) {
+            throw new IllegalArgumentException("non-canonical migration backup envelope");
+        }
         String[] requiredKeys = {"app", "format", "version", "operationId", "createdAt",
                 "sourceEncoding", "sourceBytes", "sourceSha256", "sourceText", "envelopeSha256"};
         if (value.length() != requiredKeys.length) {

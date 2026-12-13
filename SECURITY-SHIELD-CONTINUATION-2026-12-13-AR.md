@@ -1892,3 +1892,57 @@
 - لم يتغير أي ملف في `mukhbiri` الخاص أو branch `feature/daily-report-backup-gate-contract-2026-12-13`.
 - لم يتغير `main` أو PR، ولم يُمس مفتاح Keystore أو بيانات التطبيق.
 - لم يحدث assembleRelease أو signing أو نشر.
+
+
+
+## القسم 66 — تحليل فشل read-close، إثبات ABI الأربعة، وتصحيح assertion الاختبار (14 ديسمبر 2026)
+
+### 66.1 النتائج النهائية لتشغيلات CI السابقة
+- أُعيد فحص تشغيلات Actions الستة بدلاً من إعادة تشغيل الاختبارات:
+  - 49178200565 (commit 6cec4ca80d46db4d78879bc3fa6b25af60e1d884) انتهى failure.
+  - 49178195760 انتهى failure.
+  - 49178187485 انتهى success.
+  - Directory probes 49178192226 و49178187472 انتهيا success.
+  - 49178192220 كان لا يزال in_progress عند آخر قراءة.
+- سجلات التشغيلين الفاشلين أظهرت أن سبب الفشل الوحيد في instrumentation هو assertion داخل MigrationBackupFileOpsProbeTest.descriptorRelativeCreateWriteReadUnlinkAndHandleLifecycle.
+  نص الخطأ: read close errno must remain observable.
+- لا يظهر في سجل الفشل أن CMake أو NDK compilation قد فشلا؛ بل وصلت Gradle إلى externalNativeBuildDebug ونجحت مهام CMake لكل ABI من الأربعة:
+  arm64-v8a، armeabi-v7a، x86، x86_64.
+- بعد ذلك بدأ instrumentation 72 اختباراً، وفشل اختبار واحد فقط في assertion أعلاه. لذلك نتيجة التشغيل الكلية failure رغم نجاح native compile.
+- سجل Directory probe الناجح أثبت على محاكي API 35: no-follow child traversal، descriptor anchoring، no-replace عبر renameat2، الحفاظ على bytes عند وجود الهدف، سباق النشر بمنتصر واحد، fsync retry عند EINTR، وإغلاق handles دون تسرب. هذا لا يثبت تحمل power loss/reboot الفعلي، إذ سجل التشغيل صراحة أن اختبار فقد الطاقة/إعادة التشغيل لم يُنفذ.
+
+### 66.2 سبب assertion الخاطئ
+- عند قراءة nativeReadFileAt وجدنا أن JNI ينتج الرسالة:
+  close read fd failed; errno=5
+  عندما تنجح القراءة ثم يفشل close المحقون.
+- الاختبار كان يبحث عن close_errno=5، وهي صيغة تُستخدم فقط عندما يجتمع خطأ القراءة الأصلي مع خطأ close ثانوي؛ أما حالة close-only فتستخدم close read fd failed; errno=5.
+- إذن الفشل هنا mismatch بين assertion وصيغة الخطأ الصحيحة، وليس دليلاً على أن close error اختفى. لا نغيّر سلوك JNI لمجرد تمرير assertion غير المطابق.
+
+### 66.3 التصحيح المنفذ والتحقق من حفظه
+- تم تعديل اختبار واحد فقط في المستودع العام، المسار:
+  validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileOpsProbeTest.java.
+- أصبح assertion يتحقق من وجود close read fd failed وerrno=5 معاً.
+- commit التصحيح:
+  3f780701f7dae4d3870e35ce757d715d47a0309f.
+- تم جلب الملف بعد التحديث والتحقق من وجود assertion الجديد، كما تحققت من أن HEAD فرع التحقق أصبح هذا commit.
+- هذا إصلاح لاختبار التحقق فقط. لم نعد نعلن نجاح read-close حتى ينجح CI على commit التصحيح.
+
+### 66.4 التشغيلات بعد التصحيح
+- commit التصحيح يقع على فرع التحقق الذي يشغّل workflow تلقائياً عند تغيّر ملفات validation/android-migration-backup-compile/**.
+- لا نعيد تشغيلات قديمة يدوياً، ولا نكرر 72 اختباراً على commits سابقة. ننتظر التشغيل الجديد الناتج عن commit التصحيح ونفحص نتيجته مرة واحدة.
+- التشغيل 49178192220 كان لا يزال قيد التنفيذ عند آخر فحص، وهو commit أقدم لا يتضمن التصحيح؛ لا نستخدمه بديلاً عن نتيجة commit الجديد.
+
+### 66.5 ما بقي وحدود الاستنتاج
+1. انتظار نتيجة CI على commit 3f780701f7dae4d3870e35ce757d715d47a0309f، والتأكد من نجاح اختبار read-close وبقية instrumentation.
+2. إكمال مراجعة close failures التي لا تزال غير معالجة في JNI، خصوصاً nativeCreateFileAt بعد فشل fstat أو رفض نوع الملف، ومسارات OOM في nativeReadFileAt. يجب حفظ الخطأ الأصلي وإضافة close failure كتشخيص ثانوي، دون إعادة محاولة close.
+3. إثبات محتويات APK harness النهائية وفحص lib/<abi>/ وELF لكل مكتبة؛ سجل CMake يثبت compilation للأربع ABI، لكنه لا يغني عن فحص packaging الفعلي.
+4. تنفيذ/توثيق runtime probe على الأجهزة/ABI المقصودة، مع بقاء سلوك unsupported renameat2 fail-closed.
+5. لا يزال port الإنتاجي إلى المصدر الخاص غير منفذ، ولا يزال ربط NDK/CMake في Windows release workflow وpost-sync.js غير منفذ.
+6. لا يزال فرع الإصدار يسحب source branch أقدم بـ170 commit؛ يلزم حسم مصدر البناء قبل أي إصدار.
+7. بعد إدماج المصدر واختباره فقط: Android/Windows regression، build نهائي، signing، اختبار التحديث من 2.0.39، ثم نشر بموافقة صريحة.
+
+### 66.6 حدود التغيير
+- التغيير الوحيد في هذا القسم هو assertion اختبار على mukhbiri-build / فرع التحقق.
+- لم يتغير المستودع الخاص mukhbiri أو فرع التطوير، ولم يتغير main أو PR أو manifest.
+- لم يُمس alias أو مفتاح Android Keystore الإنتاجي، ولم تُفعّل migration.
+- لم يحدث release build أو signing أو نشر.

@@ -1487,3 +1487,37 @@
 ### النطاق والحماية
 - بقي العمل في المستودع العام yasser3381/mukhbiri-build وعلى فرع التحقق.
 - لم يُعدّل المستودع الخاص yasser3381/mukhbiri، ولم يتغير main، ولم يدمج PR، ولم يحدث توقيع أو نشر أو تفعيل ترحيل فعلي.
+
+
+## القسم 53 — اختبارات القراءة المتكاملة داخل PluginCall (13 ديسمبر 2026)
+
+### الفجوة التي عالجتها الإضافة
+- مراجعة المصدر أثبتت أن read() تنفذ التسلسل: فتح المجلد الموثوق بمقبض مثبت، قراءة الملف دون اتباع symlink، جلب المفتاح الموجود، التحقق من رأس الملف ومعرّف العملية، فك AES-GCM باستخدام AAD المرتبط بمعرّف العملية، فك UTF-8 الصارم، ثم validateEnvelope مع expectedOperationId.
+- validateEnvelope تتحقق من مجموعة الحقول، الأنواع، معرّف العملية المتوقع، sourceBytes بعد ترميز UTF-8، sourceSha256، مخطط الحالة، وenvelopeSha256.
+- كانت اختبارات الغلاف تغطي التحقق المباشر، واختبار GCM السابق يغطي رفض tag معدل، لكن لم تكن هناك حالة PluginCall تثبت نجاح التسلسل الكامل لغلاف صالح، ولا حالة تثبت رفض غلاف اجتاز GCM لكن source digest داخله غير صحيح.
+
+### الاختبارات الجديدة في harness العام
+- الملف: validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupPluginReadClassificationTest.java
+- الاختبار readReturnsOnlyValidatedEnvelopeAfterAuthenticatedDecryption ينشئ envelope صالحاً بحساب SHA-256 لبايتات المصدر والغلاف، يشفره بـ AES-GCM مع AAD العملية، ثم يستدعي read() الفعلية. يتحقق من resolve، operationId، نص البيانات، وعدم تغير بايتات الملف.
+- الاختبار readRejectsAuthenticatedEnvelopeWithSourceDigestMismatch ينشئ envelope صالحاً ثم يغير sourceText دون تحديث sourceSha256/envelopeSha256، ويعيد تشفيره بمصادقة GCM صحيحة. المتوقع RECOVERY_REQUIRED مع بقاء الملف كما هو؛ وبذلك يعزل فشل تحقق الغلاف بعد نجاح مصادقة التشفير.
+- مفاتيح AES وIV والملفات في cache معزولة لكل اختبار، ولا يتم استخدام Android Keystore الإنتاجي أو حذفه أو تعديله.
+- commit إضافة الاختبارين الأولية: 8c419d2fbc5f26a77c5448dbbc2ada7efd0b4803. ثم تم تصحيح escaping في fixtures إلى Java string literals صالحة في commit: 453cdb1b3c6742a071eb7c7bd945bd6bacbf76ad.
+- أُعيد جلب الملف من GitHub بعد التصحيح، والتحقق من أن sourceText وfixture source يحتويان Java escaping الصحيح.
+
+### CI الجاري
+- Run 151: https://github.com/yasser3381/mukhbiri-build/actions/runs/49175032827
+- Head SHA: 453cdb1b3c6742a071eb7c7bd945bd6bacbf76ad.
+- Job ID: 151274443723، compile-android-plugin.
+- عند آخر فحص: setup وJava وGradle وCapacitor وAndroid API 35 مكتملة؛ خطوة compile كانت in_progress، ولم تبدأ KVM أو Instrumentation بعد.
+- لم تظهر نتيجة نهائية؛ لا تعتبر الاختبارين ناجحين حتى يثبت سجل التشغيل اكتمال الاختبارات والعدد الفعلي وBUILD SUCCESSFUL.
+- لا تعِد تشغيل Run 149 أو 69 اختباراً على HEAD السابق؛ Run 151 هو التحقق المطلوب للفرق الجديد.
+
+### الخطوة التالية
+1. تابع Run 151 وراجع سجل Job 151274443723 بعد اكتماله.
+2. تحقق من أن العدد زاد من 69 إلى 71، ومن أن BUILD SUCCESSFUL ظهر بعد Instrumentation. العدد المتوقع ليس نتيجة مثبتة حتى يظهر في السجل.
+3. إذا فشل compile أو test، اعزل الخطأ من السجل وأصلح أصغر تغيير في harness العام فقط.
+4. بعد النتيجة النهائية، حدّث هذا القسم ولا تكرر الاختبارات القديمة الناجحة.
+
+### حدود الحماية
+- كل التغييرات في المستودع العام yasser3381/mukhbiri-build وعلى فرع التحقق.
+- لم يتغير المستودع الخاص yasser3381/mukhbiri أو main، ولم يحدث دمج أو توقيع أو نشر أو تفعيل ترحيل فعلي.

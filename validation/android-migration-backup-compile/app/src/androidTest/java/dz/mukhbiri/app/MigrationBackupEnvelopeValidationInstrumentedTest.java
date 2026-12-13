@@ -44,6 +44,11 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     }
 
     @Test
+    public void rejectsUnpairedUnicodeSurrogateInSourceText() throws Exception {
+        assertRejectedContaining(envelopeWithUnpairedSurrogate(), "unpaired Unicode surrogate");
+    }
+
+    @Test
     public void rejectsUnknownEnvelopeField() throws Exception {
         JSONObject value = new JSONObject(validEnvelope());
         value.put("unexpected", true);
@@ -120,6 +125,38 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
         } catch (IllegalArgumentException expected) {
             // Expected fail-closed parser behavior.
         }
+    }
+
+    private static void assertRejectedContaining(String envelope, String messagePart) throws Exception {
+        try {
+            validate(envelope);
+            fail("envelope must be rejected for: " + messagePart);
+        } catch (IllegalArgumentException expected) {
+            if (expected.getMessage() == null || !expected.getMessage().contains(messagePart)) {
+                throw new AssertionError("unexpected rejection reason", expected);
+            }
+        }
+    }
+
+    private static String envelopeWithUnpairedSurrogate() throws Exception {
+        String source = "{\"settings\":{\"label\":\"" + '\uD800' + "\"},\"reference\":{}}";
+        String replacementEncodedSource = source.replace('\uD800', '\uFFFD');
+        byte[] sourceBytes = replacementEncodedSource.getBytes(StandardCharsets.UTF_8);
+        String sourceSha = hex(MessageDigest.getInstance("SHA-256").digest(sourceBytes));
+        JSONObject unsigned = new JSONObject();
+        unsigned.put("app", "mukhbiri");
+        unsigned.put("format", "mukhbiri-daily-report-migration-backup");
+        unsigned.put("version", 1);
+        unsigned.put("operationId", OPERATION_ID);
+        unsigned.put("createdAt", CREATED_AT);
+        unsigned.put("sourceEncoding", "utf-8");
+        unsigned.put("sourceBytes", sourceBytes.length);
+        unsigned.put("sourceSha256", sourceSha);
+        unsigned.put("sourceText", source);
+        String envelopeSha = hex(MessageDigest.getInstance("SHA-256")
+                .digest(unsigned.toString().replace("\\/", "/").getBytes(StandardCharsets.UTF_8)));
+        unsigned.put("envelopeSha256", envelopeSha);
+        return unsigned.toString();
     }
 
     private static String javaScriptGoldenEnvelope() {

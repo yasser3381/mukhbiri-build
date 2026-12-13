@@ -1720,3 +1720,55 @@
 
 ### نقطة الاستئناف
 الخطوة التالية هي إعداد تصميم دمج واحد يشمل: موضع إنشاء CMake/NDK بعد Capacitor sync، تحميل المكتبة native، ABI المستهدفة، NativeDirectoryOps/ JNI، ربط مسار plugin بالعمليات النسبية، وإضافة اختبار PluginCall إلى test vectors الإنتاجية. بعد اعتماد التصميم فقط يبدأ تعديل فرع التطوير الخاص واختباره. لا تكرر Run 152 أو مجموعة الـ72 اختباراً على نفس HEAD.
+
+
+
+## القسم 61 — تدقيق NDK/CMake ومسار البناء الفعلي وقيود ABI (14 ديسمبر 2026)
+
+### 61.1 مكونات JNI في harness العام
+- تمت مراجعة:
+  - `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/NativeDirectoryOps.java`
+  - `NativeRenameNoReplace.java`
+  - `app/src/main/cpp/renameat2_probe.c`
+  - `app/src/main/cpp/CMakeLists.txt`
+  - Gradle harness وملفات تشغيل instrumentation.
+- `NativeDirectoryOps` يفتح trusted anchor بمسار مطلق مرة واحدة مع `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`، ثم ينجز عمليات الأبناء عبر descriptor مثبت: `openat`, `mkdirat`, `fstatat(AT_SYMLINK_NOFOLLOW)`, `unlinkat`, `fsync` وعمليات كتابة/قراءة عبر file descriptors.
+- JNI library اسمها `migration_noreplace_probe` وتحمل عبر `System.loadLibrary`.
+- CMake يبني shared library واحدة من `renameat2_probe.c` مع `-Wall -Wextra -Werror`.
+- لا يوجد fallback إلى `rename(2)): فشل syscall يعاد كـ errno. هذا يمنع استبدالاً غير ذري، لكنه يجعل توفر syscall/kernel/ABI شرط تشغيل صريحاً.
+- المصدر يفرض compile-time وجود `__NR_renameat2` عبر `#error`. لذلك أي ABI لا يعرّف الرقم في NDK headers سيفشل البناء بدلاً من الرجوع إلى سلوك أضعف. يجب فحص جميع ABI التي سينتجها APK، لا الاكتفاء بمحاكي x86_64.
+
+### 61.2 نتائج فحص CI التجريبي
+- `android-migration-backup-compile.yml` يثبت Java 17 وGradle 8.7 وCapacitor Android 6.1.2 وAndroid API 35، لكنه لا يثبت في خطوة SDK packages تثبيت NDK أو CMake.
+- خطوة Gradle المسماة native compile تشغّل `:app:compileDebugJavaWithJavac`؛ هذا هدف Java ولا يكفي وحده لإثبات بناء JNI/CMake.
+- خطوة instrumentation في هذا workflow تعمل على Android Emulator API 35 وABI `x86_64`.
+- workflow منفصل `android-migration-backup-directory-probe.yml` يثبت فعلياً NDK `27.2.12479018` وCMake `3.22.1`، لكنه يشغل probe على محاكي `x86_64` فقط. لا يثبت نجاح جميع ABI للأجهزة.
+- harness Gradle يحدد minSdk 24 وcompileSdk 35 وAGP 8.6.1، ويصرح بـ CMake 3.22.1. هذه إعدادات harness وليست إعدادات إنتاج مثبتة.
+
+### 61.3 نتائج فحص مسار بناء التطبيق
+- مسار بناء/نشر التطبيق العام `mukhbiri-build/.github/workflows/build-and-publish.yml` يجهز Java وAndroid SDK والمنصة 35 وbuild-tools 35.0.0، ثم ينفذ Capacitor sync و`node post-sync.js` ثم `assembleRelease`.
+- حزمة SDK المثبتة في هذا المسار لا تتضمن حالياً NDK أو CMake.
+- مسار المعاينة في المستودع الخاص `preview-build.yml` يثبت platform-tools وplatforms android-35 وbuild-tools 35.0.0 فقط، ثم يشغل Capacitor sync و`assembleDebug assembleDebugAndroidTest`؛ لم يظهر فيه تثبيت NDK/CMake.
+- `post-sync.js` ينسخ ملفات Java ويسجل Plugins ويضيف AndroidX instrumentation dependencies، لكنه لا ينسخ `NativeDirectoryOps.java` أو مصدر C أو CMakeLists، ولا يضيف `externalNativeBuild` أو ABI filters أو `System.loadLibrary`.
+- لذلك لا يمكن إدخال JNI في المصدر الخاص الآن مع افتراض أن pipeline سيبنيه؛ يلزم تغيير متناسق في post-sync ومساري build/preview وتثبيت NDK/CMake pinned، إضافة إلى اختبار إنتاجي على ABI المستهدفة.
+
+### 61.4 قرار الدمج — لا نقل مباشر بعد
+- لا ننسخ ملفات JNI من harness إلى التطبيق قبل تحديد ABI الإنتاجية الفعلية وسياسة دعم الأجهزة. اختبار x86_64 وحده غير كافٍ.
+- قبل اختيار `renameat2` في الإنتاج يجب التحقق من syscall availability على ABI المستهدفة وعلى إصدارات kernel الواقعية، مع اختبار فشل مغلق عند عدم الدعم. لا نضيف fallback إلى rename العادي.
+- يجب كذلك مراجعة دلالة فتح trusted anchor: التعليق في JNI يقر بأن الآباء قبل آخر مكوّن يجب أن يكونوا موثوقين؛ يلزم أن يثبت التطبيق أن anchor هو مجلد app-private معروف من Context، وأن كل child traversal بعده descriptor-relative.
+- خيار `linkat` مع no-follow وdescriptor-relative قد يكون بديلاً للنشر الحصري إذا أثبتت مراجعة API/kernel semantics أنه يحافظ على ضمان no-replace والمتانة؛ لم يُعتمد هذا البديل بعد.
+- التغيير المطلوب سيكون واحداً متكاملاً: Java production source + JNI/CMake + post-sync + Gradle native config + NDK/CMake في CI + PluginCall instrumentation test يستدعي write ثم read على نفس المصدر المنسوخ.
+- تبقى strict UTF-8 ومعالجة أخطاء close/unlink جزءاً من نفس الإصلاح الإنتاجي، مع حفظ الخطأ الأصلي وإضافة أخطاء التنظيف كـ suppressed عند الحاجة.
+
+### 61.5 حالة المستودعات
+- المستودع الخاص: لم يحدث أي تعديل في هذه الجولة؛ لا تغيير لمفتاح Keystore أو صيغة النسخة أو API أو حالة `integrationEnabled=false`.
+- المستودع العام: هذا القسم توثيق فقط في مذكرة المواصلة؛ لم نكرر Run 152 أو اختبارات 72/72، ولم نطلق workflow بناء جديد.
+- لم يحدث merge أو build/sign/release أو نشر.
+- بقي فرع التطوير الخاص دون تغيير، وبقي PR/main دون تغيير.
+
+### نقطة الاستئناف التالية
+1. استخراج ABI الفعلية من إعدادات build/publish كاملة ومن أي إعدادات APK/NDK أو توزيع قائمة، لا افتراضها.
+2. التحقق من دعم `__NR_renameat2` لكل ABI مستهدفة في NDK المثبت، وبناء native library لكل ABI مقصودة.
+3. تحديد إن كان المنتج سيشحن كل ABI الافتراضية أو قائمة محددة؛ لا تفرض abiFilters قبل توثيق التوافق مع أجهزة المستخدمين.
+4. بناء نموذج post-sync آمن يولّد CMake وGradle config في مشروع Capacitor المولد دون الكتابة فوق تخصيصات موجودة، ويوقف البناء عند أي اختلاف غير متوقع.
+5. بعد إثبات البناء في pipeline، يبدأ port الإنتاج على فرع التطوير الخاص فقط، ثم اختبار PluginCall على المصدر نفسه.

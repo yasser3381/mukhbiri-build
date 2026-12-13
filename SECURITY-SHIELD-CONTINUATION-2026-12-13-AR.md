@@ -1431,6 +1431,7 @@
 - سجل الفشل يثبت HTTP `429 Too Many Requests` من Maven Central عند تنزيل عدة اعتماديات (منها jose4j وslf4j وGson وKotlin stdlib وASM وJDOM). Gradle نفذ 4 محاولات ثم توقف؛ لم تبدأ خطوة KVM ولا Android emulator tests. هذا فشل تنزيل خارجي مؤقت، وليس دليلاً على فشل compile للشيفرة أو فشل الاختبارين.
 - Run 148، ID `49171016930`، commit `7eb247cc8ff4be5d34911215ffc0148694075cb3`، نجح: compile وKVM وAndroid instrumentation كلها success، والسجل يثبت `Starting 69 tests` و`Finished 69 tests` و`BUILD SUCCESSFUL`. لكنه commit أسبق من آخر تصحيح getExistingKey/alias، لذلك لا يحل محل التحقق النهائي من HEAD الأحدث.
 - استخدمت إجراء إعادة تشغيل المهمة الفاشلة فقط على Job `151261724105` لتفادي إعادة أي مهام ناجحة؛ طلب إعادة التشغيل قُبل من GitHub.
+- إعادة المحاولة الحالية هي attempt 2 على Head SHA نفسه، Job الجديد ID `151267229111`. setup وJava وGradle وCapacitor وAndroid API 35 اكتملت، وخطوة compile كانت `in_progress` عند آخر فحص؛ لم تبدأ اختبارات المحاكي بعد.
 - تابع حالة إعادة المحاولة من صفحة Run 149: https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385
 - لا تعتمد التحقق النهائي حتى تظهر محاولة إعادة التشغيل على نفس HEAD `cf94a4f0...` وتنجح الترجمة والاختبارات، مع العدد الفعلي و`BUILD SUCCESSFUL`.
 - التشغيلات 143–148 لا تُعاد؛ Run 148 محفوظ كدليل نجاح 69 اختباراً على commit سابق فقط.

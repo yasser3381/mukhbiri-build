@@ -67,6 +67,13 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
                 "\"app\":\"mukhbiri\",\"app\":\"mukhbiri\""));
     }
 
+    @Test
+    public void rejectsNonCanonicalWhitespaceAndFormatting() throws Exception {
+        String valid = validEnvelope();
+        assertRejected(" " + valid);
+        assertRejected(new JSONObject(valid).toString(2));
+    }
+
     private static void validate(String envelope) throws Exception {
         Method method = MukhbiriMigrationBackupPlugin.class
                 .getDeclaredMethod("validateEnvelope", String.class, String.class);

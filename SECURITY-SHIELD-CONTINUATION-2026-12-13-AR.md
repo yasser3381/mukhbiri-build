@@ -1805,3 +1805,39 @@
 - القرار المؤقت: الاحتفاظ بـ `renameat2(RENAME_NOREPLACE)` في تصميم descriptor-relative، دون fallback أضعف. بوابة الدمج تصبح إثبات syscall على ABI/kernel المدعومة، وليس تغيير primitive إلى hard-link.
 - ما زال مطلوباً اختبار ABI الفعلية: على الأقل arm64-v8a للأجهزة الحديثة وx86_64 للمحاكي، وإضافة armeabi-v7a فقط إذا كانت سياسة توزيع التطبيق الحالية تتطلب دعمها. لا نحدد القائمة قبل دليل من إعدادات التوزيع أو APK سابق.
 - لا تعديل على كود التطبيق أو harness في هذا القسم؛ هو قرار تصميم موثق يمنع الرجوع إلى primitive سبق أن رفضه مسار التحقق لأسباب توافق/SELinux.
+
+
+
+## القسم 64 — إثبات فرق فرع الإصدار عن فرع التطوير وتحديد ABI packaging (14 ديسمبر 2026)
+
+### 64.1 فرع الإصدار لا يحتوي تغييرات فرع العمل الحالي
+- workflow الإصدار العام `.github/workflows/build-and-publish.yml` يثبت checkout لمصدر التطبيق على:
+  `feature/lan-sync-direct-wifi-2026-12-09`
+- HEAD ذلك الفرع وقت الفحص: `a66cc9bdf56a169f687e45d16110fcb6decaa793`.
+- فرع التطوير الذي نعمل عليه:
+  `feature/daily-report-backup-gate-contract-2026-12-13`
+  HEAD: `26f05499fe51442a06b8baf4178504dadbd80792`.
+- GitHub compare أثبت أن فرع التطوير `ahead` بمقدار 170 commit و`behind` بمقدار 0 عن فرع الإصدار. أي أن فرع الإصدار سلف مباشر أقدم، ولا يتضمن الـ170 commit اللاحقة.
+- ضمن الملفات المضافة في هذه السلسلة: `MukhbiriMigrationBackupPlugin.java`، `daily-report-migration-backup.js`، Android migration backup adapter، واختبارات العقد والتخزين. لذلك تشغيل workflow الحالي كما هو لن يبني هذه التغييرات الأمنية.
+- كلا الفرعين يعرض `package.json version=2.0.39`، لكن تطابق رقم النسخة لا يعني تطابق source tree. لا يجوز اعتماد رقم النسخة دليلاً على احتواء build على الإصلاح.
+- لا تغيير في workflow أو فروع التطبيق خلال هذه الجولة. يجب قبل أي إصدار لاحق اتخاذ قرار صريح بتثبيت workflow على commit/branch يحتوي الإصلاحات، ثم ربطه بمراجعة المصدر والاختبارات. لا نغيّر شرط main أو نطلق workflow تلقائياً.
+
+### 64.2 سياسة APK/ABI المرصودة
+- workflow الإصدار ينفذ `npx cap add android` ثم `npx cap sync android` و`node post-sync.js` ثم `gradlew assembleRelease`، وينشر ملفاً واحداً `app-release.apk`.
+- لم يظهر في workflow الحالي أي `splits.abi` أو `abiFilters` أو خطوة توليد APK منفصل لكل ABI. كما أن `capacitor.config.json` لا يحدد ABI.
+- إعداد harness Gradle الحالي لا يضع `abiFilters` أيضاً؛ لكنه يستخدم externalNativeBuild/CMake. لذلك لا نستنتج قائمة ABI النهائية من harness وحده أو من اختبار x86_64.
+- القرار الآمن قبل port: الإبقاء على universal APK ما لم توجد سياسة توزيع موثقة خلاف ذلك، والتحقق من محتويات APK النهائي بعد إضافة JNI: أسماء مجلدات `lib/<abi>/` وELF architecture لكل ملف `libmigration_noreplace_probe.so`. يجب أن تكون نتيجة الفحص جزءاً من CI ولا تكتفي بوجود ملف APK.
+- يجب بناء native لكل ABI التي يضمّنها APK. ثم تشغيل syscall probe على الأقل على arm64-v8a وx86_64، والتحقق من أن ABI الإضافية التي يضمّنها NDK لا تفشل في compile. أي runtime kernel لا يدعم `renameat2` يجب أن يفشل مغلقاً دون fallback.
+
+### 64.3 فجوة موارد JNI اكتشفت في harness
+- مراجعة `NativeDirectoryOps.nativeReadFileAt` أظهرت أن JNI ينفذ `close(fd)` بعد القراءة، وكذلك في بعض مسارات الخطأ، دون فحص نتيجة close أو إرجاع errno.
+- `nativeCreateFileAt` أيضاً يغلق fd إذا فشل `fstat` أو كان الملف غير regular، لكن لا يضمّن فشل close في الخطأ النهائي.
+- اختبارات close الحالية تغطي `FileHandle.close` وDirectoryHandle.close seams، ولا تثبت فشل close للـ read fd الداخلي الذي تفتحه `nativeReadFileAt`.
+- قبل نقل الطبقة للإنتاج يجب جعل إغلاق read fd observable مع الحفاظ على الخطأ الأصلي وإضافة close failure كـ suppressed/secondary diagnostic عند وجود خطأ سابق، وإضافة fault injection واختبار read-close failure. يجب عدم إعادة محاولة close على fd قد يكون أُغلق بالفعل.
+- هذا finding في harness نفسه، ولذلك لا ننقل native source الحالي حرفياً قبل إصلاحه واختباره.
+
+### 64.4 نتيجة الجولة
+- لا تعديل على مصدر التطبيق الخاص أو release workflow أو مفاتيح التوقيع.
+- لم يتم تشغيل build أو signing أو نشر.
+- لا إعادة لتشغيل اختبارات Run 152 أو 72/72.
+- أضيف هذا القسم إلى مذكرة المواصلة لتثبيت أن فرع الإصدار متأخر 170 commit، وأن ABI packaging يجب التحقق منه من APK نفسه، وأن JNI read-close يحتاج إصلاحاً قبل port الإنتاج.

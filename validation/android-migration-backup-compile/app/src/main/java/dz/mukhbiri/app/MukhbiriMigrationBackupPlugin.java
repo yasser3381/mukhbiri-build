@@ -228,7 +228,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     private synchronized SecretKey getOrCreateKey(File dir) throws Exception {
         KeyStore store = keyStore();
-        if (store.containsAlias(KEY_ALIAS)) {
+        if (store.containsAlias(keyAlias())) {
             Key key = store.getKey(keyAlias(), null);
             if (!(key instanceof SecretKey)) throw new IllegalStateException("invalid migration backup key");
             return (SecretKey) key;
@@ -237,7 +237,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             throw new IllegalStateException("RECOVERY_REQUIRED: backup files exist but the Keystore key is missing");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(KEY_ALIAS,
+        KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(keyAlias(),
             KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)

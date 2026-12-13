@@ -581,7 +581,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             published = true;
             directory.sync();
             TestFaults.beforeReadBack();
-            readBack = directory.readFile(targetName);
+            readBack = directory.readFile(targetName, MAX_STORED_BYTES);
             if (readBack == null || !MessageDigest.isEqual(bytes, readBack)) {
                 throw new IllegalStateException("descriptor-relative backup read-back mismatch");
             }

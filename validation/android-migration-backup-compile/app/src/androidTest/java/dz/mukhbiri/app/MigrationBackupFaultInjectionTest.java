@@ -579,8 +579,14 @@ public final class MigrationBackupFaultInjectionTest {
         File[] leftovers = root.listFiles((directory, name) -> name.endsWith(".tmp"));
         assertTrue("failed unlink must leave the temporary entry visible for recovery/cleanup",
                 leftovers != null && leftovers.length == 1);
-        assertTrue("the leftover must contain only a partial payload",
-                leftovers[0].length() > 0 && leftovers[0].length() < payload.length);
+        // The 7-byte write cap advances to 14 bytes before the injected
+        // threshold (13) is observed on the next syscall.
+        assertEquals("the failed write must leave the expected partial byte count",
+                14L, leftovers[0].length());
+        byte[] expectedPartial = new byte[14];
+        System.arraycopy(payload, 0, expectedPartial, 0, expectedPartial.length);
+        assertArrayEquals("the temporary entry must contain the exact written payload prefix",
+                expectedPartial, readAll(leftovers[0]));
         assertEquals("directory descriptor must close after unlink failure",
                 directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
         assertEquals("file descriptor must close after unlink failure",

@@ -19,6 +19,9 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -109,7 +112,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (!MessageDigest.isEqual(stored, readBack)) throw new IllegalStateException("stored bytes differ");
             verifiedPlain = decryptStored(readBack, operationId, key);
             if (!MessageDigest.isEqual(plain, verifiedPlain)) throw new IllegalStateException("read-back plaintext differs");
-            validateEnvelope(new String(verifiedPlain, StandardCharsets.UTF_8), operationId);
+            validateEnvelope(decodeUtf8Strict(verifiedPlain), operationId);
             JSObject out = new JSObject();
             out.put("ok", true);
             out.put("operationId", operationId);
@@ -143,7 +146,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             stored = readStoredFile(target);
             SecretKey key = getExistingKey();
             plain = decryptStored(stored, operationId, key);
-            String text = new String(plain, StandardCharsets.UTF_8);
+            String text = decodeUtf8Strict(plain);
             validateEnvelope(text, operationId);
             JSObject out = new JSObject();
             out.put("ok", true);
@@ -228,6 +231,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         Key key = store.getKey(KEY_ALIAS, null);
         if (!(key instanceof SecretKey)) throw new IllegalStateException("RECOVERY_REQUIRED: invalid migration key");
         return (SecretKey) key;
+    }
+
+    /** Decode authenticated backup bytes without silently replacing malformed UTF-8. */
+    static String decodeUtf8Strict(byte[] bytes) throws CharacterCodingException {
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString();
     }
 
     private static JSONObject validateEnvelope(String text, String expectedOperationId) throws Exception {

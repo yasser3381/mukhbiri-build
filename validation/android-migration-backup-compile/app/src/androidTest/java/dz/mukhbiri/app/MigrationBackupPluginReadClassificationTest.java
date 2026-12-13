@@ -15,12 +15,15 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 
 import org.junit.Test;
+import org.json.JSONObject;
 import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.util.UUID;
 import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -225,6 +228,150 @@ public final class MigrationBackupPluginReadClassificationTest {
             if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
             if (stored != null) Arrays.fill(stored, (byte) 0);
         }
+    }
+
+
+    @Test
+    public void readReturnsOnlyValidatedEnvelopeAfterAuthenticatedDecryption() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File isolatedFiles = new File(target.getCacheDir(), "plugin-valid-read-" + UUID.randomUUID());
+        assertTrue("isolated files root must be created", isolatedFiles.mkdirs());
+        Context isolatedContext = new ContextWrapper(target) {
+            @Override public File getFilesDir() { return isolatedFiles; }
+        };
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File backupDirectory = new File(isolatedFiles, "mukhbiri-migration-backups");
+        assertTrue(backupDirectory.mkdirs());
+        File backupEntry = new File(backupDirectory, "daily-report-migration-" + operationId + ".mgbak");
+        byte[] keyBytes = new byte[32];
+        Arrays.fill(keyBytes, (byte) 0x42);
+        SecretKey key = new SecretKeySpec(keyBytes, "AES");
+        byte[] iv = new byte[12];
+        new SecureRandom().nextBytes(iv);
+        byte[] plaintext = createValidEnvelope(operationId).getBytes(StandardCharsets.UTF_8);
+        byte[] associatedData = MukhbiriMigrationBackupPlugin.aad(operationId);
+        byte[] ciphertext = null;
+        byte[] stored = null;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            cipher.updateAAD(associatedData);
+            ciphertext = cipher.doFinal(plaintext);
+            stored = encodeStoredForTest(operationId, iv, ciphertext);
+            Files.write(backupEntry.toPath(), stored);
+
+            TestPlugin plugin = new TestPlugin(isolatedContext, key, null);
+            CapturingPluginCall call = new CapturingPluginCall(options(operationId));
+            plugin.read(call);
+
+            assertNotNull("valid authenticated envelope must resolve", call.resolvedValue);
+            assertEquals("true", String.valueOf(call.resolvedValue.get("ok")));
+            assertEquals(operationId, call.resolvedValue.getString("operationId"));
+            assertEquals(new String(plaintext, StandardCharsets.UTF_8), call.resolvedValue.getString("data"));
+            assertTrue("read must not alter the published backup",
+                    Arrays.equals(stored, Files.readAllBytes(backupEntry.toPath())));
+        } finally {
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            if (stored != null) Arrays.fill(stored, (byte) 0);
+            Arrays.fill(plaintext, (byte) 0);
+            Arrays.fill(keyBytes, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(associatedData, (byte) 0);
+            Files.deleteIfExists(backupEntry.toPath());
+            assertTrue(backupDirectory.delete());
+            assertTrue(isolatedFiles.delete());
+        }
+    }
+
+    @Test
+    public void readRejectsAuthenticatedEnvelopeWithSourceDigestMismatch() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File isolatedFiles = new File(target.getCacheDir(), "plugin-source-digest-mismatch-" + UUID.randomUUID());
+        assertTrue("isolated files root must be created", isolatedFiles.mkdirs());
+        Context isolatedContext = new ContextWrapper(target) {
+            @Override public File getFilesDir() { return isolatedFiles; }
+        };
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File backupDirectory = new File(isolatedFiles, "mukhbiri-migration-backups");
+        assertTrue(backupDirectory.mkdirs());
+        File backupEntry = new File(backupDirectory, "daily-report-migration-" + operationId + ".mgbak");
+        byte[] keyBytes = new byte[32];
+        Arrays.fill(keyBytes, (byte) 0x53);
+        SecretKey key = new SecretKeySpec(keyBytes, "AES");
+        byte[] iv = new byte[12];
+        new SecureRandom().nextBytes(iv);
+        JSONObject invalidEnvelope = new JSONObject(createValidEnvelope(operationId));
+        invalidEnvelope.put("sourceText", "{\\"settings\\":{\\"changed\\":true},\\"reference\\":{}}");
+        byte[] plaintext = invalidEnvelope.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] associatedData = MukhbiriMigrationBackupPlugin.aad(operationId);
+        byte[] ciphertext = null;
+        byte[] stored = null;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            cipher.updateAAD(associatedData);
+            ciphertext = cipher.doFinal(plaintext);
+            stored = encodeStoredForTest(operationId, iv, ciphertext);
+            Files.write(backupEntry.toPath(), stored);
+
+            TestPlugin plugin = new TestPlugin(isolatedContext, key, null);
+            CapturingPluginCall call = new CapturingPluginCall(options(operationId));
+            plugin.read(call);
+
+            assertEquals("RECOVERY_REQUIRED", call.resolvedCode);
+            assertNotNull(call.resolvedData);
+            assertEquals("RECOVERY_REQUIRED", call.resolvedData.getString("state"));
+            assertEquals("BACKUP_READ_OR_KEY_FAILURE", call.resolvedData.getString("errorCode"));
+            assertTrue("authenticated but invalid backup must be retained",
+                    Arrays.equals(stored, Files.readAllBytes(backupEntry.toPath())));
+        } finally {
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            if (stored != null) Arrays.fill(stored, (byte) 0);
+            Arrays.fill(plaintext, (byte) 0);
+            Arrays.fill(keyBytes, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(associatedData, (byte) 0);
+            Files.deleteIfExists(backupEntry.toPath());
+            assertTrue(backupDirectory.delete());
+            assertTrue(isolatedFiles.delete());
+        }
+    }
+
+    private static String createValidEnvelope(String operationId) throws Exception {
+        String source = "{\\"settings\\":{},\\"reference\\":{}}";
+        byte[] sourceBytes = source.getBytes(StandardCharsets.UTF_8);
+        String sourceSha = hexForTest(MessageDigest.getInstance("SHA-256").digest(sourceBytes));
+        JSONObject unsigned = new JSONObject();
+        unsigned.put("app", "mukhbiri");
+        unsigned.put("format", "mukhbiri-daily-report-migration-backup");
+        unsigned.put("version", 1);
+        unsigned.put("operationId", operationId);
+        unsigned.put("createdAt", "2026-12-13T00:00:00.000Z");
+        unsigned.put("sourceEncoding", "utf-8");
+        unsigned.put("sourceBytes", sourceBytes.length);
+        unsigned.put("sourceSha256", sourceSha);
+        unsigned.put("sourceText", source);
+        String canonicalUnsigned = unsigned.toString().replace("\\/", "/");
+        String envelopeSha = hexForTest(MessageDigest.getInstance("SHA-256")
+                .digest(canonicalUnsigned.getBytes(StandardCharsets.UTF_8)));
+        unsigned.put("envelopeSha256", envelopeSha);
+        Arrays.fill(sourceBytes, (byte) 0);
+        return unsigned.toString();
+    }
+
+    private static byte[] encodeStoredForTest(String operationId, byte[] iv, byte[] ciphertext)
+            throws Exception {
+        Method encoder = MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
+                "encodeStored", String.class, byte[].class, byte[].class);
+        encoder.setAccessible(true);
+        return (byte[]) encoder.invoke(null, operationId, iv, ciphertext);
+    }
+
+    private static String hexForTest(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) out.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        Arrays.fill(bytes, (byte) 0);
+        return out.toString();
     }
 
     private static JSObject options(String operationId) throws Exception {

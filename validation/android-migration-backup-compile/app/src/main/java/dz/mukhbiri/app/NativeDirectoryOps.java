@@ -158,7 +158,6 @@ final class NativeDirectoryOps {
     private static native int nativeFsyncDirectory(int dirFd);
     private static native void nativeSetDirectorySyncEintrCountForTest(int count);
     private static native void nativeSetDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno);
-    private static native void nativeSetDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno);
     static void setDirectorySyncEintrCountForTest(int count) { nativeSetDirectorySyncEintrCountForTest(count); }
     static void setDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno) {
         nativeSetDirectoryFaultsForTest(syncErrno, closeErrno, renameErrno);

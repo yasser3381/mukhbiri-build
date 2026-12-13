@@ -1946,3 +1946,46 @@
 - لم يتغير المستودع الخاص mukhbiri أو فرع التطوير، ولم يتغير main أو PR أو manifest.
 - لم يُمس alias أو مفتاح Android Keystore الإنتاجي، ولم تُفعّل migration.
 - لم يحدث release build أو signing أو نشر.
+
+
+
+## القسم 67 — نجاح CI بعد تصحيح read-close وتثبيت نتيجة 72/72 (14 ديسمبر 2026)
+
+### 67.1 نتيجة التشغيل على commit التصحيح
+- التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49178770419
+- commit: 3f780701f7dae4d3870e35ce757d715d47a0309f
+- job: 151286389304
+- النتيجة النهائية: success.
+- سجل Gradle أثبت:
+  - externalNativeBuildDebug نجح.
+  - CMake configure/build نجح لكل ABI من الأربع: arm64-v8a وarmeabi-v7a وx86 وx86_64.
+  - compileDebugJavaWithJavac نجح.
+  - Android instrumentation بدأ 72 اختباراً وانتهى 72 اختباراً.
+  - BUILD SUCCESSFUL.
+- الاختبار الذي فشل سابقاً بسبب صيغة assertion أصبح ناجحاً بعد التصحيح، وبذلك ثبت سلوك fault-injection الذي يجعل فشل إغلاق read fd ظاهراً كـ IOException برسالة تتضمن close read fd failed وerrno=5.
+- هذا نجاح على harness العام فقط. لا يثبت بعد أن التطبيق الإنتاجي يستخدم JNI أو أن APK إصدار التطبيق يضمّن المكتبة.
+
+### 67.2 حدود ما أثبته البناء
+- سجل Gradle يثبت compilation لمكتبة JNI على ABI الأربعة المذكورة، لكنه لا يثبت وحده packaging داخل APK نهائي.
+- workflow الحالي نفذ أهداف externalNativeBuildDebug وcompileDebugJavaWithJavac ثم instrumentation؛ لا يظهر في السجل هدف assembleRelease أو خطوة تفحص APK باستخدام unzip/apk analyzer وتثبت وجود lib/<abi>/libmigration_noreplace_probe.so وELF architecture.
+- لذلك تبقى بوابة APK packaging وفحص ELF مفتوحة، ولا نعتبر compilation وحده كافياً.
+- runtime instrumentation أُجري على محاكي Android API 35 / x86_64 فقط؛ لا يعني ذلك أن renameat2 runtime قد اختُبر على أجهزة ARM فعلية أو على كل kernel مدعوم.
+
+### 67.3 مراجعة close paths المتبقية
+- إعادة قراءة renameat2_probe.c على commit التصحيح أكدت أن nativeCreateFileAt ما زال يستدعي close(fd) دون فحص النتيجة إذا فشل fstat أو كان descriptor لا يشير إلى regular file.
+- nativeReadFileAt ما زال يستعمل close(fd) مباشرة في مساري فشل تخصيص NewByteArray أو malloc. هذان المساران لا يجعلان close failure ظاهراً؛ يجب الحفاظ على OutOfMemoryError الأصلي وإضافة close failure كتفصيل ثانوي دون إخفاء الاستثناء الأصلي.
+- مسار القراءة العادي ومسار رفض الملف بعد fstat يستعملان close_read_fd ويعالجان close errno.
+- لا نعتبر هذه الفجوات مغلقة بمجرد نجاح 72 اختباراً؛ الاختبارات الحالية لا تحقن فشل close في مسارات OOM أو nativeCreateFileAt.
+
+### 67.4 ما يلي مباشرة
+1. إضافة معالجة صريحة لفشل close في nativeCreateFileAt، مع الحفاظ على errno الأصلي عند فشل fstat/رفض النوع، وإظهار close errno كتشخيص ثانوي.
+2. معالجة close في مساري OOM داخل nativeReadFileAt مع الحفاظ على نوع الاستثناء الأصلي وعدم إخفائه.
+3. إضافة fault-injection واختبارات موجهة لهذه الحالات، ثم تشغيل CI واحد بعد تجميع التعديلات في commit واحد.
+4. إضافة فحص APK packaging/ELF إلى harness، أو إنشاء هدف packaging واضح وفحص الناتج؛ لا يكفي مجرد compile.
+5. بعد إغلاق هذه النقاط، الانتقال إلى تصميم port الإنتاجي المتناسق في المصدر الخاص وpost-sync وGradle/NDK وWindows release workflow، ثم اختبار PluginCall على المصدر الفعلي.
+
+### 67.5 الحالة المحمية
+- لم يتغير المستودع الخاص mukhbiri أو فرع التطوير.
+- لم يتغير main أو PR أو manifest أو release workflow.
+- لم يُمس Keystore الإنتاجي ولم تُفعّل migration.
+- لا يوجد release build أو signing أو نشر.

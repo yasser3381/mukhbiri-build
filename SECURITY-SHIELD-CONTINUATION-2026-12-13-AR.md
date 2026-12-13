@@ -101,3 +101,35 @@
 ## 8. نقطة الاستئناف
 
 ابدأ من فرع `validation/daily-report-ledger-2026-12-11` عند HEAD `37e43909438d373bae702c003ccf3fad21b597e0`. افحص Run 107 أولاً، ثم أكمل فقط الخطوة التالية غير المنجزة. لا تكرر نتائج Runs 99 و101 و105 و106 ولا تعِد اختبارات الـ55 السابقة بلا سبب تقني واضح.
+
+
+## 9. تحديث متابعة 13 ديسمبر — Run 107 وRun 102
+
+### 9.1 إغلاق Run 107
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49100056074
+- المحاولة الأولى فشلت في compile-android-plugin بسبب HTTP 429 من Maven Central أثناء تنزيل التبعيات، وليس بسبب خطأ في المصدر أو الاختبارات.
+- أُعيد تشغيل الوظيفة الفاشلة وحدها؛ Job ID للمحاولة الثانية: 151040890504.
+- انتهت الوظيفة بنجاح، بما في ذلك خطوة تجميع الإضافة وخطوة Run Android filesystem instrumentation tests.
+- هذه النتيجة تغلق حالة Run 107 التي كانت غير محسومة في القسم 5 أعلاه.
+
+### 9.2 سد فجوة اختبار JavaScript للمفاتيح المكررة
+- أُضيف اختبار مستقل إلى validation/daily-report-ledger/daily-report-migration-backup.test.cjs.
+- الاختبار يرفض مفتاح envelope مكرراً بصيغته الحرفية، ويرفض كذلك المفتاح نفسه عندما يكتب الاسم الثاني بصيغة Unicode escape (\\u0061pp).
+- الغرض هو مطابقة سلوك JavaScript مع تغطية Android الموجودة مسبقاً، وليس تكرار اختبار Android.
+- commit التغيير: 3cc2870ddc93bab22a94e5bf5584590ab5778d39.
+- رابط الملف: https://github.com/yasser3381/mukhbiri-build/blob/validation/daily-report-ledger-2026-12-11/validation/daily-report-ledger/daily-report-migration-backup.test.cjs
+
+### 9.3 نتيجة التحقق من التغيير
+- Run 102: https://github.com/yasser3381/mukhbiri-build/actions/runs/49102138344
+- Windows Job: 151042480314 — success.
+- Ubuntu Job: 151042480481 — success.
+- في كلا السجلين ظهر الاختبار الجديد: migration backup rejects duplicate envelope keys like the Android parser — ok 44.
+- في كلا النظامين: # tests 159، # pass 159، # fail 0.
+- جميع خطوات فحص الصياغة واختبارات ledger/migration/journal/adapters/conflict-batch اكتملت بنجاح.
+
+### 9.4 نقطة الاستئناف الجديدة
+- الفرع: validation/daily-report-ledger-2026-12-11.
+- آخر commit موثق: 3cc2870ddc93bab22a94e5bf5584590ab5778d39.
+- لا تعد تشغيل Run 102 أو Run 107؛ نتيجتاهما مثبتتان أعلاه.
+- الخطوة التالية: مواصلة مراجعة التكافؤ الدقيق بين JavaScript وAndroid في حدود تمثيل JSON القانوني وحساب البايتات والبصمات، والبحث عن فجوة محددة قابلة للاختبار قبل إضافة أي اختبار جديد.
+- لا تغيّر مستودع التطبيق الإنتاجي، ولا تفعّل تكامل الترحيل، ولا تدمج أو تنشر إصداراً.

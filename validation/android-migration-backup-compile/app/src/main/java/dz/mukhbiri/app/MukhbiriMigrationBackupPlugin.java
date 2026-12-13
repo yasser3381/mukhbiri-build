@@ -142,8 +142,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         byte[] plain = null;
         try {
             File dir = backupDirectory();
-            File target = new File(dir, fileName(operationId));
-            stored = readStoredFile(target);
+            // Pin the trusted backup directory, then open the child relative to its
+            // descriptor with O_NOFOLLOW. Avoid a path-based lstat/open TOCTOU window.
+            try (NativeDirectoryOps.DirectoryHandle directory =
+                    NativeDirectoryOps.openTrustedDirectory(dir.getAbsolutePath())) {
+                stored = directory.readFile(fileName(operationId), MAX_STORED_BYTES);
+            }
             SecretKey key = getExistingKey();
             plain = decryptStored(stored, operationId, key);
             String text = decodeUtf8Strict(plain);

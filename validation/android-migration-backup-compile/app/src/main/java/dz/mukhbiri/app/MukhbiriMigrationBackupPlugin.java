@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -170,6 +171,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             out.put("operationId", operationId);
             out.put("data", text);
             call.resolve(out);
+        } catch (FileNotFoundException missing) {
+            JSObject out = new JSObject();
+            out.put("state", "BACKUP_NOT_FOUND");
+            out.put("errorCode", "BACKUP_NOT_FOUND");
+            call.reject("لا توجد نسخة احتياطية لهذه العملية بعد.", "BACKUP_NOT_FOUND", out);
         } catch (Exception error) {
             JSObject out = new JSObject();
             out.put("state", "RECOVERY_REQUIRED");

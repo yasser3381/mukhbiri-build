@@ -1214,3 +1214,31 @@
 - لم يتغير أي ملف مصدر أو اختبار، ولم يُشغّل CI جديد.
 - القسم 44 يظل يثبت تعارض العقد؛ القسم 45 يحدد قناة errno المتاحة لتصنيف ENOENT بدقة، لكنه لا يدعي أن الإصلاح تم.
 - لا نشر أو تفعيل migration أو تعديل بيانات فعلية.
+
+
+## 46. إصلاح تصنيف النسخة المفقودة في Android harness وتشغيل CI — 13 ديسمبر 2026
+
+### 46.1 التغييرات المحدودة في فرع التحقق العام فقط
+- NativeDirectoryOps.java: عند فشل nativeReadFileAt، يحوّل IOException إلى FileNotFoundException فقط إذا كانت الرسالة مطابقة تماماً لمسار openat read failed; errno=2 (ENOENT). أخطاء read/fstat/unsafe entry والرموز الأخرى تُعاد كما هي.
+  - commit: a66fb2664a183323d271e5542e0c47c4f64d9544
+  - blob بعد التعديل: c32c5705cadd6c86a6a00d699fe7631d7d43ddad
+- MukhbiriMigrationBackupPlugin.java: catch مستقل لـ FileNotFoundException يعيد code BACKUP_NOT_FOUND وstate/errorCode مطابقين؛ بقية الأخطاء تظل RECOVERY_REQUIRED دون تغيير.
+  - commit: 399c3894bc01e5f310cb1841de0b35498769175a
+  - blob بعد التعديل: efd7c3e5b69800640a88ee56431cd0ea0ab5384c
+- MigrationBackupFilesystemInstrumentedTest.java: اختبار descriptor-relative يثبت أن الملف الغائب يصنف FileNotFoundException مع بقاء سبب ENOENT، وأن symlink موجوداً لا يصنف كملف مفقود؛ كما عُزز helper رفض الإدخالات غير الآمنة لمنع قبول FileNotFoundException لها.
+  - commit: 9c98f5c5141c6129620330c7b8125d5436b17a09
+  - blob بعد التعديل: 05a57d1666397d15294a8b777b744b309d93f9c3
+
+### 46.2 تشغيل CI الناتج عن commit الاختبار
+- Workflow: Android migration backup native compile and instrumentation.
+- Run ID: 49166081418، run number 139.
+- Commit: 9c98f5c5141c6129620330c7b8125d5436b17a09.
+- Job ID: 151245823017، compile-android-plugin.
+- عند تسجيل هذه المذكرة كانت الحالة in_progress؛ checkout وJava setup نجحا، وGradle setup جارٍ، ولم تصل بعد خطوات compile أو Android instrumentation إلى نتيجة نهائية.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49166081418
+
+### 46.3 حدود ما يثبته التعديل
+- هذا التغيير يميز ENOENT من ملف النسخة المطلوب عن أخطاء الملفات الموجودة/التالفة وأخطاء القراءة الأخرى عند طبقة NativeDirectoryOps، ثم يمررها إلى PluginCall كـ BACKUP_NOT_FOUND.
+- الاختبار الجديد يختبر native descriptor-relative read والتصنيف؛ لا يدعي اختباراً كاملاً عبر PluginCall/Capacitor bridge حتى الآن. يجب عدم المبالغة في وصف التغطية.
+- يلزم بعد نجاح CI مراجعة logs ونتيجة الاختبارات، ثم التفكير في اختبار إضافي لعقد PluginCall إن كانت بيئة harness تسمح باختبار plugin call الفعلي.
+- لم تُعدل ملفات المستودع الخاص أو أي بيانات إنتاج؛ التعديلات الثلاثة في مستودع التحقق العام فقط. لا main/merge/release/signing/publish، ولا تفعيل migration.

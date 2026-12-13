@@ -106,7 +106,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] iv = cipher.getIV();
             if (iv == null || iv.length != IV_BYTES) throw new IllegalStateException("invalid AES-GCM IV");
-            cipher.updateAAD(aad(operationId));
+            byte[] associatedData = aad(operationId);
+            try {
+                cipher.updateAAD(associatedData);
+            } finally {
+                Arrays.fill(associatedData, (byte) 0);
+            }
             byte[] ciphertext = cipher.doFinal(plain);
             try {
                 stored = encodeStored(operationId, iv, ciphertext);
@@ -466,7 +471,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(aad(operationId));
+            byte[] associatedData = aad(operationId);
+            try {
+                cipher.updateAAD(associatedData);
+            } finally {
+                Arrays.fill(associatedData, (byte) 0);
+            }
             return cipher.doFinal(ciphertext);
         } finally {
             Arrays.fill(storedId, (byte) 0);

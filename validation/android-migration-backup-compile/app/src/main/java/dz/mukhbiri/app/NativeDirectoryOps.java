@@ -132,6 +132,7 @@ final class NativeDirectoryOps {
         nativeSetFileFaultsForTest(writeErrno, writeErrorAfterBytes, writeEintrCount,
                 syncErrno, unlinkErrno);
     }
+    static void setFileCloseErrnoForTest(int errno) { nativeSetFileCloseErrnoForTest(errno); }
 
     private static IOException error(String operation, int errno) {
         return new IOException(operation + " failed; errno=" + errno);
@@ -141,6 +142,7 @@ final class NativeDirectoryOps {
     private static native int nativeWriteFully(int fileFd, byte[] data);
     private static native int nativeSyncFile(int fileFd);
     private static native void nativeSetFileSyncEintrCountForTest(int count);
+    private static native void nativeSetFileCloseErrnoForTest(int errno);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
     private static native byte[] nativeReadFileAt(int dirFd, String name);
@@ -155,7 +157,12 @@ final class NativeDirectoryOps {
     private static native int nativeEntryExistsAt(int dirFd, String name);
     private static native int nativeFsyncDirectory(int dirFd);
     private static native void nativeSetDirectorySyncEintrCountForTest(int count);
+    private static native void nativeSetDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno);
+    private static native void nativeSetDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno);
     static void setDirectorySyncEintrCountForTest(int count) { nativeSetDirectorySyncEintrCountForTest(count); }
+    static void setDirectoryFaultsForTest(int syncErrno, int closeErrno, int renameErrno) {
+        nativeSetDirectoryFaultsForTest(syncErrno, closeErrno, renameErrno);
+    }
     static int openHandleCountForTest() {
         return nativeOpenDirectoryHandleCount();
     }

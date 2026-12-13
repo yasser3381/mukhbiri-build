@@ -1,6 +1,7 @@
 package dz.mukhbiri.app;
 
 import java.io.IOException;
+import java.io.FileNotFoundException;
 
 /**
  * Descriptor-relative filesystem primitives for the isolated Android validation harness.
@@ -47,7 +48,7 @@ final class NativeDirectoryOps {
 
         synchronized byte[] readFile(String name) throws IOException {
             ensureOpen();
-            return nativeReadFileAt(fd, name, 1024 * 1024);
+            return readFileAt(name, 1024 * 1024);
         }
 
         synchronized byte[] readFile(String name, int maxBytes) throws IOException {
@@ -55,7 +56,22 @@ final class NativeDirectoryOps {
             if (maxBytes < 1 || maxBytes > 27 * 1024 * 1024 + 1024) {
                 throw new IllegalArgumentException("invalid maximum read size");
             }
-            return nativeReadFileAt(fd, name, maxBytes);
+            return readFileAt(name, maxBytes);
+        }
+
+        private byte[] readFileAt(String name, int maxBytes) throws IOException {
+            try {
+                return nativeReadFileAt(fd, name, maxBytes);
+            } catch (IOException error) {
+                // Only openat(2)'s ENOENT means this named backup is absent.
+                // Do not convert read/fstat/permission/symlink/other failures to "missing".
+                if ("openat read failed; errno=2".equals(error.getMessage())) {
+                    FileNotFoundException missing = new FileNotFoundException("backup file not found");
+                    missing.initCause(error);
+                    throw missing;
+                }
+                throw error;
+            }
         }
 
         synchronized void unlinkFile(String name) throws IOException {

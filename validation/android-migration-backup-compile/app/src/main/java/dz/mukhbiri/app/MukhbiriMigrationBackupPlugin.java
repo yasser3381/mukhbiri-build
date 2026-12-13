@@ -332,12 +332,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
         int sourceUtf8Length = checkedUtf8Length(sourceText, 25 * 1024 * 1024);
         byte[] source = sourceText.getBytes(StandardCharsets.UTF_8);
-        if (declaredSourceBytes != sourceUtf8Length || declaredSourceBytes != source.length
-            || !sourceSha.equals(hex(sha256(source)))) {
-            Arrays.fill(source, (byte) 0);
-            throw new IllegalArgumentException("invalid source snapshot digest");
-        }
         try {
+            if (declaredSourceBytes != sourceUtf8Length || declaredSourceBytes != source.length
+                || !sourceSha.equals(hex(sha256(source)))) {
+                throw new IllegalArgumentException("invalid source snapshot digest");
+            }
             JSONObject state = new JSONObject(sourceText);
             if (!(state.opt("settings") instanceof JSONObject) || !(state.opt("reference") instanceof JSONObject)) {
                 throw new IllegalArgumentException("invalid application state schema");
@@ -352,7 +351,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             unsigned.put("sourceBytes", source.length);
             unsigned.put("sourceSha256", sourceSha);
             unsigned.put("sourceText", sourceText);
-            String expectedEnvelopeSha = hex(sha256(toJavaScriptCanonicalJson(unsigned).getBytes(StandardCharsets.UTF_8)));
+            String expectedEnvelopeSha = hex(sha256Utf8(toJavaScriptCanonicalJson(unsigned)));
             if (!expectedEnvelopeSha.equals(envelopeShaValue)) {
                 throw new IllegalArgumentException("invalid migration envelope digest");
             }
@@ -803,6 +802,16 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     private static byte[] sha256(byte[] value) throws Exception {
         return MessageDigest.getInstance("SHA-256").digest(value);
+    }
+
+    /** Hash canonical UTF-8 text while clearing its temporary encoded byte array. */
+    static byte[] sha256Utf8(String value) throws Exception {
+        byte[] encoded = value.getBytes(StandardCharsets.UTF_8);
+        try {
+            return sha256(encoded);
+        } finally {
+            Arrays.fill(encoded, (byte) 0);
+        }
     }
 
     private static String hex(byte[] value) {

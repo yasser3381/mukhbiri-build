@@ -681,7 +681,8 @@
 ### 29.3 commit والتحقق
 - commit المصدر: `a35231bda25584770df3c541648db2251c88b986`.
 - الملف المعدل: `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java`.
-- أطلق GitHub Actions تحققاً تلقائياً لهذا commit؛ حالة التشغيل تُسجل بعد استلامها، ولا أعتبر التغيير ناجحاً قبل اكتمال Android Instrumentation.
+- أطلق GitHub Actions التشغيل Run 134 ID `49158771759` على هذا commit. عند آخر فحص كانت المهمة `compile-android-plugin` قيد التنفيذ في إعداد Gradle، ولم تبدأ بعد خطوة Android Instrumentation؛ لذلك لا أسجل نجاحاً قبل اكتمالها.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
 - هذا تعديل ذاكرة داخلي لا يغيّر البروتوكول أو صيغة التخزين.
 
 ### 29.4 النطاق ونقطة الاستئناف

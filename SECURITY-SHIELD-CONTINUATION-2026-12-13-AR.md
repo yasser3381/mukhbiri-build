@@ -162,3 +162,26 @@
 - تابع Run 110 حتى تظهر نتيجة تجميع الإضافة واختبارات Instrumentation، وافحص سجل الاختبار الجديد ونتيجة Gradle النهائية.
 - لا تعتبر نجاح JavaScript وحده إثباتاً لنجاح Android. لا تعِد Runs 102/103/104 ولا تختبر مجدداً الاختبارات السابقة الناجحة دون سبب محدد.
 - لم يتغير مستودع التطبيق الإنتاجي ولم يتم تفعيل التكامل أو الدمج أو النشر.
+
+
+## 11. نجاح Android واختبار فواصل Unicode — متابعة التكافؤ القانوني
+
+### 11.1 تثبيت نتيجة Run 110
+- Run 110: https://github.com/yasser3381/mukhbiri-build/actions/runs/49104741400
+- commit: 6ca446a0753c700ead36e5d78a5eff12861b6462.
+- Job `compile-android-plugin` انتهى success.
+- سجل Gradle أكد `BUILD SUCCESSFUL` في تجميع الإضافة، ثم `Starting 56 tests` و`Finished 56 tests` على Android emulator API 35، ثم `BUILD SUCCESSFUL` لاختبارات Instrumentation.
+- مقارنةً بـ Run 107 الذي شغّل 55 اختباراً، ارتفع العدد إلى 56 بعد إضافة `rejectsUnpairedUnicodeSurrogateInSourceText`؛ بذلك تأكد إدراج اختبار lone surrogate الجديد في مجموعة Android Instrumentation.
+
+### 11.2 اختبار تكافؤ إضافي قيد التحقق
+- أضيف اختبار Android مستقل لقبول غلاف JavaScript canonical ثابت يحتوي U+2028 وU+2029 داخل `sourceText`، مع قيم ثابتة لـ `sourceBytes` و`sourceSha256` و`envelopeSha256` محسوبة من تمثيل JSON.stringify/UTF-8.
+- الهدف التأكد عملياً من أن Android JSONObject serializer لا يغيّر هذين المحرفين مقارنة بتمثيل JavaScript، وليس افتراض التكافؤ.
+- commit الأول للاختبار: 6411f5db642efc23a0a3012effb530ceb7f06668، ثم تصحيح صياغة fixture في commit `d4938bcd871434897fbdbdffecd300a84f6d768a` قبل اعتماد النتيجة.
+- Run 111 على commit الاختبار الأول قديم بالنسبة لتصحيح fixture، فلا تعتمد نتيجته لتقييم الاختبار النهائي.
+- Run 112 على commit `d4938bcd871434897fbdbdffecd300a84f6d768a` هو التشغيل المرجعي للنسخة المصححة، وما زال قيد التنفيذ عند تحرير هذا القسم.
+
+### 11.3 نقطة الاستئناف
+- افحص Run 112 وخصوصاً تجميع Android واختبار `acceptsJavaScriptCanonicalEnvelopeWithUnicodeLineSeparators`.
+- إذا نجح، سجّل إثبات قبول U+2028/U+2029 من golden fixture المستقل. إذا فشل بسبب اختلاف canonical serialization، حلّل تمثيل المحرفين في Android قبل تعديل serializer.
+- لا تعد تشغيل Run 110 أو نتائج JS 160/160؛ فهي ناجحة بالفعل.
+- لا تغيّر مستودع التطبيق الإنتاجي ولا تفعّل migration integration أو الدمج أو النشر.

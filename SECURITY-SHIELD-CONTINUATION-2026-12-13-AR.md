@@ -967,3 +967,35 @@
 - معالجة أي فشل فعلي قبل التوسع.
 - إضافة اختبار Android instrumentation للإضافة الأصلية يغطي BACKUP_NOT_FOUND مقابل RECOVERY_REQUIRED، والكتابة الحصرية، وقراءة النسخة وفك تشفيرها، ورفض نسخة موجودة تالفة أو مختلفة دون استبدالها.
 - بعد اجتياز ذلك فقط يُنظر في اختبارات Windows الفعلية ثم مراجعة ربط الترحيل؛ لا تفعيل ولا نشر قبل موافقة المستخدم.
+
+
+## 37. تدقيق symlink وإضافة Android native instrumentation أولية — 13 ديسمبر 2026
+
+### 37.1 نتيجة التدقيق الأمني
+- أثناء مراجعة تنفيذ read في MukhbiriMigrationBackupPlugin.java ظهر ترتيب فحص غير آمن دلالياً: File.exists() كان يُستدعى قبل lstat عبر isSymbolicLink(). الرابط الرمزي المعلّق (dangling symlink) يعيد exists=false، فيمكن أن يُصنّف خطأً على أنه BACKUP_NOT_FOUND بدلاً من اعتباره هدفاً غير آمن.
+- عُدّل الترتيب ليجري فحص isSymbolicLink/lstat أولاً، ثم فحص الغياب، ثم التحقق من أن الهدف ملف عادي. أصبحت isSymbolicLink package-private لاستخدامها مباشرة في اختبار instrumentation ضمن الحزمة نفسها. لا يغير ذلك محتوى النسخ أو مفاتيح Keystore.
+- هذا يعالج حالة الرابط الرمزي المعلّق المكتشفة، لكنه لا يغني عن مراجعة سباقات filesystem/TOCTOU أو اختبارها على Android فعلي.
+
+### 37.2 اختبارات Android الأصلية المضافة
+- أُنشئ android-migration-backup-test-vectors/MigrationBackupStorageTest.java ويُنسخ إلى android/app/src/androidTest/java أثناء post-sync.js.
+- الاختبار الأول يستدعي writeExclusiveDurable على filesystem Android فعلي، ثم يحاول نشر بيانات مختلفة بنفس operationId، ويتأكد من رفض الكتابة الثانية وبقاء البايتات الأصلية وعدم بقاء ملف مؤقت.
+- الاختبار الثاني ينشئ dangling symlink، ويتأكد أن File.exists() لا يراه كملف موجود، بينما lstat عبر isSymbolicLink يكتشفه.
+- أُضيف توليد الاختبار إلى post-sync.js، وأُضيفت تأكيدات عقدية في android-migration-backup-contract.test.cjs، وأُدرج الاختبار العقدي في npm test.
+- أزيل الاعتماد على java.nio.file.Files من اختبار instrumentation واستُخدم FileInputStream/ByteArrayOutputStream لتفادي الاعتماد على API 26 في قراءة الملفات.
+
+### 37.3 commits والتحقق
+- إضافة اختبار Android الأصلي: cec6a4ed187a5d56f3d9220d4b0c5f2b5486726d.
+- تعديل فحص dangling symlink في الإضافة الأصلية: ed6be042749403eae16b3479e1153e6bc93a6bbd.
+- توليد اختبار instrumentation من post-sync.js: 864e4cd4ec0366d8081c172cce721550d4cf5b34.
+- إضافة التحقق العقدي: 16ba017b269a56770b535b5e1daded400612cb99.
+- إدراج الاختبار العقدي في npm test: 6f5c46f1ffdf7c0401b20c3d0c5337cfc460405b.
+- تحسين توافق قراءة ملفات الاختبار مع إصدارات Android الأقدم: 285c4e2ea09d6005fbae6ecb5914137871789ada.
+- رأس فرع التطوير بعد التغييرات: 285c4e2ea09d6005fbae6ecb5914137871789ada.
+- استعلام GitHub Actions عن تشغيلات push لهذا الرأس أعاد workflow_runs فارغة. لم تُشغّل اختبارات Node أو Android instrumentation، ولم يُبنَ APK. لا توجد نتيجة نجاح مثبتة.
+- تغطية instrumentation الحالية محدودة إلى آلية النشر الحصري وكشف dangling symlink. لم تُختبر بعد واجهة Capacitor plugin كاملة، أو Android Keystore/AES-GCM read/decrypt عبر جهاز/محاكي، أو فصل BACKUP_NOT_FOUND عن RECOVERY_REQUIRED عبر استدعاء الإضافة الأصلية.
+- لم يُبنَ Windows executable ولم تُشغّل اختبارات Windows الفعلية. لم يُفعّل الترحيل، ولم تُجر عملية ترحيل على بيانات فعلية، ولم يُنشر إصدار.
+
+### 37.4 الخطوة التالية
+- مراجعة workflow triggers وأي قيود تشغيل Actions، ثم محاولة تشغيل اختبارات Node المستهدفة عبر وسيلة متاحة ومجانية دون تشغيل مسار نشر.
+- استكمال Android instrumentation لتغطية قراءة وفك التشفير وحالات BACKUP_NOT_FOUND/RECOVERY_REQUIRED والتحقق من عدم استبدال النسخة التالفة.
+- بعد ذلك فقط الانتقال إلى تشغيل Windows فعلياً. يظل الترحيل والنشر مغلقين إلى حين اكتمال التحقق وموافقة المستخدم.

@@ -331,8 +331,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             new java.util.concurrent.atomic.AtomicInteger();
         private static final java.util.concurrent.atomic.AtomicBoolean ZERO_NEXT_WRITE =
             new java.util.concurrent.atomic.AtomicBoolean();
+        private static final java.util.concurrent.atomic.AtomicBoolean FAIL_NEXT_DIRECTORY_CLOSE =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
         static void failNext(Point point) { NEXT.set(point); }
+        static void failNextDirectoryClose() { FAIL_NEXT_DIRECTORY_CLOSE.set(true); }
         static void setWriteChunkLimit(int limit) { WRITE_CHUNK_LIMIT.set(Math.max(0, limit)); }
         static void failNextWriteWithZero() { ZERO_NEXT_WRITE.set(true); }
         static int writeCalls() { return WRITE_CALLS.get(); }
@@ -340,6 +343,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             NEXT.set(null);
             WRITE_CHUNK_LIMIT.set(0);
             ZERO_NEXT_WRITE.set(false);
+            FAIL_NEXT_DIRECTORY_CLOSE.set(false);
             WRITE_CALLS.set(0);
         }
         static int openedCount() { return OPENED.get(); }
@@ -360,6 +364,13 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         static void close(FileDescriptor descriptor) throws Exception {
             Os.close(descriptor);
             CLOSED.incrementAndGet();
+        }
+
+        static void closeDirectory(FileDescriptor descriptor) throws Exception {
+            close(descriptor);
+            if (FAIL_NEXT_DIRECTORY_CLOSE.compareAndSet(true, false)) {
+                throw new java.io.IOException("injected migration backup failure: DIRECTORY_CLOSE");
+            }
         }
 
         static int write(FileDescriptor descriptor, byte[] bytes, int offset, int length) throws Exception {
@@ -527,13 +538,21 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
-    private static void syncDirectory(File dir) throws Exception {
+    static void syncDirectory(File dir) throws Exception {
         FileDescriptor directory = TestFaults.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+        Exception primary = null;
         try {
             TestFaults.fsyncDirectory(directory);
-        } finally {
-            TestFaults.close(directory);
+        } catch (Exception error) {
+            primary = error;
         }
+        try {
+            TestFaults.closeDirectory(directory);
+        } catch (Exception closeError) {
+            if (primary == null) primary = closeError;
+            else primary.addSuppressed(closeError);
+        }
+        if (primary != null) throw primary;
     }
 
     private static byte[] readStoredFile(File file) throws Exception {

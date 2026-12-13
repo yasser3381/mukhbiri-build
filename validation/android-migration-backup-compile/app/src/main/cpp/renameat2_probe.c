@@ -19,6 +19,10 @@
 static atomic_int next_rename_errno = ATOMIC_VAR_INIT(0);
 static atomic_int open_directory_handles = ATOMIC_VAR_INIT(0);
 static atomic_int next_directory_sync_eintr_count = ATOMIC_VAR_INIT(0);
+static atomic_int next_directory_sync_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_directory_close_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_file_close_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_renameat_errno = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_failNextRenameWithErrno(
@@ -166,8 +170,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
         (*env)->ReleaseStringUTFChars(env, java_source, source);
         return EINVAL;
     }
-    long result = syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE);
-    int saved = result == 0 ? 0 : errno;
+    int injected_error = atomic_exchange_explicit(&next_renameat_errno, 0, memory_order_acq_rel);
+    long result = injected_error != 0 ? -1 : syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE);
+    int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     (*env)->ReleaseStringUTFChars(env, java_target, target);
     (*env)->ReleaseStringUTFChars(env, java_source, source);
     return saved;
@@ -201,11 +206,22 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectorySyncEintrCountForTest(
                           count > 0 ? count : 0, memory_order_release);
 }
 
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectoryFaultsForTest(
+        JNIEnv *env, jclass clazz, jint sync_error, jint close_error, jint rename_error) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_directory_sync_errno, sync_error > 0 ? sync_error : 0, memory_order_release);
+    atomic_store_explicit(&next_directory_close_errno, close_error > 0 ? close_error : 0, memory_order_release);
+    atomic_store_explicit(&next_renameat_errno, rename_error > 0 ? rename_error : 0, memory_order_release);
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
+    int injected_error = atomic_exchange_explicit(&next_directory_sync_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) return injected_error;
     int simulated_eintr = atomic_exchange_explicit(
             &next_directory_sync_eintr_count, 0, memory_order_acq_rel);
     int result;
@@ -226,8 +242,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
+    int injected_error = atomic_exchange_explicit(&next_directory_close_errno, 0, memory_order_acq_rel);
     int result = close(dir_fd);
-    int saved = result == 0 ? 0 : errno;
+    int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     atomic_fetch_sub_explicit(&open_directory_handles, 1, memory_order_relaxed);
     return saved;
 }
@@ -265,6 +282,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
                           memory_order_release);
     atomic_store_explicit(&next_file_sync_errno, sync_error > 0 ? sync_error : 0, memory_order_release);
     atomic_store_explicit(&next_unlink_errno, unlink_error > 0 ? unlink_error : 0, memory_order_release);
+    atomic_store_explicit(&next_file_close_errno, 0, memory_order_release);
 }
 
 JNIEXPORT jint JNICALL
@@ -343,6 +361,13 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
 
 
 JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileCloseErrnoForTest(
+        JNIEnv *env, jclass clazz, jint error_number) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_file_close_errno, error_number > 0 ? error_number : 0, memory_order_release);
+}
+
+JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileSyncEintrCountForTest(
         JNIEnv *env, jclass clazz, jint count) {
     (void) env; (void) clazz;
@@ -375,8 +400,9 @@ JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
+    int injected_error = atomic_exchange_explicit(&next_file_close_errno, 0, memory_order_acq_rel);
     int result = close(file_fd);
-    int saved = result == 0 ? 0 : errno;
+    int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     atomic_fetch_sub_explicit(&open_file_handles, 1, memory_order_relaxed);
     return saved;
 }

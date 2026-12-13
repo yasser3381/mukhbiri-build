@@ -1360,3 +1360,40 @@
 - التغيير محصور في مستودع التحقق العام `yasser3381/mukhbiri-build` وعلى فرع `validation/daily-report-ledger-2026-12-11`.
 - لا تعديل لمستودع التطبيق الخاص أو `main`، ولا دمج PR أو توقيع أو نشر أو تفعيل ترحيل بيانات.
 
+## القسم 50 — نجاح تشغيل اختبار PluginCall المباشر على Android (13 ديسمبر 2026)
+
+### التحقق من هوية التشغيل والنسخة
+- Workflow: Android migration backup native compile and instrumentation.
+- Run ID: `49170034058`، run number 142.
+- الفرع: `validation/daily-report-ledger-2026-12-11`.
+- Head commit المؤكد من GitHub Actions API: `f4c372989a4e01b59afc1842edb4908f5ad624f7`.
+- رسالة commit: `Make plugin classification test cleanup symlink-safe`.
+- Job: `compile-android-plugin`، ID `151258445498`.
+- حالة التشغيل النهائية: `completed / success`.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49170034058
+
+### النتائج المثبتة من job logs
+- خطوة ترجمة native migration backup plugin: `success`.
+- خطوة Android filesystem instrumentation tests: `success`.
+- السجل يثبت `Starting 67 tests on emulator-5554 - 15` ثم `Finished 67 tests on emulator-5554 - 15`.
+- النتيجة النهائية للاختبارات: `BUILD SUCCESSFUL in 1m 40s`.
+- ترجمة plugin نفسها انتهت أيضاً بـ `BUILD SUCCESSFUL in 1m 12s`.
+- هذه هي أول مجموعة Android Instrumentation بعد إدخال اختبار PluginCall المباشر، وعددها 67 بدلاً من 66 في التشغيل السابق الناجح.
+
+### حدود ما يمكن إثباته من السجل
+- بيانات التشغيل تؤكد أن Run 142 اختبر commit الصحيح `f4c3729...`، وأن مجموعة الاختبارات الـ67 انتهت بنجاح.
+- سجل GitHub Actions المتاح يعرض إجمالي الاختبارات ونجاح Gradle، لكنه لا يطبع اسم `MigrationBackupPluginReadClassificationTest` كسطر مستقل؛ لذلك نسجل نجاح المجموعة كاملة مع زيادة العدد، ولا نزعم وجود سجل مستقل يحدد نتيجة كل method داخل هذا الاختبار.
+- الاختبار نفسه يستدعي `MukhbiriMigrationBackupPlugin.read(PluginCall)` الفعلية مع PluginCall subclass يلتقط resolve/reject، لكنه ليس اختبار WebView أو JavaScript bridge كاملاً.
+- السيناريوهات المغطاة في هذا الاختبار: ملف غير موجود يصنف `BACKUP_NOT_FOUND`، وsymlink لمدخل موجود يصنف `RECOVERY_REQUIRED` لا `BACKUP_NOT_FOUND`.
+- لا تزال حالات مفتاح Android Keystore المفقود مع وجود الملف، والملف التالف/فشل فك التشفير، والتحقق end-to-end من operationId وsource digest، وعدم استبدال نسخة منشورة، بحاجة إلى تغطية مستقلة.
+
+### القرار والخطوة التالية
+- لا حاجة لإعادة Run 142 أو اختبارات الأقسام السابقة على commit نفسه.
+- قبل إضافة حالات Keystore، افحص آلية alias وإعداد مفتاح الاختبار والعزل بين الاختبارات؛ لا تحذف أو تستبدل أي مفتاح قد يكون مشتركاً.
+- أضف حالات missing key وcorrupt/unreadable envelope كاختبارات مستقلة لمسار plugin الفعلي، مع توقع `RECOVERY_REQUIRED`.
+- بعد ذلك افحص مسار read/decrypt ومطابقة operationId/source digest وعدم استبدال النسخة المنشورة.
+- لا تصف ذلك بأنه end-to-end عبر Capacitor bridge قبل تشغيل WebView/bridge حقيقي.
+
+### النطاق والحماية
+- كل التغيير والتحقق في المستودع العام `yasser3381/mukhbiri-build` وعلى فرع التحقق المذكور.
+- لم يُعدّل مستودع التطبيق الخاص `yasser3381/mukhbiri` أو `main`، ولم يُدمج PR، ولم يحدث توقيع أو نشر أو ترحيل بيانات فعلية.

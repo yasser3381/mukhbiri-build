@@ -177,11 +177,8 @@ public final class MigrationBackupPluginReadClassificationTest {
                 "daily-report-migration-" + operationId + ".mgbak");
 
         byte[] encryptionKeyBytes = new byte[32];
-        byte[] wrongDecryptionKeyBytes = new byte[32];
         Arrays.fill(encryptionKeyBytes, (byte) 0x31);
-        Arrays.fill(wrongDecryptionKeyBytes, (byte) 0x62);
         SecretKey encryptionKey = new SecretKeySpec(encryptionKeyBytes, "AES");
-        SecretKey wrongDecryptionKey = new SecretKeySpec(wrongDecryptionKeyBytes, "AES");
         byte[] iv = new byte[12];
         Arrays.fill(iv, (byte) 0x19);
         byte[] associatedData = MukhbiriMigrationBackupPlugin.aad(operationId);
@@ -200,7 +197,7 @@ public final class MigrationBackupPluginReadClassificationTest {
             stored = (byte[]) encoder.invoke(null, operationId, iv, ciphertext);
             Files.write(backupEntry.toPath(), stored);
 
-            TestPlugin plugin = new TestPlugin(isolatedContext, wrongDecryptionKey, false);
+            TestPlugin plugin = new TestPlugin(isolatedContext, encryptionKey, false);
             CapturingPluginCall call = new CapturingPluginCall(options(operationId));
             plugin.read(call);
 
@@ -215,7 +212,6 @@ public final class MigrationBackupPluginReadClassificationTest {
             assertTrue(backupDirectory.delete());
             assertTrue(isolatedFiles.delete());
             Arrays.fill(encryptionKeyBytes, (byte) 0);
-            Arrays.fill(wrongDecryptionKeyBytes, (byte) 0);
             Arrays.fill(iv, (byte) 0);
             Arrays.fill(associatedData, (byte) 0);
             if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);

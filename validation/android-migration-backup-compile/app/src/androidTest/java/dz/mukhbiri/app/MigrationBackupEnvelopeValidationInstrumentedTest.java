@@ -139,8 +139,8 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     }
 
     private static String envelopeWithUnpairedSurrogate() throws Exception {
-        String source = "{\"settings\":{\"label\":\"" + '\uD800' + "\"},\"reference\":{}}";
-        String replacementEncodedSource = source.replace('\uD800', '\uFFFD');
+        String source = "{\"settings\":{\"label\":\"" + (char) 0xD800 + "\"},\"reference\":{}}";
+        String replacementEncodedSource = source.replace((char) 0xD800, (char) 0xFFFD);
         byte[] sourceBytes = replacementEncodedSource.getBytes(StandardCharsets.UTF_8);
         String sourceSha = hex(MessageDigest.getInstance("SHA-256").digest(sourceBytes));
         JSONObject unsigned = new JSONObject();

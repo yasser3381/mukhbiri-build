@@ -200,6 +200,8 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertEquals("failed create must release its kernel descriptor",
                     fdWithRootOpen, fdCount());
+            assertTrue("failed fstat must remove the newly-created entry",
+                    !root.entryExists("fstat-close.bin"));
 
             NativeDirectoryOps.setCreateFileFaultsForTest(0, 5, true);
             try {
@@ -216,6 +218,8 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertEquals("non-regular rejection must release its kernel descriptor",
                     fdWithRootOpen, fdCount());
+            assertTrue("rejected entry must be removed",
+                    !root.entryExists("non-regular-close.bin"));
         }
         assertEquals("all native file handles must return to baseline",
                 ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());

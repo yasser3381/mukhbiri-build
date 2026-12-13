@@ -362,9 +362,18 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
         const char *operation = non_regular
                 ? "created entry is not a regular file"
                 : "fstat created file failed";
-        if (close_error != 0) {
+        int cleanup_result = unlinkat(parent_fd, name, 0);
+        int cleanup_error = cleanup_result == 0 ? 0 : errno;
+        if (close_error != 0 && cleanup_error != 0) {
+            snprintf(message, sizeof(message),
+                    "%s; errno=%d; close_errno=%d; cleanup_errno=%d",
+                    operation, saved, close_error, cleanup_error);
+        } else if (close_error != 0) {
             snprintf(message, sizeof(message),
                     "%s; errno=%d; close_errno=%d", operation, saved, close_error);
+        } else if (cleanup_error != 0) {
+            snprintf(message, sizeof(message),
+                    "%s; errno=%d; cleanup_errno=%d", operation, saved, cleanup_error);
         } else {
             snprintf(message, sizeof(message), "%s; errno=%d", operation, saved);
         }

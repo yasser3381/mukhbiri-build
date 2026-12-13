@@ -236,7 +236,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
         rejectDuplicateEnvelopeKeys(text);
         JSONObject value = new JSONObject(text);
-        if (!text.equals(value.toString())) {
+        if (!text.equals(toJavaScriptCanonicalJson(value))) {
             throw new IllegalArgumentException("non-canonical migration backup envelope");
         }
         String[] requiredKeys = {"app", "format", "version", "operationId", "createdAt",
@@ -302,7 +302,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             unsigned.put("sourceBytes", source.length);
             unsigned.put("sourceSha256", sourceSha);
             unsigned.put("sourceText", sourceText);
-            String expectedEnvelopeSha = hex(sha256(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
+            String expectedEnvelopeSha = hex(sha256(toJavaScriptCanonicalJson(unsigned).getBytes(StandardCharsets.UTF_8)));
             if (!expectedEnvelopeSha.equals(envelopeShaValue)) {
                 throw new IllegalArgumentException("invalid migration envelope digest");
             }
@@ -310,6 +310,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             Arrays.fill(source, (byte) 0);
         }
         return value;
+    }
+
+    /** Match JSON.stringify escaping; Android JSONStringer additionally escapes forward slashes. */
+    private static String toJavaScriptCanonicalJson(JSONObject value) {
+        return value.toString().replace("\\/", "/");
     }
 
     /** Reject duplicate top-level envelope keys before JSONObject's last-value-wins parsing. */

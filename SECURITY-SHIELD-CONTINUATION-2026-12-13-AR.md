@@ -1431,7 +1431,7 @@
 - Job ID: `151261724105`, name: `compile-android-plugin`.
 - Head SHA المؤكد: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
 - الحالة عند التوثيق: `in_progress`.
-- setup وJava وGradle وCapacitor dependency وAndroid API 35 اكتملت بنجاح؛ خطوة ترجمة native plugin كانت لا تزال `in_progress)، ولم يبدأ المحاكي بعد.
+- setup وJava وGradle وCapacitor dependency وAndroid API 35 اكتملت بنجاح؛ خطوة ترجمة native plugin كانت لا تزال `in_progress`، ولم يبدأ المحاكي بعد.
 - رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385
 - لا تسجل نجاح الاختبارين الجديدين حتى ينتهي هذا التشغيل وتظهر نتيجة 69 اختباراً أو العدد الفعلي الذي يعلنه السجل، مع `BUILD SUCCESSFUL`.
 - التشغيلات 143–148 تخص commits وسيطة؛ لا تعتمدها بدلاً من Run 149 ولا تكررها.

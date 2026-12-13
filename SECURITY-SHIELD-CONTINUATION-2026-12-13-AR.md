@@ -681,7 +681,9 @@
 ### 29.3 commit والتحقق
 - commit المصدر: `a35231bda25584770df3c541648db2251c88b986`.
 - الملف المعدل: `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java`.
-- أطلق GitHub Actions التشغيل Run 134 ID `49158771759` على هذا commit. عند تحديث المذكرة، اكتمل إعداد Java وGradle واعتماد Capacitor ومنصة Android API 35، ونجح تجميع الإضافة الأصلية، كما نجح إعداد KVM؛ خطوة Android filesystem instrumentation قيد التنفيذ ولم تكتمل بعد. لا أسجل نجاحاً نهائياً قبل ظهور نتيجة الاختبارات.
+- أطلق GitHub Actions التشغيل Run 134 ID `49158771759` على هذا commit، واكتمل بنتيجة `success`.
+- نجحت جميع خطوات الوظيفة، بما فيها تجميع الإضافة الأصلية وإعداد KVM واختبارات Android filesystem instrumentation.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
 - رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
 - هذا تعديل ذاكرة داخلي لا يغيّر البروتوكول أو صيغة التخزين.
 
@@ -689,3 +691,38 @@
 - العمل محصور في مستودع التحقق `yasser3381/mukhbiri-build` والفرع `validation/daily-report-ledger-2026-12-11`.
 - لم أعدل مستودع التطبيق الإنتاجي، ولم أفعّل تكامل النسخ الاحتياطي، ولم أنشئ إصداراً أو أدمج فرعاً.
 - الخطوة التالية: التحقق من تشغيل CI على commit القسم 29؛ بعد نجاحه أواصل مراجعة النسخ المؤقتة المتبقية دون إعادة الاختبارات غير المتأثرة.
+
+
+
+## 30. إغلاق مسار قراءة Android وتنظيف مصفوفات JavaScript المؤقتة
+
+### 30.1 تصحيح حالة Runs السابقة
+- Run 132 ID `49157718840` وRun 133 ID `49157722729` مكتملان بنتيجة `success`، كما هو مثبت في القسم 28. لا حاجة لإعادتهما.
+- Run 134 ID `49158771759` مكتمل بنتيجة `success` على commit `a35231bda25584770df3c541648db2251c88b986`؛ نجحت جميع خطوات التجميع وAndroid filesystem instrumentation. هذا يصحح وصفه القديم في القسم 29 الذي كان يذكر أن Instrumentation ما زال جارياً.
+- Run 134: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
+
+### 30.2 مراجعة مسار الاستعادة/القراءة في Android
+- راجعت `read(PluginCall)` في `MukhbiriMigrationBackupPlugin.java`: المسار يفرض تحقق المالك، ويتحقق من صيغة operationId قبل تكوين اسم الملف.
+- يفتح مجلد النسخ الموثوق بمقبض دليل، ثم يقرأ الملف عبر عملية نسبية إلى المقبض. تنفيذ JNI يستخدم `openat` مع `O_NOFOLLOW` و`O_NONBLOCK`، ثم `fstat` لفرض أن الملف regular file وضمن حد الحجم، ويقرأ الحجم المتوقع ويتحقق من عدم وجود بايت إضافي.
+- بعد القراءة، يتحقق المسار من AES-GCM ومعرّف العملية وفك UTF-8 الصارم وبنية envelope وبصماتها. تُصفّر مصفوفتا ciphertext المقروءة وplaintext في `finally`.
+- القراءة لا تحذف النسخة ولا تعدّلها عند الفشل؛ تعيد حالة `RECOVERY_REQUIRED` وتحتفظ بالملف. كما أن عمليات `read` و`write` في الإضافة متزامنة على مستوى instance بواسطة `synchronized`.
+- لم أجد في مسار Android الذي تمت مراجعته مبرراً لتغيير إضافي أو لإعادة الاختبارات السابقة. هذا تدقيق للكود المعزول، وليس إثباتاً لتكامل الاستعادة في التطبيق الإنتاجي.
+
+### 30.3 تنظيف مصفوفات JavaScript المؤقتة
+- أظهرت مراجعة `daily-report-migration-backup.js` أن مصفوفات UTF-8 المنشأة أثناء البناء والتحقق وحساب بصمة envelope لم تكن جميعها تُصفّر صراحة.
+- أضيف `sha256Utf8` و`utf8ByteLength` بحيث تُصفّر المصفوفات المؤقتة في `finally`، كما تُصفّر مصفوفة digest بعد تحويلها إلى hex.
+- أصبح مسارا `build` و`parse` يصفّران مصفوفات source وencoded حتى عند الرفض أو الاستثناء. كما تُصفّر مصفوفة operationId العشوائية بعد تحويلها إلى نص hex.
+- لا يزيل ذلك سلاسل JavaScript أو نسخ JSON أو الذاكرة الداخلية التي يديرها محرك JavaScript/Web Crypto؛ لا أدّعي تصفير تلك الذاكرة. لم تتغير صيغة envelope أو ترتيب حقولها أو خوارزمية SHA-256 أو نتائج البيانات.
+
+### 30.4 التغيير ونتيجة CI
+- commit تعديل JavaScript: `27a575af2d03583b5cf1ec27cfaa30da072288af`.
+- الملف: `validation/daily-report-ledger/daily-report-migration-backup.js`.
+- Run 107 ID `49160392245` اكتمل بنتيجة `success` على Windows وUbuntu؛ نجحت فحوص الصياغة ومجموعة اختبارات ledger/migration/backup/journal/adapter/conflict-batch في النظامين.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49160392245
+
+### 30.5 نقطة التوقف والنطاق
+- تم إغلاق المراجعة المحددة لمسار قراءة Android وتنظيف مصفوفات JavaScript المؤقتة ضمن نسخة التحقق. لا أواصل تنظيفات ذاكرة صغيرة بلا أثر قابل للقياس أو اختبار.
+- لا يزال تكامل النسخ الاحتياطي مع ترحيل التطبيق معطلاً؛ لا يعني نجاح CI أن التطبيق الفعلي يستدعي هذه الإضافة.
+- لم يتغير مستودع التطبيق الإنتاجي `yasser3381/mukhbiri`، ولم يتم دمج PR أو إنشاء إصدار أو نشر تحديث.
+- المرحلة التالية ذات القيمة هي مراجعة نقطة الربط في مستودع التطبيق الفعلي وخطة دمج محددة، ثم اختبار Android وWindows الكاملين قبل أي نشر. لا تنفذ الدمج أو النشر دون موافقة المستخدم الصريحة.
+- آخر commit مصدر مختبر في هذه المتابعة: `27a575af2d03583b5cf1ec27cfaa30da072288af`.

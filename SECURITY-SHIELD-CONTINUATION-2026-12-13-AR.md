@@ -1426,15 +1426,14 @@
 - أعيد فحص `getOrCreateKey()` لضمان أن فحص alias وقراءة المفتاح وبناء KeyGenParameterSpec تستخدم alias المختار نفسه.
 - آخر commit على الفرع وقت التوثيق: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
 
-### حالة CI — قيد التشغيل
-- التشغيل الأحدث المطابق لآخر commit: Run 149، ID `49171058385`.
-- Job ID: `151261724105`, name: `compile-android-plugin`.
-- Head SHA المؤكد: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
-- الحالة عند التوثيق: `in_progress`.
-- setup وJava وGradle وCapacitor dependency وAndroid API 35 اكتملت بنجاح؛ خطوة ترجمة native plugin كانت لا تزال `in_progress`، ولم يبدأ المحاكي بعد.
-- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385
-- لا تسجل نجاح الاختبارين الجديدين حتى ينتهي هذا التشغيل وتظهر نتيجة 69 اختباراً أو العدد الفعلي الذي يعلنه السجل، مع `BUILD SUCCESSFUL`.
-- التشغيلات 143–148 تخص commits وسيطة؛ لا تعتمدها بدلاً من Run 149 ولا تكررها.
+### حالة CI — إعادة المحاولة بعد تحديد سبب الفشل
+- Run 149، ID `49171058385`، Job ID `151261724105`، كان على Head SHA `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3` وانتهى بالفشل أثناء ترجمة الاعتماديات.
+- سجل الفشل يثبت HTTP `429 Too Many Requests` من Maven Central عند تنزيل عدة اعتماديات (منها jose4j وslf4j وGson وKotlin stdlib وASM وJDOM). Gradle نفذ 4 محاولات ثم توقف؛ لم تبدأ خطوة KVM ولا Android emulator tests. هذا فشل تنزيل خارجي مؤقت، وليس دليلاً على فشل compile للشيفرة أو فشل الاختبارين.
+- Run 148، ID `49171016930`، commit `7eb247cc8ff4be5d34911215ffc0148694075cb3`، نجح: compile وKVM وAndroid instrumentation كلها success، والسجل يثبت `Starting 69 tests` و`Finished 69 tests` و`BUILD SUCCESSFUL`. لكنه commit أسبق من آخر تصحيح getExistingKey/alias، لذلك لا يحل محل التحقق النهائي من HEAD الأحدث.
+- استخدمت إجراء إعادة تشغيل المهمة الفاشلة فقط على Job `151261724105` لتفادي إعادة أي مهام ناجحة؛ طلب إعادة التشغيل قُبل من GitHub.
+- تابع حالة إعادة المحاولة من صفحة Run 149: https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385
+- لا تعتمد التحقق النهائي حتى تظهر محاولة إعادة التشغيل على نفس HEAD `cf94a4f0...` وتنجح الترجمة والاختبارات، مع العدد الفعلي و`BUILD SUCCESSFUL`.
+- التشغيلات 143–148 لا تُعاد؛ Run 148 محفوظ كدليل نجاح 69 اختباراً على commit سابق فقط.
 
 ### حدود التغطية
 - اختبار المفتاح المفقود يستعمل alias عشوائياً غير موجود فعلياً في AndroidKeyStore، لكنه لا يحذف alias الإنتاج.

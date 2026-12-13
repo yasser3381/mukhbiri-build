@@ -158,12 +158,18 @@ final class NativeDirectoryOps {
     }
     static void setFileCloseErrnoForTest(int errno) { nativeSetFileCloseErrnoForTest(errno); }
     static void setReadCloseErrnoForTest(int errno) { nativeSetReadCloseErrnoForTest(errno); }
+    static void setCreateFileFaultsForTest(int fstatErrno, int closeErrno,
+            boolean forceNonRegular) {
+        nativeSetCreateFileFaultsForTest(fstatErrno, closeErrno, forceNonRegular);
+    }
 
     private static IOException error(String operation, int errno) {
         return new IOException(operation + " failed; errno=" + errno);
     }
 
     private static native int nativeCreateFileAt(int parentFd, String name, int mode);
+    private static native void nativeSetCreateFileFaultsForTest(
+            int fstatErrno, int closeErrno, boolean forceNonRegular);
     private static native int nativeWriteFully(int fileFd, byte[] data);
     private static native int nativeSyncFile(int fileFd);
     private static native void nativeSetFileSyncEintrCountForTest(int count);

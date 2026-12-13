@@ -175,6 +175,55 @@ public final class MigrationBackupFileOpsProbeTest {
                 + " file_fd_baseline_restored=pass");
     }
 
+    @Test
+    public void createFilePreservesPrimaryAndCloseErrorsWithoutLeakingDescriptor() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File anchor = new File(context.getCacheDir(), "create-close-" + UUID.randomUUID());
+        assertTrue(anchor.mkdir());
+        int fdBaseline = fdCount();
+        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
+            int fdWithRootOpen = fdCount();
+            NativeDirectoryOps.setCreateFileFaultsForTest(5, 5, false);
+            try {
+                root.createFile("fstat-close.bin", 0600);
+                throw new AssertionError("injected fstat and close errors must be surfaced");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("fstat created file failed"));
+                assertTrue(expected.getMessage().contains("errno=5"));
+                assertTrue(expected.getMessage().contains("close_errno=5"));
+            } finally {
+                NativeDirectoryOps.setCreateFileFaultsForTest(0, 0, false);
+            }
+            assertEquals("failed create must not leak an owned file handle",
+                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+            assertEquals("failed create must release its kernel descriptor",
+                    fdWithRootOpen, fdCount());
+
+            NativeDirectoryOps.setCreateFileFaultsForTest(0, 5, true);
+            try {
+                root.createFile("non-regular-close.bin", 0600);
+                throw new AssertionError("non-regular rejection and close error must be surfaced");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("not a regular file"));
+                assertTrue(expected.getMessage().contains("errno=22"));
+                assertTrue(expected.getMessage().contains("close_errno=5"));
+            } finally {
+                NativeDirectoryOps.setCreateFileFaultsForTest(0, 0, false);
+            }
+            assertEquals("non-regular rejection must not leak an owned handle",
+                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+            assertEquals("non-regular rejection must release its kernel descriptor",
+                    fdWithRootOpen, fdCount());
+        }
+        assertEquals("all native file handles must return to baseline",
+                ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals("all kernel descriptors must return to baseline",
+                fdBaseline, fdCount());
+        assertTrue(anchor.delete());
+    }
+
     private static boolean createOversizedAndCheck(NativeDirectoryOps.DirectoryHandle root,
             File anchor) throws Exception {
         File oversized = new File(anchor, "oversized.bin");

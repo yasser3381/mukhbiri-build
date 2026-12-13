@@ -22,6 +22,9 @@ static atomic_int next_directory_sync_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_directory_sync_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_directory_close_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_close_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_create_fstat_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_create_close_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_create_non_regular = ATOMIC_VAR_INIT(0);
 static atomic_int next_renameat_errno = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
@@ -294,6 +297,24 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
     atomic_store_explicit(&next_file_close_errno, 0, memory_order_release);
 }
 
+static void throw_create_file_error(JNIEnv *env, const char *message) {
+    jclass exception_class = (*env)->FindClass(env, "java/io/IOException");
+    if (exception_class != NULL) (*env)->ThrowNew(env, exception_class, message);
+}
+
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetCreateFileFaultsForTest(
+        JNIEnv *env, jclass clazz, jint fstat_error, jint close_error,
+        jboolean force_non_regular) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_create_fstat_errno,
+            fstat_error > 0 ? fstat_error : 0, memory_order_release);
+    atomic_store_explicit(&next_create_close_errno,
+            close_error > 0 ? close_error : 0, memory_order_release);
+    atomic_store_explicit(&next_create_non_regular,
+            force_non_regular ? 1 : 0, memory_order_release);
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
         JNIEnv *env, jclass clazz, jint parent_fd, jstring java_name, jint mode) {
@@ -308,22 +329,53 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
     int fd = openat(parent_fd, name,
                     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                     (mode_t) mode);
-    int saved = fd < 0 ? errno : 0;
-    if (fd >= 0) {
-        struct stat st;
-        if (fstat(fd, &st) != 0) {
-            saved = errno;
-            close(fd);
-            fd = -1;
-        } else if (!S_ISREG(st.st_mode)) {
-            saved = EINVAL;
-            close(fd);
-            fd = -1;
-        }
+    if (fd < 0) {
+        int open_error = errno;
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        return -open_error;
     }
+
+    struct stat st;
+    int injected_fstat_error = atomic_exchange_explicit(
+            &next_create_fstat_errno, 0, memory_order_acq_rel);
+    int force_non_regular = atomic_exchange_explicit(
+            &next_create_non_regular, 0, memory_order_acq_rel);
+    int saved = injected_fstat_error;
+    int non_regular = 0;
+    if (saved == 0 && fstat(fd, &st) != 0) {
+        saved = errno;
+    } else if (saved == 0 && (force_non_regular || !S_ISREG(st.st_mode))) {
+        saved = EINVAL;
+        non_regular = 1;
+    }
+
+    if (saved != 0) {
+        /* close(2) is attempted exactly once; never retry a failed close. */
+        int close_result = close(fd);
+        int close_error = close_result == 0 ? 0 : errno;
+        int injected_close_error = atomic_exchange_explicit(
+                &next_create_close_errno, 0, memory_order_acq_rel);
+        if (close_error == 0 && injected_close_error != 0) {
+            close_error = injected_close_error;
+        }
+        char message[160];
+        const char *operation = non_regular
+                ? "created entry is not a regular file"
+                : "fstat created file failed";
+        if (close_error != 0) {
+            snprintf(message, sizeof(message),
+                    "%s; errno=%d; close_errno=%d", operation, saved, close_error);
+        } else {
+            snprintf(message, sizeof(message), "%s; errno=%d", operation, saved);
+        }
+        (*env)->ReleaseStringUTFChars(env, java_name, name);
+        throw_create_file_error(env, message);
+        return -1;
+    }
+
     (*env)->ReleaseStringUTFChars(env, java_name, name);
-    if (fd >= 0) atomic_fetch_add_explicit(&open_file_handles, 1, memory_order_relaxed);
-    return fd < 0 ? -saved : fd;
+    atomic_fetch_add_explicit(&open_file_handles, 1, memory_order_relaxed);
+    return fd;
 }
 
 JNIEXPORT jint JNICALL

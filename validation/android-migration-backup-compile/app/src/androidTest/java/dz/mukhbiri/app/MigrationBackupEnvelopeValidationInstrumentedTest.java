@@ -34,7 +34,7 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     @Test
     public void rejectsNonCanonicalEscapingOfJavaScriptGoldenEnvelope() throws Exception {
         String golden = javaScriptGoldenEnvelope();
-        assertRejected(golden.replace("\\u00e9", "é"));
+        assertRejected(golden.replace("é", "\\u00e9"));
     }
 
     @Test
@@ -110,14 +110,8 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     }
 
     private static String javaScriptGoldenEnvelope() {
-        return "{\\"app\\":\\"mukhbiri\\",\\"format\\":\\"mukhbiri-daily-report-migration-backup\\","
-                + "\\"version\\":1,\\"operationId\\":\\"0123456789abcdef0123456789abcdef\\","
-                + "\\"createdAt\\":\\"2026-12-13T00:00:00.000Z\\",\\"sourceEncoding\\":\\"utf-8\\","
-                + "\\"sourceBytes\\":73,\\"sourceSha256\\":\\"f54d424f2904ca23188c17a9722ee7951d78e8582b4f1586526e52a49a4d1a5e\\","
-                + "\\"sourceText\\":\\"{\\\\"settings\\\\":{\\\\"label\\\\":\\\\"é/雪\\\\","
-                + "\\\\"quote\\\\":\\\\"\\\\\\\\"\\\\",\\\\"line\\\\":\\\\"a\\\\nb\\\\"},"
-                + "\\\\"reference\\\\":{}}\\","
-                + "\\"envelopeSha256\\":\\"0fbb9942d53c1b3769a19fcee6e26eff59a137a68998005d2ba1ab5bc5f4517c\\"}";
+        // Fixed output of JSON.stringify; digest values cover the exact UTF-8 bytes.
+        return "{\"app\":\"mukhbiri\",\"format\":\"mukhbiri-daily-report-migration-backup\",\"version\":1,\"operationId\":\"0123456789abcdef0123456789abcdef\",\"createdAt\":\"2026-12-13T00:00:00.000Z\",\"sourceEncoding\":\"utf-8\",\"sourceBytes\":73,\"sourceSha256\":\"f54d424f2904ca23188c17a9722ee7951d78e8582b4f1586526e52a49a4d1a5e\",\"sourceText\":\"{\\\"settings\\\":{\\\"label\\\":\\\"é/雪\\\",\\\"quote\\\":\\\"\\\\\\\"\\\",\\\"line\\\":\\\"a\\\\nb\\\"},\\\"reference\\\":{}}\",\"envelopeSha256\":\"0fbb9942d53c1b3769a19fcee6e26eff59a137a68998005d2ba1ab5bc5f4517c\"}";
     }
 
     private static String validEnvelope() throws Exception {

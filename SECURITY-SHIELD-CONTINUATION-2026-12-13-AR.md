@@ -1521,3 +1521,50 @@
 ### حدود الحماية
 - كل التغييرات في المستودع العام yasser3381/mukhbiri-build وعلى فرع التحقق.
 - لم يتغير المستودع الخاص yasser3381/mukhbiri أو main، ولم يحدث دمج أو توقيع أو نشر أو تفعيل ترحيل فعلي.
+
+
+## القسم 54 — إغلاق تحقق القراءة وتحديد بوابة الكتابة المتكاملة (14 ديسمبر 2026)
+
+### 54.1 نتيجة Run 151 النهائية
+- المستودع: `yasser3381/mukhbiri-build` العام.
+- الفرع: `validation/daily-report-ledger-2026-12-11`.
+- HEAD المختبر: `453cdb1b3c6742a071eb7c7bd945bd6bacbf76ad`.
+- Run 151: https://github.com/yasser3381/mukhbiri-build/actions/runs/49175032827
+- Job `compile-android-plugin`: `151274443723`، النتيجة `completed / success`.
+- ترجمة native plugin: `BUILD SUCCESSFUL`.
+- Android emulator API 35: `Starting 71 tests` ثم `Finished 71 tests`، ثم `BUILD SUCCESSFUL in 1m 7s`.
+- بذلك ثبت نجاح المجموعة ذات الـ71 اختباراً على HEAD أعلاه. لا حاجة لإعادة Run 151 أو الاختبارات الـ69 السابقة على commits نفسها.
+
+### 54.2 ما أصبح مثبتاً على مسار read داخل PluginCall
+- `readClassifiesOnlyMissingEntryAsBackupNotFound`: مدخل مفقود يصنف `BACKUP_NOT_FOUND`.
+- حالة symlink لمدخل موجود تصنف `RECOVERY_REQUIRED`، ولا تخلط بين المدخل غير الآمن والملف المفقود.
+- `readClassifiesExistingBackupWithMissingKeystoreKeyAsRecoveryRequired`: ملف موجود مع alias غير موجود يصنف `RECOVERY_REQUIRED`، مع بقاء بايتات الملف.
+- `readClassifiesAuthenticatedCiphertextTamperingAsRecoveryRequired`: فشل مصادقة AES-GCM يصنف `RECOVERY_REQUIRED`، مع الاحتفاظ بالملف.
+- `readReturnsOnlyValidatedEnvelopeAfterAuthenticatedDecryption`: نجاح القراءة بعد فك AES-GCM والتحقق من الغلاف ومعرّف العملية وبصمات المصدر والغلاف.
+- `readRejectsAuthenticatedEnvelopeWithSourceDigestMismatch`: رفض غلاف اجتاز مصادقة GCM لكن بصمة المصدر فيه غير مطابقة.
+- الاختباران الأخيران يستخدمان بيانات ومفاتيح محلية معزولة؛ لا يلمسان مفتاح Keystore الإنتاجي.
+
+### 54.3 مراجعة الفجوات — لا نكرر ما ثبت
+بعد فحص `read()` و`validateEnvelope()` ومسار النشر `writeExclusiveDurableAndReadBack()` وملفات Instrumentation الحالية، تكون النتيجة:
+- تحقق read/decrypt والتحقق من sourceBytes وsourceSha256 وenvelopeSha256 موجود الآن على مستوى PluginCall.
+- رفض operationId المتوقع مطبق في `validateEnvelope(text, expectedOperationId)`، وAAD مرتبط بمعرّف العملية؛ لكن لا يوجد ضمن اختبار PluginCall الحالي سيناريو صريح يمرر طلباً بمعرّف مختلف عن هوية النسخة المشفرة. يلزم اختبار واحد موجه فقط إذا لم تكن تغطية مماثلة في مجموعة envelope/filesystem الحالية كافية.
+- اختبارات filesystem السابقة تثبت خصائص `renameat2(RENAME_NOREPLACE)` والسباق وعدم استبدال الهدف على مستوى العمليات الأصلية. لكنها لا تستدعي `write(PluginCall)` الفعلية للتحقق من السلوك الكامل مع إنشاء مفتاح Keystore، والتحقق بعد الكتابة، ثم القراءة.
+- لذلك الفجوة العملية الرئيسية المتبقية في هذا المسار ليست مزيداً من اختبارات read الصغيرة؛ بل اختبار PluginCall متكامل ومحدود لـ write ثم read، يتضمن محاولة نشر ثانية لنفس operationId ويثبت أن النسخة الأولى لا تُستبدل وأن بايتاتها تبقى كما هي.
+- هذا الاختبار يجب أن يستخدم alias عشوائياً خاصاً بالاختبار، ومجلد cache مؤقتاً، وتنظيفاً صريحاً للمفتاح الاختباري وحده. يحظر حذف alias الإنتاج أو أي بيانات مستخدم.
+- لم يُشغّل WebView/JavaScript bridge حقيقياً؛ لذلك لا نصف الاختبارات الحالية بأنها end-to-end عبر Capacitor bridge.
+- لا توجد محاكاة فقدان طاقة/إعادة تشغيل فعلية؛ نتائج filesystem probe السابقة تغطي انقطاعات منطقية فقط.
+
+### 54.4 قرار منع الدوران
+- أُغلقت الآن فجوة read/decrypt التي كانت سبباً في سلسلة الاختبارات الأخيرة.
+- لا نضيف حالات منفردة مكررة ولا نعيد 71 اختباراً على HEAD نفسه.
+- الخطوة التقنية التالية المحددة: تصميم وتنفيذ اختبار PluginCall واحد لدورة write/read مع alias معزول، وإثبات no-replace عند تكرار operationId. قبل التنفيذ، تُراجع صلاحية `requireOwner` ووسيلة عزل المفتاح والتنظيف في TestPlugin؛ إذا تعذر ذلك دون تعديل غير آمن، يسجل العائق بدلاً من تخفيف الحماية.
+- بعد نجاح هذه البوابة، ننتقل مباشرة إلى دمج التحقق مع مصدر التطبيق الخاص على فرع التطوير، ثم regression Android/Windows، ثم مراجعة جاهزية الإصدار. لا نواصل التوسع في harness بعد إغلاق هذه المتطلبات.
+
+### 54.5 حدود الإصدار
+- جميع نتائج هذا القسم تخص harness العام فقط.
+- لم يُعدّل `yasser3381/mukhbiri` الخاص، ولم يتغير `main`، ولم يدمج PR.
+- لم يُفعّل تكامل النسخ الاحتياطي/الترحيل، ولم يُبنَ APK أو Windows installer نهائي، ولم يحدث توقيع أو اختبار تحديث أو نشر.
+- نجاح Run 151 لا يعني أن الإصدار جاهز للتوزيع.
+
+### نقطة الاستئناف
+ابدأ من HEAD `453cdb1b3c6742a071eb7c7bd945bd6bacbf76ad` على فرع التحقق. لا تكرر Run 151. افحص أولاً TestPlugin و`requireOwner` وآلية keyAlias الاختبارية، ثم نفذ اختبار write/read/no-replace واحداً متكاملاً فقط إذا أمكن عزله بأمان.

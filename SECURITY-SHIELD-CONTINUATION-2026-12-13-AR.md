@@ -1279,3 +1279,44 @@
 - لم يتم تفعيل ترحيل بيانات فعلية.
 - تبقى الحاجة لاختبارات مباشرة لمسار Capacitor PluginCall ولتمييز `BACKUP_NOT_FOUND` عن `RECOVERY_REQUIRED`، ثم اختبارات end-to-end لفك التشفير ومطابقة operationId/source digest وعدم استبدال النسخة الموجودة.
 
+## القسم 48 — نجاح إصلاح ترجمة JNI ونتائج Android Instrumentation (13 ديسمبر 2026)
+
+### تشغيل Android compile وinstrumentation
+- Workflow: Android migration backup native compile and instrumentation.
+- Run ID: `49166910105`, run number 140.
+- Job ID: `151248464740`, conclusion: `success`.
+- Commit المختبر: `f97083e993e508177b3672cb67fd78960a8db5f1`.
+- ترجمة `compileDebugJavaWithJavac` نجحت بعد إضافة `throws IOException` إلى تصريح JNI في Java.
+- خطوة المحاكي أكملت 66 اختباراً على Android 15:
+  `Starting 66 tests` ثم `Finished 66 tests`.
+- النتيجة النهائية: `BUILD SUCCESSFUL in 1m 28s`.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49166910105
+
+### تشغيل فحص نظام الملفات المستقل
+- Workflow: Android migration backup directory filesystem probe.
+- Run ID: `49166910109`, run number 29.
+- Job ID: `151248464606`, conclusion: `success`.
+- النتيجة النهائية للـ job: `success`.
+- أكد السجل:
+  - `PROBE_PASS`: إنشاء المجلد حصرياً، سباق الإنشاء بفائز واحد، fsync للملف، rename، fsync لمجلد السجل والجذر، ورفض dangling symlink.
+  - `PROBE_EXTENDED_PASS`: رفض الحالات غير المكتملة والمدخلات غير المتوقعة، حارس symlink للمكونات، عدم استبدال payload موجود مع بقاء بايتاته، وفحص حالات الانقطاع المنطقي.
+  - ثبات مرجع directory FD عند إعادة تسمية المجلد الأب واستبدال المسار، وإنشاء الطفل في inode الأصلي دون المساس بالمسار البديل.
+  - سباق `renameat2`: فائز واحد ونتيجة `EEXIST` للطرف الآخر مع بقاء مصدر الخاسر وبايتات الهدف مطابقة للفائز.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49166910109
+
+### حدود الاستنتاج
+- حالات الانقطاع التي اختُبرت هي حالات crash منطقية داخل البروتوكول؛ السجل يصرح صراحةً بأن اختبار power loss أو reboot الفعلي `not_run`. لا نعتبر ذلك تغطية لفقدان الطاقة الفعلي.
+- نجاح 66 اختباراً يثبت نجاح مجموعة Instrumentation الموجودة في harness العام، ولا يثبت بمفرده تكامل Capacitor PluginCall أو دورة read/decrypt كاملة عبر التطبيق الخاص.
+- تحذيرات emulator console وSELinux الظاهرة في السجل لم تمنع نجاح الاختبارات؛ لا تُصنف كفشل اختبار.
+
+### الخطوة التالية — لا تكرار
+- لا تعاد هذه التشغيلات على commit نفسه.
+- انتقل إلى فحص اختبار مباشر لطبقة `MukhbiriMigrationBackupPlugin.read()` ونتيجة `PluginCall`، مع إثبات أن ENOENT فقط يصبح `BACKUP_NOT_FOUND` وأن symlink/permission/I/O/key/corrupt-envelope تظل `RECOVERY_REQUIRED`.
+- افحص أولاً ما إذا كان harness الحالي يستطيع إنشاء `PluginCall` أو mock له؛ لا تضف اختباراً شكلياً لا يستدعي مسار plugin الفعلي.
+- بعد ذلك اختبر القراءة وفك التشفير ومطابقة operationId وsource digest، ورفض العبث وعدم استبدال نسخة منشورة.
+- لا تخلط هذا الاختبار مع اختبار directory probe المستقل، ولا تدّع end-to-end قبل تحقق المسار كله.
+
+### النطاق
+- كل العمل في هذا القسم يخص `yasser3381/mukhbiri-build` وفرع `validation/daily-report-ledger-2026-12-11`.
+- لا تعديل لمستودع التطبيق الخاص أو `main`، ولا دمج PR، ولا توقيع أو نشر، ولا تفعيل ترحيل بيانات فعلية.
+

@@ -1242,3 +1242,40 @@
 - الاختبار الجديد يختبر native descriptor-relative read والتصنيف؛ لا يدعي اختباراً كاملاً عبر PluginCall/Capacitor bridge حتى الآن. يجب عدم المبالغة في وصف التغطية.
 - يلزم بعد نجاح CI مراجعة logs ونتيجة الاختبارات، ثم التفكير في اختبار إضافي لعقد PluginCall إن كانت بيئة harness تسمح باختبار plugin call الفعلي.
 - لم تُعدل ملفات المستودع الخاص أو أي بيانات إنتاج؛ التعديلات الثلاثة في مستودع التحقق العام فقط. لا main/merge/release/signing/publish، ولا تفعيل migration.
+
+## القسم 47 — تصحيح تصريح الاستثناء في واجهة JNI بعد فشل الترجمة (13 ديسمبر 2026)
+
+### فحص التشغيل السابق
+- Workflow: Android migration backup native compile and instrumentation.
+- Run ID: `49166081418`, run number 139.
+- Commit الذي اختُبر: `9c98f5c5141c6129620330c7b8125d5436b17a09`.
+- انتهى الـ job `compile-android-plugin` بالفشل؛ لم تبدأ خطوة KVM أو Android instrumentation.
+- فحصت سجل الـ job كاملاً، وتكرر الخطأ نفسه في محاولات Gradle الأربع:
+  `NativeDirectoryOps.java:65: exception IOException is never thrown in body of corresponding try statement`.
+- هذا فشل ترجمة Java حقيقي، وليس فشل شبكة أو throttling؛ لذلك لم يكن تكرار التشغيل على commit نفسه مفيداً.
+
+### السبب المثبت
+- دالة JNI `nativeReadFileAt` في `renameat2_probe.c` تستخدم `ThrowNew` لرمي `java.io.IOException` عند فشل `openat` وعند بقية أخطاء القراءة.
+- لكن التصريح Java للدالة native لم يكن يعلن `throws IOException`.
+- نتيجة ذلك رفض مترجم Java كتلة `catch (IOException)` في `readFileAt()` باعتبار أن جسم `try` لا يرمي استثناءً checked معلناً.
+
+### الإصلاح المحدود
+- الملف المعدل في مستودع التحقق العام فقط:
+  `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/NativeDirectoryOps.java`.
+- أُضيف `throws IOException` إلى تصريح `nativeReadFileAt(int dirFd, String name, int maxBytes)`.
+- لم يتغير منطق JNI أو تصنيف ENOENT أو معالجة symlink؛ التعديل يجعل عقد Java متوافقاً مع الاستثناء الذي يرميه JNI فعلياً.
+- commit الإصلاح: `f97083e993e508177b3672cb67fd78960a8db5f1`.
+- blob الجديد: `3d9381c2ee8822c0f5cdc8ced44f05782c210223`.
+
+### حالة التحقق بعد الإصلاح
+- تم فحص ملف workflow `.github/workflows/android-migration-backup-compile.yml` وتأكيد أن push على فرع التحقق، عند تعديل مسارات `validation/android-migration-backup-compile/**`، يفترض أن يشغّل البناء والاختبارات.
+- الاستعلام عن runs المرتبطة بالـ commit الجديد لم يُظهر run حتى لحظة هذا التحديث؛ لذلك لا نسجل نجاح compile أو instrumentation.
+- المطلوب أولاً: التحقق من ظهور run على commit `f97083e993e508177b3672cb67fd78960a8db5f1`. إن لم يظهر، يجب تشغيل workflow من Actions باستخدام `workflow_dispatch` على فرع التحقق، لا إعادة تشغيل job القديم لأنه سيختبر commit السابق.
+- بعد ظهور التشغيل: فحص job steps والسجل، ثم تسجيل نتيجة compile وعدد Android instrumentation tests و`BUILD SUCCESSFUL` إن تحققت فعلاً.
+
+### حدود وحماية النطاق
+- التعديل محصور في `yasser3381/mukhbiri-build` وعلى فرع `validation/daily-report-ledger-2026-12-11`.
+- لم يتم تعديل مستودع التطبيق الخاص، أو `main`، أو PR، أو التوقيع أو النشر.
+- لم يتم تفعيل ترحيل بيانات فعلية.
+- تبقى الحاجة لاختبارات مباشرة لمسار Capacitor PluginCall ولتمييز `BACKUP_NOT_FOUND` عن `RECOVERY_REQUIRED`، ثم اختبارات end-to-end لفك التشفير ومطابقة operationId/source digest وعدم استبدال النسخة الموجودة.
+

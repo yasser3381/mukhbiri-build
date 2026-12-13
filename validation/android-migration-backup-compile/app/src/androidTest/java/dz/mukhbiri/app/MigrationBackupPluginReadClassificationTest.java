@@ -41,12 +41,21 @@ public final class MigrationBackupPluginReadClassificationTest {
         JSObject resolvedValue;
 
         CapturingPluginCall(JSObject options) {
-            super(null, "MukhbiriMigrationBackup", "test-callback", "read", options);
+            this("read", options);
+        }
+
+        CapturingPluginCall(String methodName, JSObject options) {
+            super(null, "MukhbiriMigrationBackup", "test-callback", methodName, options);
         }
 
         @Override
         public void resolve(JSObject data) {
             resolvedValue = data;
+        }
+
+        @Override
+        public void reject(String message) {
+            resolvedCode = "REJECTED";
         }
 
         @Override
@@ -333,6 +342,68 @@ public final class MigrationBackupPluginReadClassificationTest {
             Arrays.fill(associatedData, (byte) 0);
             Files.deleteIfExists(backupEntry.toPath());
             assertTrue(backupDirectory.delete());
+            assertTrue(isolatedFiles.delete());
+        }
+    }
+
+
+    @Test
+    public void writeThenReadUsesExclusivePublicationWithoutReplacingExistingBackup() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File isolatedFiles = new File(target.getCacheDir(), "plugin-write-read-" + UUID.randomUUID());
+        assertTrue("isolated files root must be created", isolatedFiles.mkdirs());
+        Context isolatedContext = new ContextWrapper(target) {
+            @Override public File getFilesDir() { return isolatedFiles; }
+        };
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        String isolatedAlias = "mukhbiri.test.write." + UUID.randomUUID().toString().replace("-", "");
+        String envelope = createValidEnvelope(operationId);
+        File backupDirectory = new File(isolatedFiles, "mukhbiri-migration-backups");
+        File backupEntry = new File(backupDirectory, "daily-report-migration-" + operationId + ".mgbak");
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        assertTrue("test alias must be absent before write", !keyStore.containsAlias(isolatedAlias));
+        byte[] firstPublishedBytes = null;
+        try {
+            TestPlugin plugin = new TestPlugin(isolatedContext, null, isolatedAlias);
+
+            JSObject writeOptions = new JSObject();
+            writeOptions.put("data", envelope);
+            CapturingPluginCall firstWrite = new CapturingPluginCall("write", writeOptions);
+            plugin.write(firstWrite);
+            assertNotNull("first write must resolve", firstWrite.resolvedValue);
+            assertEquals("true", String.valueOf(firstWrite.resolvedValue.get("ok")));
+            assertEquals("true", String.valueOf(firstWrite.resolvedValue.get("verified")));
+            assertEquals(operationId, firstWrite.resolvedValue.getString("operationId"));
+            assertTrue("published backup must exist", backupEntry.isFile());
+            firstPublishedBytes = Files.readAllBytes(backupEntry.toPath());
+
+            CapturingPluginCall secondWrite = new CapturingPluginCall("write", writeOptions);
+            plugin.write(secondWrite);
+            assertEquals("REJECTED", secondWrite.resolvedCode);
+            assertTrue("second write must not replace the published bytes",
+                    Arrays.equals(firstPublishedBytes, Files.readAllBytes(backupEntry.toPath())));
+
+            CapturingPluginCall readCall = new CapturingPluginCall(options(operationId));
+            plugin.read(readCall);
+            assertNotNull("read after write must resolve", readCall.resolvedValue);
+            assertEquals("true", String.valueOf(readCall.resolvedValue.get("ok")));
+            assertEquals(operationId, readCall.resolvedValue.getString("operationId"));
+            assertEquals(envelope, readCall.resolvedValue.getString("data"));
+            assertTrue("read must leave the published backup unchanged",
+                    Arrays.equals(firstPublishedBytes, Files.readAllBytes(backupEntry.toPath())));
+        } finally {
+            Files.deleteIfExists(backupEntry.toPath());
+            if (backupDirectory.exists()) {
+                String[] remaining = backupDirectory.list();
+                assertTrue("temporary publication files must be cleaned",
+                        remaining != null && remaining.length == 0);
+                assertTrue(backupDirectory.delete());
+            }
+            KeyStore cleanupStore = KeyStore.getInstance("AndroidKeyStore");
+            cleanupStore.load(null);
+            if (cleanupStore.containsAlias(isolatedAlias)) cleanupStore.deleteEntry(isolatedAlias);
+            if (firstPublishedBytes != null) Arrays.fill(firstPublishedBytes, (byte) 0);
             assertTrue(isolatedFiles.delete());
         }
     }

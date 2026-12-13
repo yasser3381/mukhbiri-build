@@ -20,6 +20,13 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.UUID;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /** Exercises the actual plugin read() method and captures its PluginCall result. */
 @RunWith(AndroidJUnit4.class)
@@ -47,14 +54,29 @@ public final class MigrationBackupPluginReadClassificationTest {
 
     private static final class TestPlugin extends MukhbiriMigrationBackupPlugin {
         private final Context context;
+        private final SecretKey testKey;
+        private final boolean missingKey;
 
         TestPlugin(Context context) {
+            this(context, null, false);
+        }
+
+        TestPlugin(Context context, SecretKey testKey, boolean missingKey) {
             this.context = context;
+            this.testKey = testKey;
+            this.missingKey = missingKey;
         }
 
         @Override
         public Context getContext() {
             return context;
+        }
+
+        @Override
+        SecretKey getExistingKey() throws Exception {
+            if (missingKey) throw new IllegalStateException("RECOVERY_REQUIRED: isolated test key missing");
+            if (testKey == null) throw new IllegalStateException("test key not configured");
+            return testKey;
         }
     }
 
@@ -104,6 +126,100 @@ public final class MigrationBackupPluginReadClassificationTest {
             if (symlinkTarget.exists()) assertTrue(symlinkTarget.delete());
             if (backupDirectory.exists()) assertTrue(backupDirectory.delete());
             assertTrue(isolatedFiles.delete());
+        }
+    }
+
+
+    @Test
+    public void readClassifiesExistingBackupWithMissingKeystoreKeyAsRecoveryRequired() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File isolatedFiles = new File(target.getCacheDir(), "plugin-missing-key-" + UUID.randomUUID());
+        assertTrue("isolated files root must be created", isolatedFiles.mkdirs());
+        Context isolatedContext = new ContextWrapper(target) {
+            @Override public File getFilesDir() { return isolatedFiles; }
+        };
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File backupDirectory = new File(isolatedFiles, "mukhbiri-migration-backups");
+        assertTrue(backupDirectory.mkdirs());
+        File backupEntry = new File(backupDirectory,
+                "daily-report-migration-" + operationId + ".mgbak");
+        byte[] existingBytes = new byte[] { 0x4d, 0x47, 0x42, 0x4b, 0x01, 0x22, 0x33 };
+        Files.write(backupEntry.toPath(), existingBytes);
+        TestPlugin plugin = new TestPlugin(isolatedContext, null, true);
+        try {
+            CapturingPluginCall call = new CapturingPluginCall(options(operationId));
+            plugin.read(call);
+            assertEquals("RECOVERY_REQUIRED", call.resolvedCode);
+            assertNotNull(call.resolvedData);
+            assertEquals("RECOVERY_REQUIRED", call.resolvedData.getString("state"));
+            assertEquals("BACKUP_READ_OR_KEY_FAILURE", call.resolvedData.getString("errorCode"));
+            assertTrue("existing backup must be retained", Arrays.equals(existingBytes,
+                    Files.readAllBytes(backupEntry.toPath())));
+        } finally {
+            Files.deleteIfExists(backupEntry.toPath());
+            assertTrue(backupDirectory.delete());
+            assertTrue(isolatedFiles.delete());
+        }
+    }
+
+    @Test
+    public void readClassifiesAuthenticatedCiphertextTamperingAsRecoveryRequired() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File isolatedFiles = new File(target.getCacheDir(), "plugin-corrupt-backup-" + UUID.randomUUID());
+        assertTrue("isolated files root must be created", isolatedFiles.mkdirs());
+        Context isolatedContext = new ContextWrapper(target) {
+            @Override public File getFilesDir() { return isolatedFiles; }
+        };
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File backupDirectory = new File(isolatedFiles, "mukhbiri-migration-backups");
+        assertTrue(backupDirectory.mkdirs());
+        File backupEntry = new File(backupDirectory,
+                "daily-report-migration-" + operationId + ".mgbak");
+
+        byte[] encryptionKeyBytes = new byte[32];
+        byte[] wrongDecryptionKeyBytes = new byte[32];
+        Arrays.fill(encryptionKeyBytes, (byte) 0x31);
+        Arrays.fill(wrongDecryptionKeyBytes, (byte) 0x62);
+        SecretKey encryptionKey = new SecretKeySpec(encryptionKeyBytes, "AES");
+        SecretKey wrongDecryptionKey = new SecretKeySpec(wrongDecryptionKeyBytes, "AES");
+        byte[] iv = new byte[12];
+        Arrays.fill(iv, (byte) 0x19);
+        byte[] associatedData = MukhbiriMigrationBackupPlugin.aad(operationId);
+        byte[] ciphertext = null;
+        byte[] stored = null;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey, new GCMParameterSpec(128, iv));
+            cipher.updateAAD(associatedData);
+            ciphertext = cipher.doFinal("authenticated test payload".getBytes(StandardCharsets.UTF_8));
+            ciphertext[ciphertext.length - 1] ^= 0x01;
+
+            Method encoder = MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
+                    "encodeStored", String.class, byte[].class, byte[].class);
+            encoder.setAccessible(true);
+            stored = (byte[]) encoder.invoke(null, operationId, iv, ciphertext);
+            Files.write(backupEntry.toPath(), stored);
+
+            TestPlugin plugin = new TestPlugin(isolatedContext, wrongDecryptionKey, false);
+            CapturingPluginCall call = new CapturingPluginCall(options(operationId));
+            plugin.read(call);
+
+            assertEquals("RECOVERY_REQUIRED", call.resolvedCode);
+            assertNotNull(call.resolvedData);
+            assertEquals("RECOVERY_REQUIRED", call.resolvedData.getString("state"));
+            assertEquals("BACKUP_READ_OR_KEY_FAILURE", call.resolvedData.getString("errorCode"));
+            assertTrue("corrupt encrypted backup must be retained byte-for-byte",
+                    Arrays.equals(stored, Files.readAllBytes(backupEntry.toPath())));
+        } finally {
+            Files.deleteIfExists(backupEntry.toPath());
+            assertTrue(backupDirectory.delete());
+            assertTrue(isolatedFiles.delete());
+            Arrays.fill(encryptionKeyBytes, (byte) 0);
+            Arrays.fill(wrongDecryptionKeyBytes, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(associatedData, (byte) 0);
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            if (stored != null) Arrays.fill(stored, (byte) 0);
         }
     }
 

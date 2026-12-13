@@ -23,6 +23,11 @@ import java.io.FileInputStream;
 import java.nio.file.Files;
 import java.io.ByteArrayOutputStream;
 import java.util.UUID;
+import java.util.Arrays;
+import javax.crypto.AEADBadTagException;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -387,6 +392,72 @@ public final class MigrationBackupFilesystemInstrumentedTest {
         assertEquals("failed duplicate publication must clean its temporary file", 1, children == null ? 0 : children.length);
     }
 
+
+    @Test
+    public void aesGcmRejectsModifiedCiphertextAndAuthenticationTag() throws Exception {
+        String operationId = "1234567890abcdef1234567890abcdef";
+        byte[] keyBytes = new byte[32];
+        byte[] iv = new byte[12];
+        byte[] plaintext = "authenticated migration backup payload".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+        for (int i = 0; i < keyBytes.length; i++) keyBytes[i] = (byte) (i * 13 + 7);
+        for (int i = 0; i < iv.length; i++) iv[i] = (byte) (i * 5 + 3);
+        javax.crypto.SecretKey key = new SecretKeySpec(keyBytes, "AES");
+        byte[] ciphertext = null;
+        byte[] stored = null;
+        byte[] decoded = null;
+        try {
+            Cipher encrypt = Cipher.getInstance("AES/GCM/NoPadding");
+            encrypt.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            encrypt.updateAAD(MukhbiriMigrationBackupPlugin.aad(operationId));
+            ciphertext = encrypt.doFinal(plaintext);
+
+            byte[] magic = "MUKHBIRI-MIGRATION-BACKUP".getBytes(
+                    java.nio.charset.StandardCharsets.US_ASCII);
+            stored = new byte[magic.length + 1 + 16 + iv.length + ciphertext.length];
+            int offset = 0;
+            System.arraycopy(magic, 0, stored, offset, magic.length);
+            offset += magic.length;
+            stored[offset++] = 1;
+            for (int i = 0; i < 16; i++) {
+                stored[offset++] = (byte) Integer.parseInt(operationId.substring(i * 2, i * 2 + 2), 16);
+            }
+            System.arraycopy(iv, 0, stored, offset, iv.length);
+            offset += iv.length;
+            System.arraycopy(ciphertext, 0, stored, offset, ciphertext.length);
+
+            decoded = MukhbiriMigrationBackupPlugin.decryptStored(stored, operationId, key);
+            assertArrayEquals("valid authenticated ciphertext must decrypt exactly", plaintext, decoded);
+            Arrays.fill(decoded, (byte) 0);
+            decoded = null;
+
+            int tagOffset = stored.length - 1;
+            stored[tagOffset] ^= 0x01;
+            try {
+                MukhbiriMigrationBackupPlugin.decryptStored(stored, operationId, key);
+                fail("modified GCM authentication tag must be rejected");
+            } catch (AEADBadTagException expected) {
+                // Authentication failure must not return plaintext.
+            }
+            stored[tagOffset] ^= 0x01;
+
+            int ciphertextOffset = magic.length + 1 + 16 + iv.length;
+            stored[ciphertextOffset] ^= 0x40;
+            try {
+                MukhbiriMigrationBackupPlugin.decryptStored(stored, operationId, key);
+                fail("modified ciphertext must be rejected");
+            } catch (AEADBadTagException expected) {
+                // GCM integrity check rejects ciphertext alteration.
+            }
+        } finally {
+            Arrays.fill(keyBytes, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(plaintext, (byte) 0);
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            if (stored != null) Arrays.fill(stored, (byte) 0);
+            if (decoded != null) Arrays.fill(decoded, (byte) 0);
+        }
+    }
 
     private static byte[] validStoredBackup(String operationId, byte seed) {
         byte[] magic = "MUKHBIRI-MIGRATION-BACKUP".getBytes(java.nio.charset.StandardCharsets.US_ASCII);

@@ -357,3 +357,36 @@
 - تابع Run 120 حتى اكتماله وافحص نتيجة كل اختبار وسجل Instrumentation.
 - إذا نجح، انتقل إلى تدقيق مستقل لحدود الحجم والتحقق من الملف أثناء القراءة المتزامنة/تغير الحجم، دون تكرار UTF-8 أو اختبارات 1 MiB التي حُسمت.
 - لا تغيّر عقد القراءة الافتراضي، ولا مستودع التطبيق الإنتاجي، ولا تفعيل التكامل أو إصدار التطبيق.
+
+
+
+## 18. إصلاح توقيع JNI بعد فشل تجميع C — إعادة التحقق قيد التنفيذ
+
+### 18.1 نتائج تشغيلات التصحيح السابقة
+- تمت مراجعة سجلات Android Run 120 و119 وDirectory Probe Runs 26 و25، وجميعها انتهت بالفشل قبل اكتمال التحقق.
+- سبب الفشل المثبت في سجل المترجم:
+  - وسيط `max_bytes` أُضيف بالخطأ إلى توقيع `nativeEntryExistsAt` قرب السطر 183، ولم تستخدمه الدالة، فاعتبره المترجم خطأ بسبب `-Werror,-Wunused-parameter`.
+  - دالة `nativeReadFileAt` قرب السطر 433 لم تتلقَّ الوسيط في توقيعها، رغم استخدامه لاحقاً في فحص الحد قرب السطر 462، فظهر `use of undeclared identifier 'max_bytes'`.
+- تجميع C توقف عند هذه الأخطاء؛ لذلك لم تُنفّذ اختبارات Android المطلوبة في هذه التشغيلات، ولا يجوز اعتبارها فشلاً في منطق الاختبارات نفسها.
+
+### 18.2 التصحيح المنفذ
+- أُعيد توقيع `nativeEntryExistsAt` إلى وسيطاته الأصلية دون `max_bytes`.
+- أُضيف `jint max_bytes` إلى توقيع `nativeReadFileAt` ليطابق تصريح JNI في Java:
+  `nativeReadFileAt(int dirFd, String name, int maxBytes)`.
+- لم تتغير حدود القراءة أو شروط التحقق أو منطق الملفات؛ هذا تصحيح تطابق توقيع C/JNI فقط.
+- commit التصحيح: `ee96b64b1eb5de75748737d5d84da00d5bd2b999`.
+- تحققنا بعد الحفظ من توقيعي الدالتين في الملف، ومن أن رأس الفرع `validation/daily-report-ledger-2026-12-11` يشير إلى هذا commit.
+
+### 18.3 إعادة التحقق الآلية
+- Android migration backup native compile and instrumentation Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49122994663
+  - Job `151108308746` — `compile-android-plugin`.
+- Android migration backup directory filesystem probe Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49122994623
+  - Job `151108308853` — `directory-filesystem-probe`.
+- عند تحديث هذا القسم، التشغيلان بحالة `in_progress` على commit `ee96b64b1eb5de75748737d5d84da00d5bd2b999`. لم تُعلن نتيجة نهائية، ولم يُسجل نجاح Instrumentation بعد.
+
+### 18.4 نقطة الاستئناف
+- تابع التشغيلين أعلاه حتى اكتمالهما، وافحص سجل تجميع C ثم سجل Instrumentation الفعلي.
+- في Android Instrumentation، تحقق تحديداً من نجاح اختبار `durableReadBackSupportsBackupLargerThanOneMiB` واختبار `descriptorRelativeCreateWriteReadUnlinkAndHandleLifecycle`، بما في ذلك رفض الحد الافتراضي وقبول الحد الصريح.
+- لا تكرر اختبارات UTF-8 أو أي اختبار سابق ناجح دون سبب جديد.
+- بعد إغلاق CI فقط، واصل التدقيق المستقل في ثبات الحجم أثناء القراءة وتغير الملف بالتزامن، دون تعديل إضافي ما لم تظهر فجوة مثبتة واختبار regression محدد.
+- يظل العمل محصوراً في مستودع `mukhbiri-build` وفرع التحقق؛ لا تعديل لمستودع التطبيق الإنتاجي، ولا تفعيل للتكامل، ولا دمج أو نشر إصدار.

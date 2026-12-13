@@ -1772,3 +1772,24 @@
 3. تحديد إن كان المنتج سيشحن كل ABI الافتراضية أو قائمة محددة؛ لا تفرض abiFilters قبل توثيق التوافق مع أجهزة المستخدمين.
 4. بناء نموذج post-sync آمن يولّد CMake وGradle config في مشروع Capacitor المولد دون الكتابة فوق تخصيصات موجودة، ويوقف البناء عند أي اختلاف غير متوقع.
 5. بعد إثبات البناء في pipeline، يبدأ port الإنتاج على فرع التطوير الخاص فقط، ثم اختبار PluginCall على المصدر نفسه.
+
+
+
+## القسم 62 — تدقيق منصة Runner وقيود مسار الإصدار (14 ديسمبر 2026)
+
+- فحصت ملف `.github/workflows/build-and-publish.yml` في مستودع البناء العام على فرع التحقق الحالي.
+- مسار Android release يستخدم `runs-on: windows-latest`، ويثبت Java 17 وAndroid SDK packages: `platform-tools`, `platforms;android-35`, `build-tools;35.0.0` فقط. لا يثبت حالياً NDK أو CMake.
+- بعد checkout لمصدر التطبيق وتنفيذ Capacitor sync و`node post-sync.js`، ينفذ المسار `gradlew.bat assembleRelease` على Windows. لذلك يجب أن يكون إدماج CMake/NDK قابلاً للبناء على Windows runner أيضاً، وليس Linux فقط، وأن تثبت نسخة NDK وCMake المطلوبة صراحة في هذا المسار.
+- workflow الحالي مقيد بـ `github.ref == refs/heads/main`، أي أنه ليس مسار تحقق تلقائياً لفرع التطوير الخاص الحالي. لم نغيّر هذا الشرط، ولم نطلق release workflow، ولم نطلب merge أو نغيّر main.
+- فحص Git tree الخاص عند HEAD `26f05499fe51442a06b8baf4178504dadbd80792` لم يعثر على `abiFilters` أو إعداد ABI إنتاجي صريح. لا يمكن استنتاج قائمة ABI الفعلية من ملفات المصدر الحالية وحدها.
+- ملف `.github/rebuild-android-73.txt` مجرد ملاحظة عن إعادة بناء Android updater ولا يحدد ABI أو NDK.
+- النتيجة التشغيلية: إضافة native library تستلزم تحديثاً متزامناً في build-and-publish العام (تثبيت NDK/CMake على Windows)، ومسار preview/validation، وpost-sync/Gradle، مع اختبار إنتاجي. لا يُسمح أن ينجح مسار Java-only بينما يفشل assembleRelease عند native linking.
+- لا تعديل في المستودع الخاص أو workflow build-and-publish في هذه الجولة. توثيق هذه القيود فقط، ولم يتم build/sign/release أو نشر.
+
+### بوابة ما قبل كتابة الكود
+قبل port الإنتاج:
+1. اختيار ABI المستهدفة من بيانات التوزيع الفعلية/سياسة التطبيق، وليس من افتراضات.
+2. تثبيت NDK/CMake بإصدارات محددة على Windows release runner وعلى Linux validation runner.
+3. بناء shared library لكل ABI مقصودة والتحقق من وجودها داخل APK النهائي بواسطة APK Analyzer أو `unzip -l` مع فحص ELF architecture.
+4. تشغيل instrumentation على الأقل على emulator x86_64 وarm64-v8a، وعلى جهاز فعلي ممثل إن توفر، مع اختبار syscall غير المدعوم وفشل مغلق.
+5. عدم تعديل شرط main أو إطلاق النشر؛ كل التغييرات البرمجية تبقى على فرع التطوير حتى موافقة المستخدم.

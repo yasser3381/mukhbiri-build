@@ -2050,3 +2050,32 @@
 - رأس الفرع بعد الإصلاح: `7c381980cbf70c70c0d2babf6242adb30e2f2c2c`.
 - أول خطوة: التحقق من نتيجتي Run 49181239335 وRun 49181239297.
 - إذا نجح الاختبار الجديد، انتقل إلى معالجة مساري OOM في `nativeReadFileAt` مع حفظ استثناء OOM الأصلي وإظهار خطأ close الثانوي دون استبدال الاستثناء أو تكرار close.
+
+
+
+## القسم 70 — حسم فشل إنشاء الملف ونجاح CI بعد تنظيف المسارات المرفوضة (14 ديسمبر 2026)
+
+### 70.1 نتيجة التشغيلين على commit الإصلاح
+- تم التحقق مباشرة من GitHub Actions API، وليس بالاعتماد على حالة قديمة أو تخمين.
+- Android native compile + instrumentation: [Run 49181239335](https://github.com/yasser3381/mukhbiri-build/actions/runs/49181239335) — completed / success، على commit `7c381980cbf70c70c0d2babf6242adb30e2f2c2c`.
+- job `compile-android-plugin` انتهى success. خطوات Java وC++ compile وAndroid filesystem instrumentation كلها completed / success.
+- Directory filesystem probe: [Run 49181239297](https://github.com/yasser3381/mukhbiri-build/actions/runs/49181239297) — completed / success، على commit نفسه.
+- job `directory-filesystem-probe` وخطوة الاختبار المعزول انتهيا success.
+- بذلك ثبت أن إصلاح تنظيف الملفات المرفوضة لم يعد ينتج فشل حذف مجلد الاختبار، وأن مسار Android instrumentation اجتاز التشغيل الجديد. تفاصيل العدد الدقيق لاختبارات هذا التشغيل لم تُستخرج من ملخص job، لذلك لا نسجل عدداً غير موثق.
+
+### 70.2 حدود الإثبات
+- التشغيل يثبت نجاح harness العام على Android API 35 / محاكي x86_64، ويثبت نجاح compilation في workflow المحدد.
+- لا يثبت بعد تضمين المكتبة داخل APK نهائي، ولا تشغيلها على أجهزة ARM فعلية، ولا دمجها في مصدر التطبيق الخاص.
+- لا يعني النجاح أن ميزة الترحيل مفعلة أو أن الإصدار الجديد جاهز للنشر.
+
+### 70.3 الحالة الحالية والخطوة التالية
+- رأس فرع التحقق وقت الفحص: `dfdf14120386fc636015d9f7f1e885f8dc9730c5`، وcommit الكود الذي اختُبر: `7c381980cbf70c70c0d2babf6242adb30e2f2c2c`.
+- الخطوة التالية هي معالجة مساري OOM في `nativeReadFileAt` فقط، مع الحفاظ على كائن الاستثناء الأصلي عند فشل `NewByteArray`، وإظهار خطأ إغلاق fd الثانوي دون استبدال الاستثناء أو إعادة محاولة `close()`.
+- يجب إضافة fault injection واختبارات تغطي فشل تخصيص Java byte array وفشل تخصيص native buffer، والتحقق من عدم تسرب fd. لا يبدأ تعديل OOM قبل مراجعة واجهة Java والاختبارات لضمان أن نقاط الحقن أحادية الاستخدام ولا تترك الحالة عالقة.
+- بعد ذلك يُنفذ CI مرة واحدة على commit التغيير، ثم تنتقل المهمة إلى APK packaging وELF checks.
+
+### 70.4 حدود التغيير المحمية
+- لم يتغير المستودع الخاص `mukhbiri` ولا فرع التطوير.
+- لم يتغير `main)، ولم يحدث دمج PR أو تعديل لملف manifest أو workflow الإصدار.
+- لم يُمس Android Keystore أو alias الإنتاجي، ولم تُفعّل migration.
+- لا يوجد build إصدار أو signing أو نشر جديد؛ الإصدار المعلن ما زال `2.0.39`.

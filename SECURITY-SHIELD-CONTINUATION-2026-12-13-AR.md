@@ -1015,3 +1015,31 @@
 - تشخيص سبب فشل jobs التي لم تبدأ خطواتها، والتحقق من حالة Actions/runner availability والحدود دون إعادة تشغيل متكرر قد يستهلك ميزانية التشغيل.
 - بعد توفر runner، تشغيل Node أولاً ثم Windows وAndroid instrumentation؛ لا تُفسّر حالة skipped على Android على أنها نتيجة اختبار.
 - استكمال تغطية plugin Android نفسها (read/decrypt وBACKUP_NOT_FOUND مقابل RECOVERY_REQUIRED) قبل السماح بالترحيل أو النشر.
+
+
+## 39. تصحيح مسار CI والتحقق من المستودع العام — 13 ديسمبر 2026
+
+### 39.1 تحديد المستودعات الصحيح
+- تحقق GitHub API من إعداد الرؤية: yasser3381/mukhbiri-build هو Public، بينما yasser3381/mukhbiri هو Private.
+- مسار التحقق المجاني المقصود موجود بالفعل في المستودع العام المخصص للبناء والتحقق، على فرع validation/daily-report-ledger-2026-12-11. لا حاجة لإنشاء workflow بديل في مستودع التطبيق الخاص.
+- workflow الذي أُضيف بالخطأ في فرع التطوير الخاص تحت .github/workflows/daily-report-migration-backup-validation.yml حُذف فوراً؛ commit الحذف 26f05499fe51442a06b8baf4178504dadbd80792، وتأكدنا أن الملف لم يعد موجوداً على ذلك الفرع. لم نحذف تعديلات الشيفرة الأخرى على فرع التطوير.
+
+### 39.2 أدلة التشغيل الناجح في المستودع العام
+- أحدث تشغيل Daily report ledger validation الظاهر في سجل المستودع العام هو run 49160392245، على commit 27a575af2d03583b5cf1ec27cfaa30da072288af، ونتيجته success.
+- وظيفتا Ubuntu وWindows نجحتا. سجل كل منهما 161 اختباراً: 161 pass و0 fail. شملت المجموعة اختبارات ledger/migration/backup/journal/adapter/persistence/conflict-batch، كما شغّلت فحوص syntax.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49160392245
+- تشغيل Android migration backup native compile and instrumentation رقم 49158771759 على commit a35231bda25584770df3c541648db2251c88b986 نتيجته success.
+- سجل الوظيفة يؤكد نجاح compileDebugJavaWithJavac، ثم بناء وتشغيل instrumentation على Android emulator API 35، وظهور Starting 64 tests ثم Finished 64 tests، ثم BUILD SUCCESSFUL.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
+- هذه أدلة نجاح فعلية للمصدر الموجود في validation harness بالمستودع العام عند تلك الـ commits، وليست دليلاً تلقائياً على أن كل commits الأحدث في فرع التطبيق الخاص قد نُسخت إلى validation harness أو اختُبرت. يلزم التحقق من تطابق المصدر/الـ commit قبل تعميم نتيجة النجاح.
+
+### 39.3 حدود البناء والنشر
+- workflow build-and-publish.yml في المستودع العام مضبوط على main وworkflow_dispatch مع شرط github.ref == refs/heads/main، ويتضمن build/sign/publish إلى mukhbiri-updates؛ لم نشغّله ولم نطلبه.
+- اختبارات فرع validation مستقلة عن مسار النشر، ولا تنشر APK أو Windows installer.
+- لا يزال الإصدار المستهدف في إعداد build workflow هو 2.0.39، لكن لا يوجد في هذه المراجعة ما يثبت أن إصداراً جديداً بُني أو نُشر.
+- رأس فرع المذكرة قبل هذا التحديث كان 8a34a87d881b6019db0fc54de76094e68c1d605f. تم حفظ هذا القسم 39 في فرع التحقق نفسه والتحقق من إعادة قراءته.
+
+### 39.4 الخطوة التالية
+- المقارنة الدقيقة بين ملفات Android adapter/plugin واختبارات الفرع الخاص وبين النسخ المقابلة في validation harness العام، وتحديد أي تغييرات لاحقة غير مشمولة في الـ 64 Android tests أو 161 Node/Windows tests.
+- نقل التغييرات اللازمة فقط إلى مجلد validation المناسب في المستودع العام، مع إبقاء secrets والتوقيع والنشر خارج مسار التحقق.
+- عدم تشغيل build-and-publish أو تفعيل migration قبل إكمال هذه المقارنة وموافقة المستخدم.

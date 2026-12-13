@@ -169,7 +169,7 @@ final class NativeDirectoryOps {
     private static native void nativeSetFileCloseErrnoForTest(int errno);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
-    private static native byte[] nativeReadFileAt(int dirFd, String name, int maxBytes);
+    private static native byte[] nativeReadFileAt(int dirFd, String name, int maxBytes) throws IOException;
     private static native void nativeSetWriteChunkLimitForTest(int limit);
     private static native void nativeSetFileFaultsForTest(int writeErrno, int writeErrorAfterBytes,
             int writeEintrCount, int syncErrno, int unlinkErrno);

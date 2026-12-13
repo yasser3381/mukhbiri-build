@@ -43,6 +43,21 @@ public final class MigrationBackupFileOpsProbeTest {
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
+            int fdWithRootOpen = fdCount();
+            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            try {
+                root.readFile("payload.bin");
+                throw new AssertionError("read descriptor close failure must be surfaced");
+            } catch (IOException expectedReadCloseFailure) {
+                assertTrue("read close errno must remain observable",
+                        expectedReadCloseFailure.getMessage().contains("close_errno=5"));
+            } finally {
+                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+            }
+            assertEquals("read descriptor must be released even when close error is reported",
+                    fdWithRootOpen, fdCount());
+            assertArrayEquals("one-shot read-close fault must not affect the next read",
+                    expected, root.readFile("payload.bin"));
             try (NativeDirectoryOps.FileHandle retried = root.createFile("eintr.bin", 0600)) {
                 NativeDirectoryOps.setFileFaultsForTest(0, 0, 1, 0, 0);
                 try {

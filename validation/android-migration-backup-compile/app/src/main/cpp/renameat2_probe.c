@@ -267,6 +267,15 @@ static atomic_int next_write_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_sync_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_sync_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_read_close_errno = ATOMIC_VAR_INIT(0);
+
+static int close_read_fd(int fd) {
+    int result = close(fd);
+    int saved = result == 0 ? 0 : errno;
+    int injected = atomic_exchange_explicit(&next_read_close_errno, 0, memory_order_acq_rel);
+    if (saved == 0 && injected != 0) saved = injected;
+    return saved;
+}
 
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
@@ -368,6 +377,14 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileCloseErrnoForTest(
 }
 
 JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadCloseErrnoForTest(
+        JNIEnv *env, jclass clazz, jint error_number) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_read_close_errno, error_number > 0 ? error_number : 0,
+                          memory_order_release);
+}
+
+JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileSyncEintrCountForTest(
         JNIEnv *env, jclass clazz, jint count) {
     (void) env; (void) clazz;
@@ -462,8 +479,14 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
     else if (max_bytes < 1 || max_bytes > (27 * 1024 * 1024 + 1024)) saved = EINVAL;
     else if (st.st_size < 0 || st.st_size > max_bytes) saved = EFBIG;
     if (saved != 0) {
-        close(fd);
-        char message[96]; snprintf(message, sizeof(message), "unsafe file rejected; errno=%d", saved);
+        int close_error = close_read_fd(fd);
+        char message[128];
+        if (close_error != 0) {
+            snprintf(message, sizeof(message),
+                    "unsafe file rejected; errno=%d; close_errno=%d", saved, close_error);
+        } else {
+            snprintf(message, sizeof(message), "unsafe file rejected; errno=%d", saved);
+        }
         jclass ex = (*env)->FindClass(env, "java/io/IOException");
         if (ex != NULL) (*env)->ThrowNew(env, ex, message);
         return NULL;
@@ -493,11 +516,19 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
         if (count < 0) saved = errno;
         else if (count != 0) saved = EFBIG;
     }
-    close(fd);
+    int close_error = close_read_fd(fd);
     if (saved == 0 && length > 0) (*env)->SetByteArrayRegion(env, result, 0, length, buffer);
     free(buffer);
-    if (saved != 0) {
-        char message[96]; snprintf(message, sizeof(message), "read file failed; errno=%d", saved);
+    if (saved != 0 || close_error != 0) {
+        char message[160];
+        if (saved != 0 && close_error != 0) {
+            snprintf(message, sizeof(message),
+                    "read file failed; errno=%d; close_errno=%d", saved, close_error);
+        } else if (saved != 0) {
+            snprintf(message, sizeof(message), "read file failed; errno=%d", saved);
+        } else {
+            snprintf(message, sizeof(message), "close read fd failed; errno=%d", close_error);
+        }
         jclass ex = (*env)->FindClass(env, "java/io/IOException");
         if (ex != NULL) (*env)->ThrowNew(env, ex, message);
         return NULL;

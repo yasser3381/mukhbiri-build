@@ -1320,3 +1320,43 @@
 - كل العمل في هذا القسم يخص `yasser3381/mukhbiri-build` وفرع `validation/daily-report-ledger-2026-12-11`.
 - لا تعديل لمستودع التطبيق الخاص أو `main`، ولا دمج PR، ولا توقيع أو نشر، ولا تفعيل ترحيل بيانات فعلية.
 
+## القسم 49 — إضافة اختبار مسار PluginCall لتصنيف القراءة (13 ديسمبر 2026)
+
+### الفجوة التي ظهرت بعد نجاح القسم 48
+- فحصت جميع ملفات Android instrumentation الموجودة.
+- الاختبارات السابقة كانت تختبر NativeDirectoryOps وطبقات الملفات/التشفير/التحقق مباشرة، لكنها لم تستدعِ `MukhbiriMigrationBackupPlugin.read(PluginCall)` نفسه.
+- لذلك لم يكن هناك إثبات اختباري مباشر بأن كود `PluginCall.reject(..., code, data)` يخرج `BACKUP_NOT_FOUND` عند غياب الملف ويحافظ على `RECOVERY_REQUIRED` عند فشل أمني آخر.
+
+### التغيير في harness العام
+- أُضيف الملف:
+  `validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupPluginReadClassificationTest.java`.
+- الاختبار يستدعي دالة `read()` الفعلية في plugin، ويستخدم subclass صغيراً من `PluginCall` لالتقاط نتيجة resolve/reject دون الحاجة إلى إنشاء WebView أو MessageHandler أو إضافة مكتبة mocking.
+- يستخدم Context معزولاً يعيد مجلد ملفات مؤقتاً للاختبار، ولا يلمس ملفات التطبيق الفعلية.
+- السيناريو الأول: operationId صالح بلا ملف مطابق؛ المتوقع `BACKUP_NOT_FOUND` في code وstate وerrorCode.
+- السيناريو الثاني: وجود symlink للملف المطلوب يشير إلى ملف موجود؛ المتوقع `RECOVERY_REQUIRED` و`BACKUP_READ_OR_KEY_FAILURE`، وليس BACKUP_NOT_FOUND.
+- التنظيف يحذف الرابط نفسه دون اتباعه، ثم يزيل الهدف ومجلد الاختبار.
+- commit إضافة الاختبار: `a76b68592ad727aa8b2492fe4bc8ec494e475395`.
+- commit تصحيح التنظيف الآمن للرابط: `f4c372989a4e01b59afc1842edb4908f5ad624f7`.
+
+### حالة CI — لا توجد نتيجة نهائية بعد
+- Run 141: `49170013806`، commit `a76b68592ad727aa8b2492fe4bc8ec494e475395`، بدأ قبل تصحيح التنظيف، ويجب عدم اعتباره نتيجة النسخة النهائية للاختبار.
+- Run 142: `49170034058`، commit `f4c372989a4e01b59afc1842edb4908f5ad624f7`، هو التشغيل المطابق لآخر commit بعد تصحيح التنظيف.
+- آخر حالة فحص Run 142: `in_progress`. لم يتم بعد تسجيل نجاح compile أو عدد اختبارات instrumentation.
+- رابط التشغيل المعتمد: https://github.com/yasser3381/mukhbiri-build/actions/runs/49170034058
+
+### حدود التغطية
+- هذا اختبار مباشر لمسار plugin method وPluginCall response، لكنه لا ينشئ WebView ولا يشغّل JavaScript bridge الكامل.
+- سيناريو symlink يثبت أن فشل فتح مدخل موجود وغير آمن لا يتحول إلى BACKUP_NOT_FOUND.
+- لا يثبت بعد تصنيف كل حالات permission/I/O/key/corrupt-envelope على حدة؛ تظل هذه اختبارات مطلوبة.
+- لا يدعي هذا الاختبار end-to-end كاملاً لعملية write ثم read/decrypt عبر Capacitor bridge.
+
+### الخطوة التالية
+- افحص Run 142 أولاً، وسجّل نتيجة الاختبار الجديد تحديداً.
+- إذا فشل، أصلح سبب الفشل في الاختبار أو harness دون تغيير منطق الإنتاج إلا إذا ثبت خطأ فعلي.
+- إذا نجح، أضف تغطية مستقلة لحالة مفتاح مفقود وملف موجود تالف/غير قابل لفك التشفير، ثم تحقق من operationId وsource digest وعدم استبدال نسخة منشورة.
+- لا تعِد اختبارات القسم 48 على commit نفسه.
+
+### النطاق
+- التغيير محصور في مستودع التحقق العام `yasser3381/mukhbiri-build` وعلى فرع `validation/daily-report-ledger-2026-12-11`.
+- لا تعديل لمستودع التطبيق الخاص أو `main`، ولا دمج PR أو توقيع أو نشر أو تفعيل ترحيل بيانات.
+

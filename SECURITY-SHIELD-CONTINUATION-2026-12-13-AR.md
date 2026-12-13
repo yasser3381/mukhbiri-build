@@ -1166,3 +1166,30 @@
 - فحص عقد JavaScript adapter ومستهلكي status/read في harness العام، ثم تحديد الحالات التي يتوقعها المستدعي عند عدم وجود نسخة operationId.
 - إذا كان العقد يتطلب BACKUP_NOT_FOUND منفصلة، أضف اختباراً يثبت التصنيف من PluginMethod نفسه، واختباراً موازياً يثبت أن تلف الملف/فشل المفتاح يبقى RECOVERY_REQUIRED؛ لا تعدل المصدر قبل إثبات العقد والاختبار.
 - لا تكرر اختبارات AES-GCM أو filesystem الناجحة؛ ركز فقط على فجوة التصنيف إذا تأكدت من أنها فجوة فعلية.
+
+
+## 44. حسم عقد Android مقابل JavaScript — تأكيد فجوة BACKUP_NOT_FOUND — 13 ديسمبر 2026
+
+### 44.1 مصدر العقد الفعلي في مستودع التطبيق الخاص
+- تمت قراءة الملف من المستودع الخاص yasser3381/mukhbiri على فرع feature/daily-report-backup-gate-contract-2026-12-13:
+  lan-sync-v2-android-migration-backup-adapter.js
+- blob SHA: a2ff8e15060b19aff4a0424471923f96ceecdff6.
+- في ensureVerified(input)، يحاول adapter أولاً verifyRead(). ولا ينتقل لإنشاء نسخة جديدة إلا إذا كان الخطأ المرفوع يحمل code === BACKUP_NOT_FOUND. أي خطأ آخر يعاد رميه ولا يسمح بالكتابة كأنه ملف غير موجود.
+- verifyRead() يتطلب استجابة plugin.read ناجحة تحمل ok=true وoperationId المطابق وdata نصية؛ ثم يتحقق من envelope ومن تطابق sourceText وsourceSha256.
+- تمت قراءة lan-sync-v2-persistence.js كذلك، blob SHA: 52ae7eb66bdc27a1357beb96926098e849e2745f. بوابة الترحيل تستدعي ensureVerified قبل حفظ الحالة المعدلة، ولا تسمح بالمتابعة إذا لم تُثبت النسخة الاحتياطية المطابقة.
+
+### 44.2 نتيجة المقارنة — فجوة مؤكدة وليست مجرد احتمال
+- عقد JavaScript يطلب BACKUP_NOT_FOUND تحديداً كي يسمح بإنشاء النسخة عند عدم وجود الملف.
+- تنفيذ Android الحالي في MukhbiriMigrationBackupPlugin.read() يحوّل كل Exception إلى RECOVERY_REQUIRED / BACKUP_READ_OR_KEY_FAILURE، بما في ذلك خطأ عدم وجود ملف operationId.
+- النتيجة العملية: عند عدم وجود النسخة، adapter لن يدخل مسار الكتابة، بل يعيد خطأ الاسترداد؛ لذلك مسار الإنشاء الأولي عبر Android لا يطابق عقد adapter الحالي.
+- هذا استنتاج مباشر من مقارنة الملفين، ولا يعني أن الترحيل أصبح مفعلاً؛ integrationEnabled ما زال false في status وفق المصدر المقروء.
+
+### 44.3 ضوابط الإصلاح قبل التعديل
+- لا يجوز تحويل كل IOException إلى BACKUP_NOT_FOUND؛ يجب تمييز ENOENT الناتج تحديداً من فتح ملف النسخة المطلوب عن أخطاء المجلد/الصلاحيات/القراءة، وألا يُصنف ملف تالف أو فشل Keystore على أنه مفقود.
+- الخطوة التالية: فحص NativeDirectoryOps JNI/C++ لمعرفة كيف يُمرر errno عند فشل nativeReadFileAt، ثم تصميم اختبار instrumented يستدعي واجهة read الفعلية أو طبقة مصنّف صغيرة موثوقة تثبت: ENOENT -> BACKUP_NOT_FOUND؛ ملف موجود تالف أو tag غير صحيح أو مفتاح غير متاح -> RECOVERY_REQUIRED؛ أخطاء أخرى -> لا تُخفى كأنها missing.
+- يجب إبقاء أي تعديل في harness العام فقط، ثم تشغيل Android instrumentation المرتبط بالتغيير. لا نسخ تلقائي إلى المستودع الخاص قبل تحقق مستقل وموافقة واضحة.
+
+### 44.4 حدود هذه الخطوة
+- لم يتغير أي ملف مصدر أو اختبار في هذه الخطوة؛ لم يُشغّل CI جديد.
+- لا تغيير في main أو دمج PR أو توقيع أو نشر أو تفعيل migration أو تعديل بيانات فعلية.
+- لم تُكرر مجموعات الاختبار الناجحة السابقة.

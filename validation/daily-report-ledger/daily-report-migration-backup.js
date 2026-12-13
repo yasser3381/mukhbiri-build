@@ -190,7 +190,7 @@
     if (bytes.byteLength > MAX_ENVELOPE_BYTES) fail('ENVELOPE_TOO_LARGE', 'The migration-backup envelope exceeds the 27 MiB storage limit.');
     if (typeof TextDecoder !== 'function') fail('TEXT_DECODER_UNAVAILABLE', 'TextDecoder is required.');
     var text;
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
     catch (_) { fail('ENVELOPE_UTF8_INVALID', 'The migration-backup file is not valid UTF-8.'); }
     return parse(text);
   }

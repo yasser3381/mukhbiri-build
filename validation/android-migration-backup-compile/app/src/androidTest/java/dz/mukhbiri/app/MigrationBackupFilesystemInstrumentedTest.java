@@ -297,6 +297,32 @@ public final class MigrationBackupFilesystemInstrumentedTest {
     }
 
     @Test
+    public void durableReadBackSupportsBackupLargerThanOneMiB() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        byte[] expected = new byte[1024 * 1024 + 37];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) ((i * 31 + 17) & 0xff);
+        }
+
+        MukhbiriMigrationBackupPlugin.PublicationResult result =
+                MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                        directory, operationId, expected);
+        try {
+            assertTrue("large backup must be published",
+                    result.target.isFile());
+            assertEquals("read-back must retain the complete large payload length",
+                    expected.length, result.readBack.length);
+            assertArrayEquals("descriptor-relative read-back must match every byte",
+                    expected, result.readBack);
+            assertArrayEquals("published file must match the original payload",
+                    expected, readAll(result.target));
+        } finally {
+            java.util.Arrays.fill(result.readBack, (byte) 0);
+            java.util.Arrays.fill(expected, (byte) 0);
+        }
+    }
+
+    @Test
     public void existingOperationIdIsNeverReplaced() throws Exception {
         String operationId = "abcdef0123456789abcdef0123456789";
         byte[] original = validStoredBackup(operationId, (byte) 0x31);

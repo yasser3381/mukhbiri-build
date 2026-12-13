@@ -10,6 +10,7 @@ import org.junit.runner.RunWith;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.CharacterCodingException;
 import java.security.MessageDigest;
 
 /** Parser-parity regression tests for the Android migration-backup envelope. */
@@ -18,6 +19,31 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     private static final String OPERATION_ID = "0123456789abcdef0123456789abcdef";
     private static final String CREATED_AT = "2026-12-13T00:00:00.000Z";
     private static final String SOURCE = "{\"settings\":{},\"reference\":{}}";
+
+    @Test
+    public void strictUtf8DecoderAcceptsValidSupplementaryAndSeparatorCharacters() throws Exception {
+        String value = "emoji-\uD83D\uDE80-line-\u2028-paragraph-\u2029";
+        byte[] encoded = value.getBytes(StandardCharsets.UTF_8);
+        org.junit.Assert.assertEquals(value, MukhbiriMigrationBackupPlugin.decodeUtf8Strict(encoded));
+    }
+
+    @Test
+    public void strictUtf8DecoderRejectsMalformedAndNonScalarSequences() throws Exception {
+        byte[][] invalid = {
+                {(byte) 0xc3, (byte) 0x28},             // invalid continuation
+                {(byte) 0xed, (byte) 0xa0, (byte) 0x80}, // UTF-8 encoded surrogate
+                {(byte) 0xf4, (byte) 0x90, (byte) 0x80, (byte) 0x80}, // above U+10FFFF
+                {(byte) 0xe2, (byte) 0x82}              // truncated sequence
+        };
+        for (byte[] bytes : invalid) {
+            try {
+                MukhbiriMigrationBackupPlugin.decodeUtf8Strict(bytes);
+                fail("malformed UTF-8 must be rejected");
+            } catch (CharacterCodingException expected) {
+                // Expected fail-closed decoding.
+            }
+        }
+    }
 
     @Test
     public void acceptsCanonicalGoldenEnvelope() throws Exception {

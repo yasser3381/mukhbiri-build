@@ -433,7 +433,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
     struct stat st;
     if (fstat(fd, &st) != 0) saved = errno;
     else if (!S_ISREG(st.st_mode)) saved = EINVAL;
-    else if (st.st_size < 0 || st.st_size > (32LL * 1024LL * 1024LL)) saved = EFBIG;
+    else if (st.st_size < 0 || st.st_size > 1048576) saved = EFBIG;
     if (saved != 0) {
         close(fd);
         char message[96]; snprintf(message, sizeof(message), "unsafe file rejected; errno=%d", saved);

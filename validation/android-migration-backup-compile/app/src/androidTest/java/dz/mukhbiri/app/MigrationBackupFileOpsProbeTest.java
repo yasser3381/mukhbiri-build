@@ -169,8 +169,10 @@ public final class MigrationBackupFileOpsProbeTest {
             root.readFile("oversized.bin");
             return false;
         } catch (IOException expected) {
-            return expected.getMessage().contains("errno=");
+            if (!expected.getMessage().contains("errno=")) return false;
         }
+        byte[] explicitlyAllowed = root.readFile("oversized.bin", 2 * 1024 * 1024);
+        return explicitlyAllowed.length == 1048577;
     }
 
     private static int fdCount() throws IOException {

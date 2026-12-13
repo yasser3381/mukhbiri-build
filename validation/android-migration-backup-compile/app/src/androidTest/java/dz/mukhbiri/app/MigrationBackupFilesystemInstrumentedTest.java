@@ -513,7 +513,7 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                     Files.isSymbolicLink(dangling.toPath()));
             assertFalse("the symlink target must remain absent", missingTarget.exists());
         } finally {
-            Os.unlink(dangling.getAbsolutePath());
+            assertTrue("dangling symlink cleanup must remove the link itself", dangling.delete());
         }
     }
 

@@ -451,7 +451,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             return result;
         } catch (Exception error) {
             if (!published) {
-                try { directory.unlinkFile(temporaryName); } catch (Exception ignored) {}
+                try {
+                    directory.unlinkFile(temporaryName);
+                } catch (Exception cleanupError) {
+                    // Preserve the primary publication failure while making cleanup failure observable.
+                    error.addSuppressed(cleanupError);
+                }
             }
             throw error;
         } finally {

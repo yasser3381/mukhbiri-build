@@ -185,3 +185,24 @@
 - إذا نجح، سجّل إثبات قبول U+2028/U+2029 من golden fixture المستقل. إذا فشل بسبب اختلاف canonical serialization، حلّل تمثيل المحرفين في Android قبل تعديل serializer.
 - لا تعد تشغيل Run 110 أو نتائج JS 160/160؛ فهي ناجحة بالفعل.
 - لا تغيّر مستودع التطبيق الإنتاجي ولا تفعّل migration integration أو الدمج أو النشر.
+
+
+## 12. نجاح اختبار U+2028/U+2029 على Android — إغلاق Run 112
+
+### 12.1 نتيجة التشغيل
+- Run 112: https://github.com/yasser3381/mukhbiri-build/actions/runs/49112374400
+- Job: `151074896835` — `compile-android-plugin` — conclusion: `success`.
+- commit المختبر: `d4938bcd871434897fbdbdffecd300a84f6d768a`.
+- نجح تجميع الإضافة الأصلية، ثم أقلع Android emulator API 35 واكتملت خطوة Instrumentation.
+- سجل Gradle أكد `Starting 57 tests` ثم `Finished 57 tests`، وبعدها `BUILD SUCCESSFUL` (84 actionable tasks: 57 executed, 27 up-to-date).
+- الاختبار الجديد `acceptsJavaScriptCanonicalEnvelopeWithUnicodeLineSeparators` دخل مجموعة الاختبارات؛ العدد ارتفع من 56 في Run 110 إلى 57.
+
+### 12.2 الاستنتاج المحدد
+- العينة الذهبية ذات U+2028 وU+2029، وبقيمها الثابتة لـ `sourceBytes` و`sourceSha256` و`envelopeSha256`، قُبلت في Android ضمن اختبار Instrumentation.
+- هذا يثبت الحالة المختبرة تحديداً، ولا يثبت تكافؤاً شاملاً لكل قيم JSON أو كل المحارف/الأرقام.
+- Run 111 على fixture الأول غير المصحح لا يُستخدم للحكم؛ Run 112 هو النتيجة المرجعية بعد تصحيح fixture في commit `d4938bcd`.
+
+### 12.3 نقطة الاستئناف الجديدة
+- لا تعِد Run 112 أو Run 110 أو اختبارات JavaScript 160/160؛ النتائج مثبتة.
+- الخطوة التالية هي مراجعة محددة لباقي حدود canonical JSON بين JavaScript وAndroid، مع التركيز على escaping للأحرف الضابطة، أزواج surrogate الصحيحة، صيغ الأعداد وحدودها، وترتيب/تطابق حقول envelope؛ أضف اختباراً فقط عند تحديد حالة غير مغطاة يمكن صياغتها كـ golden fixture مستقل.
+- لا تغيّر مستودع التطبيق الإنتاجي، ولا تفعّل تكامل الترحيل، ولا تدمج أو تنشر إصداراً.

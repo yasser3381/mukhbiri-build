@@ -259,3 +259,32 @@
 - إذا فشل اختبار أو compilation، اعتمد على رسالة الخطأ الفعلية قبل تعديل الشيفرة.
 - لا تكرر Run 112 أو Run 106؛ فهما ناجحان ومثبتان في القسمين 12 و13.
 - لا تغيّر مستودع التطبيق الإنتاجي، ولا تفعّل تكامل الترحيل، ولا تضف IPC أو تغيّر مسار الترحيل، ولا تدمج أو تنشر إصداراً.
+
+
+
+## 15. نجاح UTF-8 الصارم في Android — إغلاق Run 114
+
+### 15.1 نتيجة التشغيل المرجعية
+- Run 114: https://github.com/yasser3381/mukhbiri-build/actions/runs/49116611576
+- commit المختبر: `ebc8db6e6d51480638de19bc796185fc9d6b709d`.
+- المحاولة الأولى فشلت أثناء حل اعتماديات Gradle؛ أظهر السجل تعذر جلب مجموعة كبيرة من تبعيات Android Gradle Plugin من المستودعات، ولم تبدأ Instrumentation.
+- أُعيد تشغيل الوظيفة الفاشلة وحدها (attempt 2)، دون إعادة الوظائف الناجحة.
+- المحاولة الثانية نجحت: تجميع الإضافة `BUILD SUCCESSFUL`، ونجح إعداد KVM، ثم اكتمل Android Instrumentation على المحاكي API 35.
+- سجل الاختبارات أكد `Starting 59 tests` ثم `Finished 59 tests`، وتبع ذلك `BUILD SUCCESSFUL` (84 actionable tasks: 57 executed, 27 up-to-date).
+
+### 15.2 تدقيق إدراج الاختبارات الجديدة
+- راجعت ملف `MigrationBackupEnvelopeValidationInstrumentedTest.java` على رأس الفرع نفسه.
+- الاختبار `strictUtf8DecoderAcceptsValidSupplementaryAndSeparatorCharacters` يقبل نصاً صحيحاً يتضمن supplementary character وU+2028/U+2029.
+- الاختبار `strictUtf8DecoderRejectsMalformedAndNonScalarSequences` يرفض أربع عينات: continuation غير صالح، UTF-8 يمثل surrogate، قيمة أعلى من U+10FFFF، وتسلسل مبتور.
+- وجود الاختبارين في ملف Android Instrumentation، مع تشغيل مجموعة الـ59 اختباراً بنجاح، يثبت اجتياز مجموعة الاختبارات التي تحتويهما على هذا commit.
+
+### 15.3 الاستنتاج والحدود
+- إصلاح `decodeUtf8Strict(byte[])` اجتاز تحقق Android Instrumentation؛ ويستخدم UTF-8 Decoder مع `CodingErrorAction.REPORT` بدلاً من سلوك الاستبدال في `new String(bytes, UTF_8)`.
+- لم تتغير صيغة النسخة الاحتياطية أو التشفير أو مسار الترحيل.
+- الفشل الأول كان تعثر حل اعتماديات Gradle، لا فشل اختبار أو دليل خلل في الشيفرة؛ إعادة المحاولة الثانية أكملت البناء والاختبارات.
+- لا يعني هذا اعتماد تكامل النسخ الاحتياطي/الترحيل أو نشر إصدار للمستخدمين.
+
+### 15.4 نقطة الاستئناف التالية
+- لا تعِد Run 114 أو اختبارات UTF-8 الجديدة؛ النتيجة مثبتة.
+- واصل مراجعة حدود قراءة/كتابة البايتات في Android مقابل JavaScript بحثاً عن فجوة مستقلة غير مغطاة، ولا توسّع نطاق التغيير دون اختبار محدد.
+- حافظ على عزل العمل في `mukhbiri-build` وفرع التحقق؛ لا تعدّل `mukhbiri` الإنتاجي، ولا تفعّل التكامل، ولا تدمج أو تنشر إصداراً.

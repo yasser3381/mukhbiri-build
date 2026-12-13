@@ -930,3 +930,40 @@
 - حقن adapter في Windows main process: b740ad5ddff315c1f8089e77c7994e92e8373146، ثم تنسيق التهيئة: 42089c15467e9eeb5ee7f7a58da59b4d5158abee.
 - إدراج الاختبار في npm test: 8fc18b9efa7ba3cd1c91e31b4250d6bba1f763f0.
 - commits استقرار operationId واختبار restart موثقة في القسم 34.
+
+
+## 36. تنفيذ adapter Android وربطه تلقائياً بحاجز الترحيل — 13 ديسمبر 2026
+
+### 36.1 تدقيق عقد الإضافة الأصلية
+- أُعيدت قراءة MukhbiriMigrationBackupPlugin.java وpost-sync.js على فرع التطوير.
+- تأكد أن post-sync.js ينسخ الإضافة الأصلية إلى مجلد MainActivity ويضيف registerPlugin(MukhbiriMigrationBackupPlugin.class) إلى MainActivity المولّد؛ لذلك لم نكرر تعديلاً غير لازم على post-sync.js.
+- الإضافة الأصلية توفر status وwrite وread، وتشفّر النسخة بـ AES-256-GCM مع Android Keystore، وتستخدم نشرًا حصرياً مع fsync وقراءة لاحقة وفك تشفير للتحقق.
+- اكتُشفت فجوة في read: الملف غير الموجود كان يُعامل مثل تلف/فقد المفتاح ويُعاد RECOVERY_REQUIRED، مما يمنع adapter من التمييز بين غياب النسخة وحالة استرداد حرجة. عُدّل read ليعيد BACKUP_NOT_FOUND فقط عندما لا يكون ملف العملية موجوداً، بينما تبقى أخطاء فك التشفير أو المفتاح تحت RECOVERY_REQUIRED ولا يسمح adapter بتجاوزها.
+
+### 36.2 adapter Android والربط
+- أُنشئ lan-sync-v2-android-migration-backup-adapter.js. يقرأ أولاً النسخة السابقة حسب operationId، ويتحقق من envelope ومطابقة sourceText حرفياً وبصمة SHA-256. لا ينشئ نسخة بديلة عند RECOVERY_REQUIRED أو تلف envelope أو اختلاف المصدر.
+- عند BACKUP_NOT_FOUND فقط، ينشئ envelope بالمصدر الدقيق ثم يستدعي plugin.write، ويتطلب ok وverified ومعرّف العملية المطابق، ثم ينفذ read والتحقق النهائي مجدداً.
+- أُضيف تحميل daily-report-migration-backup.js وadapter في index.html قبل lan-sync-v2-persistence.js.
+- أُضيف ربط تلقائي داخل createPersistence: إذا لم يُمرر migrationBackup صراحةً، وكان Capacitor.Plugins.MukhbiriMigrationBackup متاحاً، يُنشأ adapter Android ويُستخدم في حاجز الترحيل. يبقى adapter Windows الممرر صراحةً كما هو.
+- أُضيفت أربعة اختبارات adapter Android، واختبار تكامل persistence يحاكي Capacitor plugin ويثبت أن النسخة الاحتياطية تُنشأ وتُقرأ قبل commit. هذه اختبارات مكتوبة ومضافة إلى npm test، وليست نتائج تشغيل.
+
+### 36.3 التحقق من GitHub والقيود
+- تحققنا من إعادة قراءة ملفات adapter والاختبارات وpersistence وindex.html وpackage.json بعد الحفظ.
+- ترتيب scripts في index.html: daily-report-migration-backup.js ثم lan-sync-v2-android-migration-backup-adapter.js ثم lan-sync-v2-persistence.js.
+- package.json يتضمن اختبار adapter Android.
+- مقارنة فرع التطوير feature/daily-report-backup-gate-contract-2026-12-13 مع feature/daily-report-migration-preview-2026-12-11: متقدم بـ18 commits، دون commits خلفية، والتغييرات محصورة في 10 ملفات موضحة في مقارنة GitHub.
+- استعلام تشغيلات push للـ commit الأخير ba3bc5e3516ee4285cf583bd526a2561c67953d3 أعاد workflow_runs فارغة. لم تُشغّل اختبارات Node أو CI، ولم يُبنَ APK أو Windows executable؛ لا يوجد ادعاء نجاح اختبار أو بناء.
+- الاختبارات Android الحالية تحاكي Capacitor plugin ولا تختبر Android Keystore أو AES-GCM أو filesystem الأصلي على جهاز/محاكي. يلزم Android instrumentation أو تشغيل على جهاز فعلي قبل اعتبار التنفيذ موثقاً على المنصة.
+- لم يتم استدعاء migrateDailyReportLedger تلقائياً من بدء التطبيق، ولم تُشغّل أي عملية ترحيل على بيانات فعلية، ولم يُنشر إصدار.
+
+### 36.4 ملاحظة إجرائية حول الفرع الافتراضي
+- أثناء إنشاء ملف adapter Android وقع خطأ في تمرير الفرع إلى create_file؛ أُنشئ الملف مؤقتاً على الفرع الافتراضي ثم حُذف فور اكتشاف ذلك.
+- commit الإضافة المؤقتة: 9fe10feba1864fa93e7b9c16256d5ba41974cb02.
+- commit الحذف: f30fac1279ab65d0de176bf53ea538c1e5c7805a.
+- أُعيد الاستعلام عن المسار دون تحديد ref وتأكد أن الملف غير موجود على الفرع الافتراضي الآن. صافي شجرة الملفات لذلك المسار عاد إلى حالته السابقة، لكن commitَي الإضافة والحذف بقيا في سجل الفرع الافتراضي. يجب إبقاء هذه الواقعة ظاهرة في سجل المتابعة؛ لم تُجرَ أي كتابة أخرى على الفرع الافتراضي.
+
+### 36.5 الخطوة التالية
+- تشغيل npm test على الفرع الحالي، خصوصاً اختبارات persistence وWindows adapter وAndroid adapter.
+- معالجة أي فشل فعلي قبل التوسع.
+- إضافة اختبار Android instrumentation للإضافة الأصلية يغطي BACKUP_NOT_FOUND مقابل RECOVERY_REQUIRED، والكتابة الحصرية، وقراءة النسخة وفك تشفيرها، ورفض نسخة موجودة تالفة أو مختلفة دون استبدالها.
+- بعد اجتياز ذلك فقط يُنظر في اختبارات Windows الفعلية ثم مراجعة ربط الترحيل؛ لا تفعيل ولا نشر قبل موافقة المستخدم.

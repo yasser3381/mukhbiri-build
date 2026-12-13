@@ -235,20 +235,51 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             throw new IllegalArgumentException("invalid migration backup size");
         }
         JSONObject value = new JSONObject(text);
-        String operationId = value.optString("operationId", "");
-        String sourceText = value.optString("sourceText", null);
-        String sourceSha = value.optString("sourceSha256", "");
-        String createdAt = value.optString("createdAt", "");
-        if (!"mukhbiri".equals(value.optString("app")) || !FORMAT.equals(value.optString("format"))
-            || value.optInt("version", -1) != VERSION
+        rejectDuplicateEnvelopeKeys(text);
+        String[] requiredKeys = {"app", "format", "version", "operationId", "createdAt",
+                "sourceEncoding", "sourceBytes", "sourceSha256", "sourceText", "envelopeSha256"};
+        if (value.length() != requiredKeys.length) {
+            throw new IllegalArgumentException("invalid migration backup key set");
+        }
+        for (String key : requiredKeys) {
+            if (!value.has(key)) throw new IllegalArgumentException("missing migration backup field");
+        }
+
+        Object versionValue = value.opt("version");
+        Object sourceBytesValue = value.opt("sourceBytes");
+        if (!(versionValue instanceof Integer) || ((Integer) versionValue).intValue() != VERSION
+            || !(sourceBytesValue instanceof Integer || sourceBytesValue instanceof Long)) {
+            throw new IllegalArgumentException("invalid migration backup integer types");
+        }
+        long declaredSourceBytes = ((Number) sourceBytesValue).longValue();
+        if (declaredSourceBytes < 0L) throw new IllegalArgumentException("invalid source byte count");
+
+        Object appValue = value.opt("app");
+        Object formatValue = value.opt("format");
+        Object operationValue = value.opt("operationId");
+        Object createdAtValue = value.opt("createdAt");
+        Object encodingValue = value.opt("sourceEncoding");
+        Object sourceTextValue = value.opt("sourceText");
+        Object sourceShaValue = value.opt("sourceSha256");
+        Object envelopeShaValue = value.opt("envelopeSha256");
+        if (!(appValue instanceof String) || !(formatValue instanceof String)
+            || !(operationValue instanceof String) || !(createdAtValue instanceof String)
+            || !(encodingValue instanceof String) || !(sourceTextValue instanceof String)
+            || !(sourceShaValue instanceof String) || !(envelopeShaValue instanceof String)) {
+            throw new IllegalArgumentException("invalid migration backup field types");
+        }
+        String operationId = (String) operationValue;
+        String sourceText = (String) sourceTextValue;
+        String sourceSha = (String) sourceShaValue;
+        String createdAt = (String) createdAtValue;
+        if (!"mukhbiri".equals(appValue) || !FORMAT.equals(formatValue)
             || !validOperationId(operationId) || (expectedOperationId != null && !expectedOperationId.equals(operationId))
-            || !"utf-8".equals(value.optString("sourceEncoding")) || sourceText == null
-            || !isCanonicalTimestamp(createdAt)
-            || !sourceSha.matches("[a-f0-9]{64}") || !value.optString("envelopeSha256", "").matches("[a-f0-9]{64}")) {
+            || !"utf-8".equals(encodingValue) || !isCanonicalTimestamp(createdAt)
+            || !sourceSha.matches("[a-f0-9]{64}") || !((String) envelopeShaValue).matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("invalid migration backup envelope");
         }
         byte[] source = sourceText.getBytes(StandardCharsets.UTF_8);
-        if (source.length > 25 * 1024 * 1024 || value.optLong("sourceBytes", -1) != source.length
+        if (source.length > 25 * 1024 * 1024 || declaredSourceBytes != source.length
             || !sourceSha.equals(hex(sha256(source)))) {
             Arrays.fill(source, (byte) 0);
             throw new IllegalArgumentException("invalid source snapshot digest");
@@ -269,13 +300,89 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             unsigned.put("sourceSha256", sourceSha);
             unsigned.put("sourceText", sourceText);
             String expectedEnvelopeSha = hex(sha256(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
-            if (!expectedEnvelopeSha.equals(value.optString("envelopeSha256"))) {
+            if (!expectedEnvelopeSha.equals(envelopeShaValue)) {
                 throw new IllegalArgumentException("invalid migration envelope digest");
             }
         } finally {
             Arrays.fill(source, (byte) 0);
         }
         return value;
+    }
+
+    /** Reject duplicate top-level envelope keys before JSONObject's last-value-wins parsing. */
+    private static void rejectDuplicateEnvelopeKeys(String text) throws Exception {
+        int index = skipJsonWhitespace(text, 0);
+        if (index >= text.length() || text.charAt(index++) != '{') {
+            throw new IllegalArgumentException("migration envelope root must be an object");
+        }
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        while (true) {
+            index = skipJsonWhitespace(text, index);
+            if (index >= text.length()) throw new IllegalArgumentException("truncated migration envelope");
+            if (text.charAt(index) == '}') return;
+            if (text.charAt(index) != '"') throw new IllegalArgumentException("invalid migration envelope key");
+            int keyStart = index;
+            index = jsonStringEnd(text, index);
+            String key = (String) new org.json.JSONTokener(text.substring(keyStart, index)).nextValue();
+            if (!seen.add(key)) throw new IllegalArgumentException("duplicate migration envelope key");
+            index = skipJsonWhitespace(text, index);
+            if (index >= text.length() || text.charAt(index++) != ':') {
+                throw new IllegalArgumentException("invalid migration envelope separator");
+            }
+            index = skipJsonValue(text, index);
+            index = skipJsonWhitespace(text, index);
+            if (index >= text.length()) throw new IllegalArgumentException("truncated migration envelope");
+            char delimiter = text.charAt(index++);
+            if (delimiter == '}') return;
+            if (delimiter != ',') throw new IllegalArgumentException("invalid migration envelope delimiter");
+        }
+    }
+
+    private static int skipJsonWhitespace(String text, int index) {
+        while (index < text.length()) {
+            char c = text.charAt(index);
+            if (c == ' ' || c == '\\n' || c == '\\r' || c == '\\t') index++;
+            else break;
+        }
+        return index;
+    }
+
+    private static int jsonStringEnd(String text, int start) {
+        int index = start + 1;
+        boolean escaped = false;
+        while (index < text.length()) {
+            char c = text.charAt(index++);
+            if (escaped) escaped = false;
+            else if (c == '\\\\') escaped = true;
+            else if (c == '"') return index;
+        }
+        throw new IllegalArgumentException("unterminated JSON string");
+    }
+
+    private static int skipJsonValue(String text, int start) {
+        int index = start;
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (; index < text.length(); index++) {
+            char c = text.charAt(index);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\\\') escaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (c == '"') inString = true;
+            else if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']') {
+                if (depth == 0) break;
+                depth--;
+            } else if (c == ',' && depth == 0) break;
+        }
+        if (inString || depth != 0 || index == start) {
+            throw new IllegalArgumentException("invalid migration envelope value");
+        }
+        return index;
     }
 
     private static byte[] encodeStored(String operationId, byte[] iv, byte[] ciphertext) throws Exception {

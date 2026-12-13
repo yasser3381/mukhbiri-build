@@ -403,6 +403,37 @@ public final class MigrationBackupFaultInjectionTest {
     }
 
     @Test
+    public void integratedReadBackFailureRemainsPrimaryWhenDirectoryCloseAlsoFails() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        MukhbiriMigrationBackupPlugin.TestFaults.failNext(
+                MukhbiriMigrationBackupPlugin.TestFaults.Point.READ_BACK);
+        NativeDirectoryOps.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
+
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
+            fail("combined read-back and directory-close failures must be surfaced");
+        } catch (IOException expected) {
+            assertTrue("read-back failure must remain the primary error",
+                    expected.getMessage().contains("injected migration backup failure: READ_BACK"));
+            assertEquals("directory close failure must be retained as suppressed", 1,
+                    expected.getSuppressed().length);
+            assertTrue("suppressed failure must identify directory close",
+                    expected.getSuppressed()[0].getMessage().contains("close directory"));
+        }
+
+        assertTrue("published target must remain after post-publication failures", target.isFile());
+        assertArrayEquals("published target bytes must remain unchanged", payload, readAll(target));
+        assertNoTemporaryFiles();
+        assertEquals("directory descriptor must close despite reported close errno",
+                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("file descriptor must be closed before read-back",
+                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+    }
+
+    @Test
     public void integratedPublicationNeverReplacesExistingTarget() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");

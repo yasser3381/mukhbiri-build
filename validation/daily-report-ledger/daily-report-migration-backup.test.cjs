@@ -90,6 +90,13 @@ test('migration backup parses strict UTF-8 bytes and rejects malformed UTF-8', a
     error => error.code === 'ENVELOPE_UTF8_INVALID');
 });
 
+test('migration backup rejects UTF-8 BOM instead of silently stripping it', async () => {
+  const text = await backup.build(source, options);
+  const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)]);
+  await assert.rejects(backup.parseBytes(withBom),
+    error => error.code === 'ENVELOPE_JSON_INVALID');
+});
+
 test('migration backup publishes explicit source and envelope size ceilings', () => {
   assert.equal(backup.MAX_SOURCE_BYTES, 25 * 1024 * 1024);
   assert.equal(backup.MAX_ENVELOPE_BYTES, 27 * 1024 * 1024);

@@ -37,8 +37,25 @@
     fail('WEB_CRYPTO_UNAVAILABLE', 'A cryptographically secure Web Crypto implementation is required.');
   }
 
+  function hasUnpairedSurrogate(text) {
+    for (var i = 0; i < text.length; i += 1) {
+      var code = text.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        var next = text.charCodeAt(i + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+        i += 1;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function utf8(text) {
     if (typeof text !== 'string') fail('INVALID_TEXT', 'Backup content must be a UTF-8 string.');
+    if (hasUnpairedSurrogate(text)) {
+      fail('INVALID_TEXT', 'Backup content must not contain unpaired Unicode surrogates.');
+    }
     if (typeof TextEncoder !== 'function') fail('TEXT_ENCODER_UNAVAILABLE', 'TextEncoder is required.');
     return new TextEncoder().encode(text);
   }

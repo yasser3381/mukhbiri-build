@@ -301,7 +301,7 @@ public final class MigrationBackupPluginReadClassificationTest {
         byte[] iv = new byte[12];
         new SecureRandom().nextBytes(iv);
         JSONObject invalidEnvelope = new JSONObject(createValidEnvelope(operationId));
-        invalidEnvelope.put("sourceText", "{\\"settings\\":{\\"changed\\":true},\\"reference\\":{}}");
+        invalidEnvelope.put("sourceText", "{\"settings\":{\"changed\":true},\"reference\":{}}");
         byte[] plaintext = invalidEnvelope.toString().getBytes(StandardCharsets.UTF_8);
         byte[] associatedData = MukhbiriMigrationBackupPlugin.aad(operationId);
         byte[] ciphertext = null;
@@ -338,7 +338,7 @@ public final class MigrationBackupPluginReadClassificationTest {
     }
 
     private static String createValidEnvelope(String operationId) throws Exception {
-        String source = "{\\"settings\\":{},\\"reference\\":{}}";
+        String source = "{\"settings\":{},\"reference\":{}}";
         byte[] sourceBytes = source.getBytes(StandardCharsets.UTF_8);
         String sourceSha = hexForTest(MessageDigest.getInstance("SHA-256").digest(sourceBytes));
         JSONObject unsigned = new JSONObject();

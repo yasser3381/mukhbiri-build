@@ -1568,3 +1568,27 @@
 
 ### نقطة الاستئناف
 ابدأ من HEAD `453cdb1b3c6742a071eb7c7bd945bd6bacbf76ad` على فرع التحقق. لا تكرر Run 151. افحص أولاً TestPlugin و`requireOwner` وآلية keyAlias الاختبارية، ثم نفذ اختبار write/read/no-replace واحداً متكاملاً فقط إذا أمكن عزله بأمان.
+
+
+## القسم 55 — اختبار دورة write/read ومنع استبدال النسخة المنشورة (14 ديسمبر 2026)
+
+### التغيير المحدود
+- بعد إغلاق read/decrypt في القسم 54، أضيف اختبار واحد لمسار `PluginCall` الفعلي: `writeThenReadUsesExclusivePublicationWithoutReplacingExistingBackup`.
+- الاختبار يستعمل مجلد cache معزولاً وalias عشوائياً خاصاً بالاختبار في Android Keystore؛ لا يستخدم alias الإنتاج ولا يحذف أي مفتاح إنتاجي.
+- السيناريو: كتابة envelope صحيح عبر `write(PluginCall)`، التقاط بايتات النسخة المنشورة، محاولة كتابة ثانية بنفس operationId، إثبات رفض النشر الثاني وبقاء البايتات الأصلية، ثم استدعاء `read(PluginCall)` والتحقق من استرجاع النص نفسه دون تغيير الملف.
+- تم توسيع CapturingPluginCall لقبول اسم method وتسجيل رفض `write`، مع الإبقاء على اختبارات read السابقة.
+- التغيير في ملف الاختبار فقط داخل harness العام:
+  `validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupPluginReadClassificationTest.java`.
+- commit: `a787c0656fc71e246fb06db9362fe12389ac8b4a`.
+- تمت إعادة جلب الملف من GitHub والتأكد من وجود الاختبار الجديد ومن أن CapturingPluginCall يمرر methodName الصحيح.
+
+### حالة التحقق
+- Run 152: https://github.com/yasser3381/mukhbiri-build/actions/runs/49176175992
+- HEAD: `a787c0656fc71e246fb06db9362fe12389ac8b4a`.
+- Job `compile-android-plugin`: `151278106639`.
+- آخر حالة API عند كتابة هذا القسم: `in_progress`; إعداد Gradle قيد التنفيذ، ولم تبدأ ترجمة الإضافة أو اختبارات المحاكي بعد.
+- لا تسجل نجاحاً قبل مراجعة compile ونتيجة Instrumentation وعدد الاختبارات الفعلي و`BUILD SUCCESSFUL`.
+- لا تعِد Run 151 أو اختبارات الـ71 السابقة.
+
+### نقطة الاستئناف
+افحص Run 152 أولاً. إذا نجح، سجل العدد النهائي وتحقق من نتيجة write الأولى، ورفض الكتابة الثانية، وثبات بايتات الملف، ونجاح القراءة اللاحقة من سجل الاختبار إن كان السجل التفصيلي متاحاً. إذا فشل، اقرأ الخطأ المحدد قبل أي تعديل؛ لا تعِد تشغيل المهمة كاملة تلقائياً ولا تلمس مستودع التطبيق الخاص.

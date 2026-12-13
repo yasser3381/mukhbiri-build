@@ -1841,3 +1841,54 @@
 - لم يتم تشغيل build أو signing أو نشر.
 - لا إعادة لتشغيل اختبارات Run 152 أو 72/72.
 - أضيف هذا القسم إلى مذكرة المواصلة لتثبيت أن فرع الإصدار متأخر 170 commit، وأن ABI packaging يجب التحقق منه من APK نفسه، وأن JNI read-close يحتاج إصلاحاً قبل port الإنتاج.
+
+
+
+## القسم 65 — إصلاح read-fd close في harness وتفعيل بناء JNI في CI (14 ديسمبر 2026)
+
+### 65.1 التعديل المنفذ في مستودع التحقق العام فقط
+- في `validation/android-migration-backup-compile/app/src/main/cpp/renameat2_probe.c`:
+  - أضيفت دالة إغلاق read descriptor تتحقق من نتيجة `close()` ولا تعيد محاولة الإغلاق.
+  - أصبح فشل close بعد قراءة ناجحة خطأً ظاهراً بدلاً من تجاهله.
+  - عند اجتماع فشل القراءة وفشل close، تبقى قيمة خطأ القراءة الأصلية ظاهرة ويضاف `close_errno` كخطأ ثانوي.
+  - أضيف حقن عطل one-shot لاختبار read-fd close.
+- في `NativeDirectoryOps.java`: أضيف setter وJNI declaration لاختبار فشل إغلاق read descriptor.
+- في `MigrationBackupFileOpsProbeTest.java`: أضيف اختبار يحقن EIO في close بعد قراءة فعلية، ويتأكد من ظهور `close_errno=5`، رجوع عدد file descriptors إلى خط الأساس، ونجاح القراءة التالية بعد استهلاك العطل.
+- في `.github/workflows/android-migration-backup-compile.yml`:
+  - تثبيت NDK `27.2.12479018` وCMake `3.22.1` صراحة.
+  - تغيير خطوة compile لتشغيل `:app:externalNativeBuildDebug` مع ترجمة Java، بدلاً من Java compile وحدها.
+- تم جلب الملفات الأربعة مجدداً والتحقق من وجود helper وJNI seam والاختبار وتثبيت NDK/CMake وهدف native build. هذا تحقق من المحتوى، وليس نتيجة اختبار تنفيذ.
+
+### 65.2 تشغيلات GitHub Actions التي نتجت
+- التعديلات نُفذت كأربعة commits منفصلة على فرع التحقق؛ لذلك أطلقت GitHub Actions عدة تشغيلات تلقائية قبل اكتمال آخر commit. لم يكن ذلك إعادة مقصودة لاختبارات ناجحة، ولا توجد أداة إلغاء متاحة في جلسة العمل الحالية.
+- التشغيلات المرصودة:
+  - Native compile/instrumentation: `49178187485`، `49178192220`، `49178195760`، `49178200565`.
+  - Directory filesystem probe: `49178187472`، `49178192226`.
+- عند آخر فحص، جميعها كانت `in_progress`. التشغيل النهائي `49178200565` وصل إلى خطوة compile Java/native بعد نجاح checkout وJava وGradle وCapacitor dependency وSDK/NDK installation. لم تتوفر نتيجة نهائية أو logs مكتملة؛ لذلك لا نسجل نجاحاً بعد.
+- روابط المتابعة:
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178200565
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178195760
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178192220
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178187485
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178192226
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49178187472
+- لا ننشئ تشغيلات جديدة أو نكرر الاختبارات حتى تُحسم هذه التشغيلات ويُفحص سبب أي فشل.
+
+### 65.3 تحقق النسخة الحالية ومسار الإصدار
+- manifest المنشور في `yasser3381/mukhbiri-updates/android-latest.json` ما زال يعلن `2.0.39`، و`versionCode=29947702`، وتاريخ النشر `2026-12-10T00:27:45Z`.
+- هذا يؤكد أن النسخة المنشورة الحالية هي 2.0.39، ولا يعني أن العمل الأمني الجديد دخل فيها.
+- workflow الإصدار لا يزال يسحب الفرع الأقدم `feature/lan-sync-direct-wifi-2026-12-09` عند commit `a66cc9bdf56a169f687e45d16110fcb6decaa793`، بينما فرع التطوير الأمني متقدم عليه بـ170 commit. لم نغيّر مسار النشر أو manifest أو الإصدار المنشور.
+
+### 65.4 ما بقي قبل نقل JNI إلى التطبيق
+1. انتظار نتائج تشغيلات CI الحالية والتحقق من أن NDK/CMake build يعمل فعلياً وأن اختبار read-close ينجح.
+2. إصلاح أي فشل native/ABI يظهر، ثم إثبات قائمة ABI المضمّنة في APK harness؛ نجاح x86_64 runtime وحده غير كافٍ.
+3. إصلاح مسارات JNI الأخرى التي ما زالت تتجاهل close failures، خصوصاً fd الذي ينشأ في `nativeCreateFileAt` عند فشل fstat/نوع الملف، ومسارات OOM في `nativeReadFileAt` مع عدم حجب الخطأ الأصلي.
+4. تثبيت قرار ABI universal APK من محتوى APK الفعلي، ثم إضافة تحقق من ملفات `lib/<abi>/` وELF architecture.
+5. بعد ذلك فقط: تصميم port إنتاجي متكامل إلى `post-sync.js` وGradle/NDK على Windows release runner وLinux validation runner، مع PluginCall test على المصدر الخاص نفسه.
+6. حل اختلاف مصدر الإصدار: يجب أن يبني workflow المستقبلي commit الذي يحتوي إصلاحات التطوير، لا الفرع الأقدم الحالي. لا يتم ذلك قبل اكتمال الاختبارات وموافقة النشر.
+
+### 65.5 حدود التغيير
+- كل التغييرات البرمجية في هذا القسم على `mukhbiri-build` / فرع التحقق فقط.
+- لم يتغير أي ملف في `mukhbiri` الخاص أو branch `feature/daily-report-backup-gate-contract-2026-12-13`.
+- لم يتغير `main` أو PR، ولم يُمس مفتاح Keystore أو بيانات التطبيق.
+- لم يحدث assembleRelease أو signing أو نشر.

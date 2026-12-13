@@ -18,6 +18,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.UUID;
 
 /** Exercises the actual plugin read() method and captures its PluginCall result. */
@@ -96,10 +97,9 @@ public final class MigrationBackupPluginReadClassificationTest {
             assertEquals("BACKUP_READ_OR_KEY_FAILURE",
                     symlinkCall.resolvedData.getString("errorCode"));
         } finally {
-            if (backupEntry.exists() || android.system.OsConstants.S_ISLNK(
-                    android.system.Os.lstat(backupEntry.getAbsolutePath()).st_mode)) {
+            if (backupEntry.exists() || Files.isSymbolicLink(backupEntry.toPath())) {
                 // Delete the link itself; never follow it during test cleanup.
-                Os.remove(backupEntry.getAbsolutePath());
+                Files.deleteIfExists(backupEntry.toPath());
             }
             if (symlinkTarget.exists()) assertTrue(symlinkTarget.delete());
             if (backupDirectory.exists()) assertTrue(backupDirectory.delete());

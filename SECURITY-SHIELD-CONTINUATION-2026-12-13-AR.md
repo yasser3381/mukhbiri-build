@@ -1397,3 +1397,57 @@
 ### النطاق والحماية
 - كل التغيير والتحقق في المستودع العام `yasser3381/mukhbiri-build` وعلى فرع التحقق المذكور.
 - لم يُعدّل مستودع التطبيق الخاص `yasser3381/mukhbiri` أو `main`، ولم يُدمج PR، ولم يحدث توقيع أو نشر أو ترحيل بيانات فعلية.
+
+## القسم 51 — توسيع تصنيف read لأخطاء Keystore وعبث AES-GCM (13 ديسمبر 2026)
+
+### الفجوة التي عولجت
+- بعد نجاح القسم 50، بقيت حالتان مهمتان غير مثبتتين عبر `MukhbiriMigrationBackupPlugin.read(PluginCall)`: وجود ملف مع alias مفتاح غير موجود، ووجود ملف مشفر مع فشل مصادقة AES-GCM.
+- مفتاح التطبيق الفعلي يستخدم alias ثابتاً: `mukhbiri.daily-report.migration-backup.v1`. لم يُحذف هذا المفتاح ولم يُستبدل ولم يُستخدم لمحاكاة الفقدان.
+
+### التغييرات في harness العام فقط
+1. `MukhbiriMigrationBackupPlugin.java`
+   - جعل `getExistingKey()` package-private بدلاً من private حتى يمكن اختبار استدعاء مسار القراءة مع عزل Keystore.
+   - إضافة `keyAlias()` package-private يعيد alias الإنتاج نفسه افتراضياً.
+   - تمرير عمليات containsAlias/getKey/KeyGenParameterSpec في مسار المفتاح عبر `keyAlias()`، مع بقاء alias الإنتاج كما هو.
+   - هذا seam لا يغيّر alias الإنتاج؛ يسمح للاختبار بتحديد alias عشوائي فريد وغير موجود، دون حذف أي مفتاح موجود.
+   - commits متتابعة: `4a0ef2b77eb6f57b63c0b0eec4ed20303d6cca12`، `ff66a69af1ab23dfb76118c9640a523f6ef79697`، `7eb247cc8ff4be5d34911215ffc0148694075cb3`، وآخر تصحيح اتساق alias: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
+   - blob النهائي عند كتابة هذا القسم: `409a631050c30f9f20eff4bfaf29d57b9a671e0f`.
+
+2. `MigrationBackupPluginReadClassificationTest.java`
+   - إضافة اختبار `readClassifiesExistingBackupWithMissingKeystoreKeyAsRecoveryRequired`: ينشئ ملفاً موجوداً في مجلد مؤقت، ويختار alias عشوائياً، ويتأكد أولاً أن AndroidKeyStore لا يحتويه، ثم يستدعي `read()` الفعلية. المتوقع `RECOVERY_REQUIRED` و`BACKUP_READ_OR_KEY_FAILURE` مع بقاء بايتات الملف دون تغيير.
+   - إضافة اختبار `readClassifiesAuthenticatedCiphertextTamperingAsRecoveryRequired`: ينشئ AES-GCM ciphertext بمفتاح اختبار محلي، ويبدّل بايتاً من وسم المصادقة، ثم يستدعي `read()` الفعلية باستخدام المفتاح نفسه. بذلك يعزل الاختبار تلف وسم المصادقة عن حالة المفتاح الخاطئ. المتوقع `RECOVERY_REQUIRED` وبقاء الملف byte-for-byte.
+   - يستخدم الاختبار `SecretKeySpec` محلياً ولا ينشئ أو يحذف alias الإنتاج.
+   - commit ملف الاختبار: `df656fbc45bf06c8c9438f66f74450e73eee1bbc`.
+   - blob الاختبار: `eb07bbe79d6f5602a57f369a87daae3036eb6c67`.
+
+### مراجعة ما قبل CI
+- تمت إعادة قراءة الملفين بعد التعديل.
+- أثناء المراجعة ظهر أن النسخة الأولى من seam لم تمرر `keyAlias()` إلى `getExistingKey()` فعلياً؛ صُحح ذلك قبل اعتبار التشغيل النهائي.
+- أعيد فحص `getOrCreateKey()` لضمان أن فحص alias وقراءة المفتاح وبناء KeyGenParameterSpec تستخدم alias المختار نفسه.
+- آخر commit على الفرع وقت التوثيق: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
+
+### حالة CI — قيد التشغيل
+- التشغيل الأحدث المطابق لآخر commit: Run 149، ID `49171058385`.
+- Job ID: `151261724105`, name: `compile-android-plugin`.
+- Head SHA المؤكد: `cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3`.
+- الحالة عند التوثيق: `in_progress`.
+- setup وJava وGradle وCapacitor dependency وAndroid API 35 اكتملت بنجاح؛ خطوة ترجمة native plugin كانت لا تزال `in_progress)، ولم يبدأ المحاكي بعد.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385
+- لا تسجل نجاح الاختبارين الجديدين حتى ينتهي هذا التشغيل وتظهر نتيجة 69 اختباراً أو العدد الفعلي الذي يعلنه السجل، مع `BUILD SUCCESSFUL`.
+- التشغيلات 143–148 تخص commits وسيطة؛ لا تعتمدها بدلاً من Run 149 ولا تكررها.
+
+### حدود التغطية
+- اختبار المفتاح المفقود يستعمل alias عشوائياً غير موجود فعلياً في AndroidKeyStore، لكنه لا يحذف alias الإنتاج.
+- اختبار العبث يثبت رفض GCM tag غير صالح داخل مسار plugin read، وليس اختباراً كاملاً لفشل فك تشفير envelope بعد مصادقة ناجحة.
+- لم يُختبر بعد نجاح دورة write/read/decrypt كاملة عبر WebView/JavaScript bridge، ولا مطابقة operationId/source digest على مسار plugin end-to-end.
+- لم يتم تغيير مصدر التطبيق الخاص أو تفعيل الترحيل.
+
+### الخطوة التالية
+- افحص Run 149 فقط بوصفه التشغيل المطابق لآخر commit.
+- إذا نجح، تحقق من عدد الاختبارات الفعلي وسجل `BUILD SUCCESSFUL`، ثم وثق النتيجة في القسم التالي.
+- إذا فشل، اعزل سبب الفشل من سجل job، وأصلح أقل تغيير في harness العام، ثم اعتمد تشغيل commit الجديد فقط.
+- بعد نجاح هاتين الحالتين، انتقل إلى مراجعة read/decrypt end-to-end ومطابقة operationId/source digest، مع عدم استبدال نسخة منشورة.
+
+### النطاق والحماية
+- جميع التغييرات في `yasser3381/mukhbiri-build` على فرع `validation/daily-report-ledger-2026-12-11`.
+- لم يتم تعديل `yasser3381/mukhbiri` الخاص، أو `main`، ولم يدمج PR أو يحدث توقيع أو نشر أو ترحيل بيانات فعلية.

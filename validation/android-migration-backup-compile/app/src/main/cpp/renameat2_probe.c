@@ -180,7 +180,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeEntryExistsAt(
-        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name, jint max_bytes) {
+        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name) {
     (void) clazz;
     const char *name = NULL;
     int conversion_error = java_string_to_utf(env, java_name, &name);
@@ -431,7 +431,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeUnlinkAt(
 
 JNIEXPORT jbyteArray JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
-        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name) {
+        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name, jint max_bytes) {
     (void) clazz;
     const char *name = NULL;
     int conversion_error = java_string_to_utf(env, java_name, &name);

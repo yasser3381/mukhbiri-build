@@ -20,6 +20,7 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.UUID;
+import java.security.KeyStore;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -55,16 +56,16 @@ public final class MigrationBackupPluginReadClassificationTest {
     private static final class TestPlugin extends MukhbiriMigrationBackupPlugin {
         private final Context context;
         private final SecretKey testKey;
-        private final boolean missingKey;
+        private final String aliasOverride;
 
         TestPlugin(Context context) {
-            this(context, null, false);
+            this(context, null, null);
         }
 
-        TestPlugin(Context context, SecretKey testKey, boolean missingKey) {
+        TestPlugin(Context context, SecretKey testKey, String aliasOverride) {
             this.context = context;
             this.testKey = testKey;
-            this.missingKey = missingKey;
+            this.aliasOverride = aliasOverride;
         }
 
         @Override
@@ -73,10 +74,13 @@ public final class MigrationBackupPluginReadClassificationTest {
         }
 
         @Override
+        String keyAlias() {
+            return aliasOverride == null ? super.keyAlias() : aliasOverride;
+        }
+
+        @Override
         SecretKey getExistingKey() throws Exception {
-            if (missingKey) throw new IllegalStateException("RECOVERY_REQUIRED: isolated test key missing");
-            if (testKey == null) throw new IllegalStateException("test key not configured");
-            return testKey;
+            return testKey == null ? super.getExistingKey() : testKey;
         }
     }
 
@@ -145,7 +149,11 @@ public final class MigrationBackupPluginReadClassificationTest {
                 "daily-report-migration-" + operationId + ".mgbak");
         byte[] existingBytes = new byte[] { 0x4d, 0x47, 0x42, 0x4b, 0x01, 0x22, 0x33 };
         Files.write(backupEntry.toPath(), existingBytes);
-        TestPlugin plugin = new TestPlugin(isolatedContext, null, true);
+        String isolatedAlias = "mukhbiri.test.missing." + UUID.randomUUID().toString().replace("-", "");
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        assertTrue("test alias must be absent before the read", !keyStore.containsAlias(isolatedAlias));
+        TestPlugin plugin = new TestPlugin(isolatedContext, null, isolatedAlias);
         try {
             CapturingPluginCall call = new CapturingPluginCall(options(operationId));
             plugin.read(call);
@@ -197,7 +205,7 @@ public final class MigrationBackupPluginReadClassificationTest {
             stored = (byte[]) encoder.invoke(null, operationId, iv, ciphertext);
             Files.write(backupEntry.toPath(), stored);
 
-            TestPlugin plugin = new TestPlugin(isolatedContext, encryptionKey, false);
+            TestPlugin plugin = new TestPlugin(isolatedContext, encryptionKey, null);
             CapturingPluginCall call = new CapturingPluginCall(options(operationId));
             plugin.read(call);
 

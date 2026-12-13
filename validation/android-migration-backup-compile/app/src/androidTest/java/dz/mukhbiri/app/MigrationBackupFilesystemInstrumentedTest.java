@@ -162,6 +162,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             handle.readFile(name, 1024);
             fail(message);
         } catch (java.io.IOException expected) {
+            assertFalse("present but unsafe entries must not be classified as missing",
+                    expected instanceof java.io.FileNotFoundException);
             // Expected: openat(O_NOFOLLOW) or fstat rejects this entry.
         }
     }
@@ -173,6 +175,35 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             fail(message);
         } catch (java.io.IOException expected) {
             // Expected: descriptor-backed fstat/read enforces the supplied maximum.
+        }
+    }
+
+    @Test
+    public void descriptorRelativeReadClassifiesOnlyMissingEntryAsFileNotFound() throws Exception {
+        try (NativeDirectoryOps.DirectoryHandle handle =
+                NativeDirectoryOps.openTrustedDirectory(directory.getAbsolutePath())) {
+            try {
+                handle.readFile("absent-operation-backup.mgbak", 1024);
+                fail("an absent backup entry must be reported as missing");
+            } catch (java.io.FileNotFoundException expected) {
+                assertEquals("backup file not found", expected.getMessage());
+                assertTrue("original ENOENT must remain available as the cause",
+                        expected.getCause() instanceof java.io.IOException);
+                assertTrue(expected.getCause().getMessage().contains("openat read failed; errno=2"));
+            }
+
+            File target = new File(directory, "present-target.bin");
+            Files.write(target.toPath(), new byte[] { 0x31 });
+            File link = new File(directory, "present-symlink.mgbak");
+            Os.symlink(target.getAbsolutePath(), link.getAbsolutePath());
+            try {
+                handle.readFile(link.getName(), 1024);
+                fail("a symlink must be rejected, not classified as missing");
+            } catch (java.io.FileNotFoundException wrongClassification) {
+                fail("a symlink failure must never become BACKUP_NOT_FOUND");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("errno=40"));
+            }
         }
     }
 

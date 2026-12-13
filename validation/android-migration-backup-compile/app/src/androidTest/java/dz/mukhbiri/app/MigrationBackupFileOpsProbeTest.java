@@ -50,7 +50,8 @@ public final class MigrationBackupFileOpsProbeTest {
                 throw new AssertionError("read descriptor close failure must be surfaced");
             } catch (IOException expectedReadCloseFailure) {
                 assertTrue("read close errno must remain observable",
-                        expectedReadCloseFailure.getMessage().contains("close_errno=5"));
+                        expectedReadCloseFailure.getMessage().contains("close read fd failed")
+                                && expectedReadCloseFailure.getMessage().contains("errno=5"));
             } finally {
                 NativeDirectoryOps.setReadCloseErrnoForTest(0);
             }

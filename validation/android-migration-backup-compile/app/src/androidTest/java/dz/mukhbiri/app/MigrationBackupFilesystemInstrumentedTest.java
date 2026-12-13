@@ -125,6 +125,52 @@ public final class MigrationBackupFilesystemInstrumentedTest {
     }
 
     @Test
+    public void descriptorRelativeReadRejectsSymlinksAndNonRegularFiles() throws Exception {
+        byte[] expected = new byte[] { 0x11, 0x22, 0x33, 0x44 };
+        File regular = new File(directory, "regular-backup.mgbak");
+        Files.write(regular.toPath(), expected);
+
+        File target = new File(directory, "symlink-target.bin");
+        Files.write(target.toPath(), new byte[] { 0x55, 0x66 });
+        File link = new File(directory, "linked-backup.mgbak");
+        android.system.Os.symlink(target.getAbsolutePath(), link.getAbsolutePath());
+
+        File childDirectory = new File(directory, "directory-entry");
+        assertTrue(childDirectory.mkdir());
+
+        try (NativeDirectoryOps.DirectoryHandle handle =
+                NativeDirectoryOps.openTrustedDirectory(directory.getAbsolutePath())) {
+            assertArrayEquals("descriptor-relative read must return the complete regular file",
+                    expected, handle.readFile(regular.getName(), expected.length));
+            assertReadRejected(handle, link.getName(), "symbolic links must be rejected by O_NOFOLLOW");
+            assertReadRejected(handle, childDirectory.getName(), "directories must not be accepted as backup files");
+            assertReadRejectedWithLimit(handle, regular.getName(),
+                    "a file larger than the caller's bound must be rejected");
+        }
+        assertTrue("the symlink target must remain intact", target.isFile());
+    }
+
+    private static void assertReadRejected(NativeDirectoryOps.DirectoryHandle handle,
+            String name, String message) throws Exception {
+        try {
+            handle.readFile(name, 1024);
+            fail(message);
+        } catch (java.io.IOException expected) {
+            // Expected: openat(O_NOFOLLOW) or fstat rejects this entry.
+        }
+    }
+
+    private static void assertReadRejectedWithLimit(NativeDirectoryOps.DirectoryHandle handle,
+            String name, String message) throws Exception {
+        try {
+            handle.readFile(name, 1);
+            fail(message);
+        } catch (java.io.IOException expected) {
+            // Expected: descriptor-backed fstat/read enforces the supplied maximum.
+        }
+    }
+
+    @Test
     public void backupDirectoryRejectsUnsafeParentAndExistingChildTypes() throws Exception {
         File missingParent = new File(directory, "missing-parent");
         assertBackupDirectoryRejected(missingParent,

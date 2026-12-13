@@ -1682,3 +1682,15 @@
 - النتيجة: لا يمكن نقل اعتماد NativeDirectoryOps من harness إلى المصدر الخاص بمجرد نسخ Java class؛ يتطلب ذلك إضافة/ربط native implementation وNDK build configuration أو اختيار تصميم Java/Android بديل يحقق الضمان نفسه مع دليل مناسب. لا نفترض أن NDK مهيأ أو أن syscall متاح قبل فحص SDK/Gradle/ABI والسياسات المستهدفة.
 - لا تعديل على المستودع الخاص في هذه الخطوة. هذا قرار مقصود لتجنب إدخال Java class يعتمد على JNI غير موجود في تطبيق الإنتاج أو كسر بناء Android.
 - الخطوة التالية: مراجعة `post-sync.js` وملفات Gradle/Capacitor وملف `MigrationBackupStorageTest.java` لتحديد كيف تُولد الإضافة وتُبنى فعلياً، ثم اختيار مسار تنفيذ قابل للبناء على Android المستهدف. لا نبدأ native port قبل توثيق build wiring والـ ABI والحد الأدنى لإصدارات Android.
+
+
+## القسم 59 — مراجعة post-sync وAndroid instrumentation في المصدر الخاص (14 ديسمبر 2026)
+
+- راجعت `post-sync.js` في المصدر الخاص؛ blob `3e094086028b122baf2b786d9ea2f69f8c68d038`.
+- الإضافة الإنتاجية لا تُدار كملف داخل Android project ثابت فقط؛ post-sync ينسخ `MukhbiriMigrationBackupPlugin.java` من جذر المستودع إلى package تطبيق Capacitor ويسجلها في MainActivity.
+- الاختبار الحالي `android-migration-backup-test-vectors/MigrationBackupStorageTest.java` (blob `6f5a4605aed739531ea8c425ca24b111e50c2922`) يُنسخ إلى androidTest عبر post-sync. وهو يختبر `writeExclusiveDurable` مباشرة، بما في ذلك رفض الاستبدال، لكنه لا يستدعي `write(PluginCall)` و`read(PluginCall)` معاً كما في اختبار Run 152.
+- post-sync يضيف AndroidX test runner/JUnit إلى dependencies، ويضمن minSdk لا يقل عن 24؛ لم يظهر في المراجعة ربط NDK/CMake أو native build target.
+- لذلك مصدر الحقيقة الذي يجب تعديله هو Java الجذر وpost-sync/test vectors ذات الصلة، وليس generated Android output الذي يعاد إنشاؤه.
+- لا نضيف اختباراً منفصلاً جديداً لمجرد تكرار no-replace: المطلوب بعد تعديل المصدر الإنتاجي أن يكون اختبار PluginCall المتكامل جزءاً من test vectors المنسوخة، وأن يختبر نفس Java المصدر الذي يولده post-sync.
+- لم تُجر أي كتابة في المستودع الخاص في هذه الخطوة. تمت مراجعة الملفات فقط.
+- نقطة العمل التالية: تحديد هل نضيف native JNI/NDK dependency صغيرة ومدعومة في بيئة بناء التطبيق، أم نستخدم API Android موثقة تحقق descriptor-relative no-follow؛ لا يُعتمد أي خيار قبل التأكد من دعم API/ABI والبناء الفعلي. strict UTF-8 ومعالجة cleanup يمكن إغلاقهما في Java مباشرة، لكن يجب أن يكونا ضمن التغيير الإنتاجي نفسه وأن يمرّا باختبار المصدر المنسوخ.

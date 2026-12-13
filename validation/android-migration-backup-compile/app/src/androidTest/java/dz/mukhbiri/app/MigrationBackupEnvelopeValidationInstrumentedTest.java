@@ -17,7 +17,7 @@ import java.security.MessageDigest;
 public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     private static final String OPERATION_ID = "0123456789abcdef0123456789abcdef";
     private static final String CREATED_AT = "2026-12-13T00:00:00.000Z";
-    private static final String SOURCE = "{\\"settings\\":{},\\"reference\\":{}}";
+    private static final String SOURCE = "{\"settings\":{},\"reference\":{}}";
 
     @Test
     public void acceptsCanonicalGoldenEnvelope() throws Exception {
@@ -44,27 +44,27 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
 
     @Test
     public void rejectsNonIntegerJsonTypesForVersion() throws Exception {
-        assertRejected(replaceOnce(validEnvelope(), "\\"version\\":1", "\\"version\\":\\"1\\""));
-        assertRejected(replaceOnce(validEnvelope(), "\\"version\\":1", "\\"version\\":1.0"));
-        assertRejected(replaceOnce(validEnvelope(), "\\"version\\":1", "\\"version\\":true"));
-        assertRejected(replaceOnce(validEnvelope(), "\\"version\\":1", "\\"version\\":null"));
+        assertRejected(replaceOnce(validEnvelope(), "\"version\":1", "\"version\":\"1\""));
+        assertRejected(replaceOnce(validEnvelope(), "\"version\":1", "\"version\":1.0"));
+        assertRejected(replaceOnce(validEnvelope(), "\"version\":1", "\"version\":true"));
+        assertRejected(replaceOnce(validEnvelope(), "\"version\":1", "\"version\":null"));
     }
 
     @Test
     public void rejectsNonIntegerJsonTypesForSourceBytes() throws Exception {
         String valid = validEnvelope();
-        String needle = "\\"sourceBytes\\":" + SOURCE.getBytes(StandardCharsets.UTF_8).length;
-        assertRejected(replaceOnce(valid, needle, "\\"sourceBytes\\":\\""+SOURCE.getBytes(StandardCharsets.UTF_8).length+"\\""));
-        assertRejected(replaceOnce(valid, needle, "\\"sourceBytes\\":"+SOURCE.getBytes(StandardCharsets.UTF_8).length+".0"));
-        assertRejected(replaceOnce(valid, needle, "\\"sourceBytes\\":true"));
-        assertRejected(replaceOnce(valid, needle, "\\"sourceBytes\\":null"));
+        String needle = "\"sourceBytes\":" + SOURCE.getBytes(StandardCharsets.UTF_8).length;
+        assertRejected(replaceOnce(valid, needle, "\"sourceBytes\":\""+SOURCE.getBytes(StandardCharsets.UTF_8).length+"\""));
+        assertRejected(replaceOnce(valid, needle, "\"sourceBytes\":"+SOURCE.getBytes(StandardCharsets.UTF_8).length+".0"));
+        assertRejected(replaceOnce(valid, needle, "\"sourceBytes\":true"));
+        assertRejected(replaceOnce(valid, needle, "\"sourceBytes\":null"));
     }
 
     @Test
     public void rejectsDuplicateEnvelopeKeys() throws Exception {
         String valid = validEnvelope();
-        assertRejected(replaceOnce(valid, "\\"app\\":\\"mukhbiri\\"",
-                "\\"app\\":\\"mukhbiri\\",\\"app\\":\\"mukhbiri\\""));
+        assertRejected(replaceOnce(valid, "\"app\":\"mukhbiri\"",
+                "\"app\":\"mukhbiri\",\"app\":\"mukhbiri\""));
     }
 
     private static void validate(String envelope) throws Exception {

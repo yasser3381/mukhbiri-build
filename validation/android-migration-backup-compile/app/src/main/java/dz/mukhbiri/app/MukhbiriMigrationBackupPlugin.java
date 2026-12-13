@@ -449,12 +449,17 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     private static byte[] encodeStored(String operationId, byte[] iv, byte[] ciphertext) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream(MAGIC.length + 1 + 16 + IV_BYTES + ciphertext.length);
-        output.write(MAGIC);
-        output.write(VERSION);
-        output.write(hexToBytes(operationId));
-        output.write(iv);
-        output.write(ciphertext);
-        return output.toByteArray();
+        byte[] operationIdBytes = hexToBytes(operationId);
+        try {
+            output.write(MAGIC);
+            output.write(VERSION);
+            output.write(operationIdBytes);
+            output.write(iv);
+            output.write(ciphertext);
+            return output.toByteArray();
+        } finally {
+            Arrays.fill(operationIdBytes, (byte) 0);
+        }
     }
 
     static byte[] decryptStored(byte[] stored, String operationId, SecretKey key) throws Exception {
@@ -465,10 +470,15 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         for (int i = 0; i < MAGIC.length; i++) if (stored[i] != MAGIC[i]) throw new IllegalArgumentException("invalid backup magic");
         if ((stored[MAGIC.length] & 0xff) != VERSION) throw new IllegalArgumentException("unsupported backup version");
         byte[] storedId = Arrays.copyOfRange(stored, MAGIC.length + 1, MAGIC.length + 17);
-        if (!MessageDigest.isEqual(storedId, hexToBytes(operationId))) throw new IllegalArgumentException("operation ID mismatch");
-        byte[] iv = Arrays.copyOfRange(stored, MAGIC.length + 17, header);
-        byte[] ciphertext = Arrays.copyOfRange(stored, header, stored.length);
+        byte[] expectedId = hexToBytes(operationId);
+        byte[] iv = null;
+        byte[] ciphertext = null;
         try {
+            if (!MessageDigest.isEqual(storedId, expectedId)) {
+                throw new IllegalArgumentException("operation ID mismatch");
+            }
+            iv = Arrays.copyOfRange(stored, MAGIC.length + 17, header);
+            ciphertext = Arrays.copyOfRange(stored, header, stored.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
             byte[] associatedData = aad(operationId);
@@ -480,8 +490,9 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             return cipher.doFinal(ciphertext);
         } finally {
             Arrays.fill(storedId, (byte) 0);
-            Arrays.fill(iv, (byte) 0);
-            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(expectedId, (byte) 0);
+            if (iv != null) Arrays.fill(iv, (byte) 0);
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
         }
     }
 

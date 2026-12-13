@@ -450,6 +450,14 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             offset += iv.length;
             System.arraycopy(ciphertext, 0, stored, offset, ciphertext.length);
 
+            String otherOperationId = "fedcba0987654321fedcba0987654321";
+            try {
+                MukhbiriMigrationBackupPlugin.decryptStored(stored, otherOperationId, key);
+                fail("backup must reject a different operation ID");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("operation ID mismatch"));
+            }
+
             decoded = MukhbiriMigrationBackupPlugin.decryptStored(stored, operationId, key);
             assertArrayEquals("valid authenticated ciphertext must decrypt exactly", plaintext, decoded);
             Arrays.fill(decoded, (byte) 0);

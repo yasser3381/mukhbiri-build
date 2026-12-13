@@ -426,8 +426,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         NativeDirectoryOps.DirectoryHandle directory =
                 NativeDirectoryOps.openTrustedDirectory(dir.getAbsolutePath());
         boolean published = false;
-        boolean directoryClosed = false;
         byte[] readBack = null;
+        Exception primaryError = null;
         try {
             Runnable hook = directoryOpenedHookForTest;
             if (hook != null) hook.run();
@@ -450,6 +450,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             readBack = null;
             return result;
         } catch (Exception error) {
+            primaryError = error;
             if (!published) {
                 try {
                     directory.unlinkFile(temporaryName);
@@ -463,10 +464,13 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (readBack != null) Arrays.fill(readBack, (byte) 0);
             try {
                 directory.close();
-                directoryClosed = true;
-            } finally {
-                // Keep this explicit flag to make close ownership auditable in this path.
-                if (!directoryClosed) { /* close failure is propagated */ }
+            } catch (Exception closeError) {
+                if (primaryError != null) {
+                    // Do not let descriptor-close failure mask the publication/read-back failure.
+                    primaryError.addSuppressed(closeError);
+                } else {
+                    throw closeError;
+                }
             }
         }
     }

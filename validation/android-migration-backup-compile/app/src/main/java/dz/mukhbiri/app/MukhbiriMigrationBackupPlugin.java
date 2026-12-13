@@ -86,6 +86,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             call.reject("محتوى النسخة الاحتياطية غير صالح.");
             return;
         }
+        try {
+            checkedUtf8Length(text, MAX_PLAIN_BYTES);
+        } catch (IllegalArgumentException tooLargeOrMalformed) {
+            call.reject("محتوى النسخة الاحتياطية غير صالح أو يتجاوز الحد المسموح.");
+            return;
+        }
         byte[] plain = text.getBytes(StandardCharsets.UTF_8);
         byte[] stored = null;
         byte[] readBack = null;
@@ -237,6 +243,35 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return (SecretKey) key;
     }
 
+    /**
+     * Count UTF-8 bytes without allocating an encoded copy. Reject malformed UTF-16
+     * and stop as soon as the caller's byte budget is exceeded.
+     */
+    static int checkedUtf8Length(String value, int maxBytes) {
+        if (value == null || maxBytes < 0) throw new IllegalArgumentException("invalid UTF-8 size input");
+        long total = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (current <= 0x7f) {
+                total += 1;
+            } else if (current <= 0x7ff) {
+                total += 2;
+            } else if (Character.isHighSurrogate(current)) {
+                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) {
+                    throw new IllegalArgumentException("unpaired high surrogate");
+                }
+                i++;
+                total += 4;
+            } else if (Character.isLowSurrogate(current)) {
+                throw new IllegalArgumentException("unpaired low surrogate");
+            } else {
+                total += 3;
+            }
+            if (total > maxBytes) throw new IllegalArgumentException("UTF-8 byte budget exceeded");
+        }
+        return (int) total;
+    }
+
     /** Decode authenticated backup bytes without silently replacing malformed UTF-8. */
     static String decodeUtf8Strict(byte[] bytes) throws CharacterCodingException {
         return StandardCharsets.UTF_8.newDecoder()
@@ -246,9 +281,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     private static JSONObject validateEnvelope(String text, String expectedOperationId) throws Exception {
-        if (text == null || text.getBytes(StandardCharsets.UTF_8).length > MAX_PLAIN_BYTES) {
-            throw new IllegalArgumentException("invalid migration backup size");
-        }
+        if (text == null) throw new IllegalArgumentException("invalid migration backup size");
+        checkedUtf8Length(text, MAX_PLAIN_BYTES);
         rejectDuplicateEnvelopeKeys(text);
         JSONObject value = new JSONObject(text);
         if (!text.equals(toJavaScriptCanonicalJson(value))) {
@@ -296,11 +330,9 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             || !sourceSha.matches("[a-f0-9]{64}") || !((String) envelopeShaValue).matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("invalid migration backup envelope");
         }
-        if (hasUnpairedSurrogate(sourceText)) {
-            throw new IllegalArgumentException("source text contains an unpaired Unicode surrogate");
-        }
+        int sourceUtf8Length = checkedUtf8Length(sourceText, 25 * 1024 * 1024);
         byte[] source = sourceText.getBytes(StandardCharsets.UTF_8);
-        if (source.length > 25 * 1024 * 1024 || declaredSourceBytes != source.length
+        if (declaredSourceBytes != sourceUtf8Length || declaredSourceBytes != source.length
             || !sourceSha.equals(hex(sha256(source)))) {
             Arrays.fill(source, (byte) 0);
             throw new IllegalArgumentException("invalid source snapshot digest");

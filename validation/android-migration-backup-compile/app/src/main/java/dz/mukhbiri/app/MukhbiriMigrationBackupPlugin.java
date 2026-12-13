@@ -421,7 +421,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return output.toByteArray();
     }
 
-    private static byte[] decryptStored(byte[] stored, String operationId, SecretKey key) throws Exception {
+    static byte[] decryptStored(byte[] stored, String operationId, SecretKey key) throws Exception {
         int header = MAGIC.length + 1 + 16 + IV_BYTES;
         if (stored == null || stored.length < header + 16 || stored.length > MAX_STORED_BYTES) {
             throw new IllegalArgumentException("invalid encrypted backup length");
@@ -759,7 +759,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return "daily-report-migration-" + operationId + ".mgbak";
     }
 
-    private static byte[] aad(String operationId) {
+    static byte[] aad(String operationId) {
         return (APP_ID + "|migration-backup|v1|" + operationId).getBytes(StandardCharsets.UTF_8);
     }
 

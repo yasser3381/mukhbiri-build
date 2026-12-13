@@ -1451,3 +1451,39 @@
 ### النطاق والحماية
 - جميع التغييرات في `yasser3381/mukhbiri-build` على فرع `validation/daily-report-ledger-2026-12-11`.
 - لم يتم تعديل `yasser3381/mukhbiri` الخاص، أو `main`، ولم يدمج PR أو يحدث توقيع أو نشر أو ترحيل بيانات فعلية.
+
+
+## القسم 52 — اعتماد نتيجة Run 149 attempt 2 على HEAD النهائي (13 ديسمبر 2026)
+
+### النتيجة التي تم التحقق منها
+- التشغيل: [Run 149](https://github.com/yasser3381/mukhbiri-build/actions/runs/49171058385)، المحاولة الثانية (run_attempt: 2).
+- المستودع: yasser3381/mukhbiri-build، الفرع validation/daily-report-ledger-2026-12-11.
+- Head SHA: cf94a4f0edbd8c68321fcb4cf5055fdd34497ac3، مطابق لآخر commit المقصود للتحقق.
+- Job: compile-android-plugin، ID 151267229111، النتيجة النهائية completed / success.
+- سجل job يثبت نجاح خطوة Compile native migration backup plugin مع BUILD SUCCESSFUL in 1m 14s.
+- خطوة Android filesystem instrumentation tests اكتملت بنجاح؛ السجل يثبت Starting 69 tests on emulator-5554 - 15 ثم Finished 69 tests on emulator-5554 - 15 وBUILD SUCCESSFUL in 1m 40s.
+- لا توجد Artifacts مرفقة بالتشغيل (total_count = 0)، ولذلك لم يُستند إلى تقرير XML خارجي.
+- سجل Gradle يعرض العدد الإجمالي 69 ولا يعرض اسم كل method بصورة مستقلة. لا نسجل نتيجة منفصلة لكل method، لكن نجاح مجموعة instrumentation على هذا HEAD مثبت.
+
+### دلالة المحاولتين
+- attempt 1 انتهت بسبب HTTP 429 من Maven Central أثناء تنزيل الاعتماديات، قبل بدء KVM واختبارات المحاكي؛ لم يكن ذلك فشل ترجمة أو فشل اختبار.
+- attempt 2 أعادت تشغيل الوظيفة الفاشلة وحدها على HEAD نفسه، ونجحت الترجمة واختبارات المحاكي الـ69.
+- Run 148 يظل دليلاً على commit أسبق فقط؛ اعتماد النتيجة النهائية هنا مبني على attempt 2 لـ Run 149.
+
+### التغطية وحدودها
+- ملف الاختبار MigrationBackupPluginReadClassificationTest.java يحتوي حالات: readClassifiesOnlyMissingEntryAsBackupNotFound، وreadClassifiesExistingBackupWithMissingKeystoreKeyAsRecoveryRequired، وreadClassifiesAuthenticatedCiphertextTamperingAsRecoveryRequired.
+- الاختبار يستدعي MukhbiriMigrationBackupPlugin.read() الفعلية ويلتقط نتيجة PluginCall عبر subclass؛ ليس اختبار WebView أو JavaScript bridge end-to-end.
+- حالة المفتاح المفقود تستخدم alias عشوائياً غير موجود وتتحقق من بقاء الملف؛ لا تحذف أو تعدل alias الإنتاج.
+- حالة العبث تستخدم مفتاح الاختبار نفسه للتشفير ومسار القراءة، وتغير بايتاً من ciphertext/tag؛ تثبت تصنيف فشل مصادقة GCM كـ RECOVERY_REQUIRED، ولا تثبت دورة فك تشفير envelope كاملة بعد نجاح المصادقة.
+- لم تثبت بعد دورة write/read/decrypt كاملة، ولا مطابقة operationId/source digest end-to-end، ولا سياسة عدم استبدال نسخة منشورة على المسار المتكامل.
+- لا يعني هذا النجاح اختبار فقدان الطاقة/إعادة التشغيل الفعلية؛ اختبارات الانقطاع المنطقية السابقة تبقى ضمن حدودها الموثقة.
+
+### الخطوة التالية دون تكرار
+1. لا تعِد Run 149 أو اختبارات الـ69 على commit نفسه.
+2. تابع مراجعة مصدر read/decrypt الفعلي: ترتيب التحقق من operationId، فك envelope، التحقق من source digest وعدد bytes، والتحقق من عدم استبدال النسخة المنشورة.
+3. افحص إن كانت هذه الشروط مغطاة باختبارات plugin الحالية؛ أضف فقط الحالات الناقصة إلى harness العام، مع الحفاظ على بيانات/مفاتيح الإنتاج دون تغيير.
+4. بعد إضافة اختبار جديد، شغّل مسار التحقق اللازم على commit الجديد فقط، ثم وثّق النتيجة الفعلية.
+
+### النطاق والحماية
+- بقي العمل في المستودع العام yasser3381/mukhbiri-build وعلى فرع التحقق.
+- لم يُعدّل المستودع الخاص yasser3381/mukhbiri، ولم يتغير main، ولم يدمج PR، ولم يحدث توقيع أو نشر أو تفعيل ترحيل فعلي.

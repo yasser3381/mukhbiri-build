@@ -41,8 +41,8 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile native migration backup plugin (retry transient repository throttling)
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Compile Java and native migration backup plugin (retry transient repository throttling)
         working-directory: validation/android-migration-backup-compile
         shell: bash
         run: |
@@ -51,7 +51,7 @@ jobs:
           max_attempts=4
           while [ "$attempt" -le "$max_attempts" ]; do
             echo "Gradle compile attempt $attempt/$max_attempts"
-            if gradle --no-daemon :app:compileDebugJavaWithJavac; then
+            if gradle --no-daemon :app:externalNativeBuildDebug :app:compileDebugJavaWithJavac; then
               exit 0
             else
               compile_status=$?

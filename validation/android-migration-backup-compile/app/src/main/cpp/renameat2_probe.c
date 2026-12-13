@@ -180,7 +180,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeEntryExistsAt(
-        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name) {
+        JNIEnv *env, jclass clazz, jint dir_fd, jstring java_name, jint max_bytes) {
     (void) clazz;
     const char *name = NULL;
     int conversion_error = java_string_to_utf(env, java_name, &name);
@@ -459,7 +459,8 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
     struct stat st;
     if (fstat(fd, &st) != 0) saved = errno;
     else if (!S_ISREG(st.st_mode)) saved = EINVAL;
-    else if (st.st_size < 0 || st.st_size > (27 * 1024 * 1024 + 1024)) saved = EFBIG;
+    else if (max_bytes < 1 || max_bytes > (27 * 1024 * 1024 + 1024)) saved = EINVAL;
+    else if (st.st_size < 0 || st.st_size > max_bytes) saved = EFBIG;
     if (saved != 0) {
         close(fd);
         char message[96]; snprintf(message, sizeof(message), "unsafe file rejected; errno=%d", saved);

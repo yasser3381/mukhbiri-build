@@ -63,7 +63,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             File dir = backupDirectory();
             boolean files = containsBackupFiles(dir);
             KeyStore store = keyStore();
-            boolean hasKey = store.containsAlias(KEY_ALIAS);
+            boolean hasKey = store.containsAlias(keyAlias());
             boolean keyUsable = false;
             if (hasKey) {
                 try { getExistingKey(); keyUsable = true; } catch (Exception ignored) { keyUsable = false; }
@@ -229,7 +229,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private synchronized SecretKey getOrCreateKey(File dir) throws Exception {
         KeyStore store = keyStore();
         if (store.containsAlias(KEY_ALIAS)) {
-            Key key = store.getKey(KEY_ALIAS, null);
+            Key key = store.getKey(keyAlias(), null);
             if (!(key instanceof SecretKey)) throw new IllegalStateException("invalid migration backup key");
             return (SecretKey) key;
         }
@@ -247,6 +247,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         generator.init(spec);
         return generator.generateKey();
     }
+
+    String keyAlias() { return KEY_ALIAS; }
 
     SecretKey getExistingKey() throws Exception {
         KeyStore store = keyStore();

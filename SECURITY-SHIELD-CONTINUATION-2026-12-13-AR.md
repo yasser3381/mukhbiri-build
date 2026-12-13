@@ -801,3 +801,29 @@
 - تتبع مصدر `ownerDataExists/ownerDataRead/ownerDataWrite` وتسجيله في Android، ثم فحص نقطة حفظ WebView التي تستدعي `data:save` في Windows.
 - بعد ذلك صمّم adapter موحداً لا يخلط بين النسخة الاحتياطية المستقلة وsnapshot التشغيلية، ثم أضف اختبارات عقد في مستودع التحقق أولاً.
 - لا تعدّل `main` أو الإصدار المستقر، ولا تفعّل الترحيل أو تنشر التطبيق. لا تعِد تشغيل Run 107 أو Run 134 أو اختبارات المسارات التي أُغلقت سابقاً.
+
+
+### 32.6 استكمال تتبع Android Native وتصحيح نتيجة التسجيل
+- عُثر على المصدر الأصلي لإضافات Android في جذر مستودع التطبيق: `MukhbiriOwnerDataPlugin.java` و`MukhbiriMigrationBackupPlugin.java`.
+- ملف `post-sync.js` بعد `cap sync` يبحث عن `MainActivity.java` داخل `android/app/src/main/java`، ثم يولّد ملفات الإضافات في مجلد MainActivity ويسجلها صراحةً، بما فيها `MukhbiriMigrationBackupPlugin.class`. لذلك فالتسجيل الأصلي مخطط ومؤتمت عبر post-sync؛ ويُصحح بذلك التحفظ السابق في 31.3: لم يكن غياب التسجيل مثبتاً، والآن ثبت وجود آلية توليد/تسجيل في المصدر، لكن لم يُشغّل build Android جديد لإثبات ناتج المزامنة على هذا الفرع.
+- إضافة `MukhbiriOwnerDataPlugin` تعيد `integrationEnabled: false` في status، وتصف نفسها بأنها مخزن مرحلي معزول لا يقرأ أو يستبدل أو يرحّل ملفات DATA القديمة. لذا لا يجوز اعتبارها مخزن التطبيق الإنتاجي أو توصيل snapshot الحالي بها تلقائياً.
+- إضافة `MukhbiriMigrationBackupPlugin` منفصلة ومخصصة للنسخ الاحتياطي: تتطلب جلسة المالك، تتحقق من envelope وoperationId وSHA-256، تحفظ حصرياً مع fsync للملف والمجلد، ثم تقرأ النسخة وتفك تشفيرها وتتحقق من محتواها قبل إعلان النجاح. لكن `status` فيها يعيد أيضاً `integrationEnabled: false`، ولم يظهر استدعاؤها من `daily-report-migration-backup.js` أو من واجهة التطبيق التي فُحصت. وجود الإضافة المسجلة لا يعني أن النسخ يُنشأ تلقائياً قبل الترحيل.
+- لم يظهر ملف Android adapter لـ journal في الجذر بالمسارات التي فُحصت؛ بينما `lan-sync-v2-android-snapshot-storage.js` مجرد adapter يعتمد على واجهة OwnerData المرحلية، ولا يثبت وحده وجود journal دائم أو تكامل تشغيل Android كامل.
+
+### 32.7 تأكيد مسار Windows الحالي
+- `desktop-windows/main.js` ينشئ journal مشفراً عبر Electron `safeStorage` في `userData/lan-sync/replica-v2.mke`، ويربطه بمخزن snapshot، ثم ينشئ `createPersistence()`.
+- واجهة IPC الحالية `data:save` تتحقق من إطار التطبيق وجلسة المالك ثم تستدعي `persistence.save(text)` مباشرة؛ و`data:load` تستدعي `persistence.load()`. لم يظهر فيها استدعاء `migrateDailyReportLedger()` أو إنشاء/حفظ نسخة ترحيل مستقلة.
+- دالة `migrateDailyReportLedger()` في facade تقرأ الحالة، تحولها، ثم تنفذ `coordinator.save()`. لا يوجد قبل هذا الحفظ استدعاء لمكوّن النسخ الاحتياطي. كما أن `coordinator.save()` يضيف عمليات journal أولاً ثم يكتب snapshot؛ لذلك لا يمكن اعتبار snapshot وحدها نسخة ما قبل الترحيل.
+- النتيجة الدقيقة: Windows لديه بنية persistence دائمة قائمة، لكن لا يوجد orchestration موثق يربط نسخة الترحيل المستقلة بعملية commit. Android لديه إضافات Native مُولّدة ومسجلة في post-sync، لكن مخزن OwnerData مرحلي ومغلق عن التكامل، وإضافة النسخ الاحتياطي مفعلة ككود أصلي فقط لا كمسار عمل مستدعى.
+
+### 32.8 القرار المصحح
+- لا تُفعّل `MukhbiriOwnerDataPlugin`؛ `integrationEnabled=false` حد صريح.
+- لا تُعد كتابة journal أو snapshot قبل إضافة حاجز النسخ الاحتياطي المستقل والتحقق من قراءة النسخة.
+- الخطوة الهندسية التالية هي كتابة اختبارات عقد في مستودع التحقق تحقّق من الترتيب على مستوى facade: فشل backup ⇒ صفر استدعاءات coordinator.save؛ نجاح backup وقراءة envelope مطابقاً ⇒ يسمح بالـ commit؛ فشل commit بعد backup ⇒ تبقى النسخة قابلة للاستعادة ولا يعاد توليد operationId في retry.
+- بعد نجاح اختبارات العقد، يُصمم adapter Windows يستدعي المخزن الدائم الحالي وإضافة Android يستدعي `MukhbiriMigrationBackup`، مع عدم توصيل OwnerData المرحلي. يجب أن يكون الربط Native صريحاً ومتحققاً منه على الجهاز/البناء.
+- لا تعديل في التطبيق الإنتاجي، ولا تشغيل migration، ولا نشر. تم فحص المصدر فقط.
+
+### 32.9 نقطة الاستئناف التالية
+- ابدأ ببناء اختبارات عقد للـ facade مع backup adapter وهمي يسجل ترتيب الأحداث ويفشل عمداً في write/read-back/commit.
+- لا تُعد تشغيل Run 107 أو Run 134، ولا تعِد اختبارات القراءة والتنظيف التي أُغلقت سابقاً.
+- بعد اجتياز العقد، نفّذ تكاملاً منفصلاً في فرع تطوير جديد، ثم اختبر build Android الناتج عن post-sync واختبارات Windows على ملفات التطبيق المعدلة فقط.

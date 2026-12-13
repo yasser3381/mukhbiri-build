@@ -827,3 +827,43 @@
 - ابدأ ببناء اختبارات عقد للـ facade مع backup adapter وهمي يسجل ترتيب الأحداث ويفشل عمداً في write/read-back/commit.
 - لا تُعد تشغيل Run 107 أو Run 134، ولا تعِد اختبارات القراءة والتنظيف التي أُغلقت سابقاً.
 - بعد اجتياز العقد، نفّذ تكاملاً منفصلاً في فرع تطوير جديد، ثم اختبر build Android الناتج عن post-sync واختبارات Windows على ملفات التطبيق المعدلة فقط.
+
+
+## 33. حاجز النسخة الاحتياطية قبل ترحيل سجل التقارير — 13 ديسمبر 2026
+
+### 33.1 فرع تطوير معزول
+- أُنشئ في مستودع التطبيق فرع مستقل انطلاقاً من feature/daily-report-migration-preview-2026-12-11:
+  feature/daily-report-backup-gate-contract-2026-12-13.
+- لا تغيير على main أو الفرع المستقر، ولا تغيير على رقم الإصدار 2.0.39، ولا تشغيل ترحيل على بيانات حقيقية أو نشر.
+
+### 33.2 عقد الحفظ الجديد في persistence facade
+- عُدّل lan-sync-v2-persistence.js بحيث لا تنفذ migrateDailyReportLedger() عملية commit ما لم يُمرر adapter مستقل باسم migrationBackup ويقدم الدالة ensureVerified({ operationId, sourceText }).
+- يجب أن يعيد adapter نتيجة نجاح تتضمن ok: true، ومعرّف العملية نفسه، والنص الأصلي نفسه حرفياً، وبصمتي SHA-256 صالحتي التنسيق للمصدر والـ envelope. وإلا تعيد الواجهة MIGRATION_BACKUP_NOT_VERIFIED ولا تستدعي coordinator.save().
+- عند غياب adapter، تُرفض العملية برمز MIGRATION_BACKUP_UNAVAILABLE قبل أي كتابة.
+- ينشأ operationId عشوائي 128-bit من مصدر عشوائي تشفيري، ويمكن حقن مولّد مخصص في الاختبارات فقط. يُحتفظ بزوج operationId/sourceText في الواجهة طوال المحاولة؛ وإذا فشل الحفظ الدائم ثم أعيدت المحاولة في الواجهة نفسها، يعاد استخدام الهوية والمصدر نفسيهما. إذا تغير المصدر أثناء وجود محاولة معلقة، تُرفض العملية برمز MIGRATION_SOURCE_CHANGED.
+- بعد تحقق النسخة فقط يُستدعى coordinator.save(). لا تُمسح المحاولة المعلقة إلا بعد نجاح commit، وتُعاد قيمة operationId وbackupVerified في نتيجة الترحيل الناجحة.
+- هذا حاجز fail-closed في facade، وليس تكاملاً نهائياً: لم تُربط بعد adapters Windows وAndroid الفعلية بـ migrationBackup. لذلك سيُرفض الترحيل في التطبيق إلى أن يمرر الربط adapter موثوقاً.
+
+### 33.3 اختبارات العقد المضافة
+- أضيفت حالات إلى lan-sync-v2-persistence.test.cjs للتحقق من:
+  1. رفض الترحيل عند غياب adapter، مع ثبات snapshot وعدم إضافة journal operations.
+  2. فشل إنشاء النسخة/قراءة التحقق منها يمنع commit.
+  3. ترتيب الأحداث الصارم: backup verified ثم journal write ثم snapshot write.
+  4. بعد فشل journal commit، إعادة المحاولة تستخدم operationId ونص المصدر نفسيهما ولا تفقد النسخة المؤكدة.
+- package.json يتضمن بالفعل lan-sync-v2-persistence.test.cjs ضمن npm test؛ لم تكن هناك حاجة لتغيير قائمة الاختبارات.
+- تم التحقق عبر إعادة قراءة الملفات على GitHub من وجود حاجز الواجهة والاختبارات الجديدة. لم يُشغّل CI أو Node tests في هذه المرحلة؛ لذلك لا تُعد الاختبارات ناجحة بعد، ولا يصح وصف التغيير بأنه اجتاز الاختبارات.
+
+### 33.4 المراجعة قبل الاختبار
+- التغيير محصور في lan-sync-v2-persistence.js وlan-sync-v2-persistence.test.cjs على فرع التطوير الجديد.
+- لم تُعدل مخازن Windows أو Android، ولم تُغير واجهات IPC أو post-sync.js.
+- لا يجوز توصيل إضافة MukhbiriOwnerDataPlugin المرحلية. الخطوة التالية هي بناء adapters حقيقية منفصلة تستدعي مخزن Windows للنسخ الاحتياطي وإضافة Android المخصصة، مع idempotency على operationId وقراءة ما بعد الحفظ.
+- قبل اعتبار العقد مقبولاً، شغّل اختبار persistence المستهدف أولاً ثم مجموعة regression عبر workflow الاختبار فقط، على هذا الفرع تحديداً. لا تستخدم workflow النشر أو build-and-publish.
+
+### 33.5 المراجع ونقطة الاستئناف
+- فرع التطبيق الجديد: feature/daily-report-backup-gate-contract-2026-12-13.
+- commit تنفيذ حاجز الواجهة: 21d02ab9930de9df6128ca7484870bc903306c54.
+- commit اختبارات العقد: 05cde6041cb07ebdf665451a1d538e2117074fbd.
+- lan-sync-v2-persistence.js blob: 166d3cbb92cdb93e10427e041b259652ccdd7afe.
+- lan-sync-v2-persistence.test.cjs blob: 2da19eb4afb1753aa1146b3c3cd0d75279846b46.
+- إصدار المصدر بقي 2.0.39. لا توجد نتيجة CI لهذه التغييرات بعد.
+- استأنف باختبار هذا الفرع المحدد، ثم أصلح أي فشل قبل تصميم/تنفيذ adapters المنصات. لا تعِد تشغيل Run 107 أو Run 134 ولا تكرر اختبارات القراءة والتنظيف المغلقة سابقاً.

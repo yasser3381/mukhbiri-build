@@ -157,6 +157,7 @@ final class NativeDirectoryOps {
                 syncErrno, unlinkErrno);
     }
     static void setFileCloseErrnoForTest(int errno) { nativeSetFileCloseErrnoForTest(errno); }
+    static void setReadCloseErrnoForTest(int errno) { nativeSetReadCloseErrnoForTest(errno); }
 
     private static IOException error(String operation, int errno) {
         return new IOException(operation + " failed; errno=" + errno);
@@ -167,6 +168,7 @@ final class NativeDirectoryOps {
     private static native int nativeSyncFile(int fileFd);
     private static native void nativeSetFileSyncEintrCountForTest(int count);
     private static native void nativeSetFileCloseErrnoForTest(int errno);
+    private static native void nativeSetReadCloseErrnoForTest(int errno);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
     private static native byte[] nativeReadFileAt(int dirFd, String name, int maxBytes) throws IOException;

@@ -40,7 +40,7 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     @Test
     public void rejectsNonCanonicalEscapedSlashInJavaScriptGoldenEnvelope() throws Exception {
         String golden = javaScriptGoldenEnvelope();
-        assertRejected(golden.replace("/", "\\\\/"));
+        assertRejected(golden.replace("/", "\\/"));
     }
 
     @Test

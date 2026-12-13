@@ -104,8 +104,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             } finally {
                 Arrays.fill(ciphertext, (byte) 0);
             }
-            File target = writeExclusiveDurable(dir, operationId, stored);
-            readBack = readStoredFile(target);
+            PublicationResult publication = writeExclusiveDurableAndReadBack(dir, operationId, stored);
+            readBack = publication.readBack;
             if (!MessageDigest.isEqual(stored, readBack)) throw new IllegalStateException("stored bytes differ");
             verifiedPlain = decryptStored(readBack, operationId, key);
             if (!MessageDigest.isEqual(plain, verifiedPlain)) throw new IllegalStateException("read-back plaintext differs");
@@ -388,6 +388,81 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
         static void beforeReadBack() throws Exception {
             maybeFail(Point.READ_BACK);
+        }
+    }
+
+    static final class PublicationResult {
+        final File target;
+        final byte[] readBack;
+        PublicationResult(File target, byte[] readBack) {
+            this.target = target;
+            this.readBack = readBack;
+        }
+    }
+
+    // Test-only synchronization point used to simulate replacement of the directory path
+    // after its descriptor has been opened. Production callers leave this null.
+    private static volatile Runnable directoryOpenedHookForTest;
+    static void setDirectoryOpenedHookForTest(Runnable hook) {
+        directoryOpenedHookForTest = hook;
+    }
+
+    /**
+     * Publishes and verifies through one pinned directory descriptor. The absolute path
+     * is used only to open the trusted app-private anchor; all child operations are *at.
+     */
+    static PublicationResult writeExclusiveDurableAndReadBack(
+            File dir, String operationId, byte[] bytes) throws Exception {
+        if (!validOperationId(operationId) || bytes == null || bytes.length < 1
+                || bytes.length > MAX_STORED_BYTES) {
+            throw new IllegalArgumentException("invalid exclusive backup write");
+        }
+        if (isSymbolicLink(dir) || !dir.isDirectory()) {
+            throw new IllegalStateException("unsafe backup directory");
+        }
+        String targetName = fileName(operationId);
+        String temporaryName = "." + targetName + "." + UUID.randomUUID() + ".tmp";
+        File target = new File(dir, targetName);
+        NativeDirectoryOps.DirectoryHandle directory =
+                NativeDirectoryOps.openTrustedDirectory(dir.getAbsolutePath());
+        boolean published = false;
+        boolean directoryClosed = false;
+        byte[] readBack = null;
+        try {
+            Runnable hook = directoryOpenedHookForTest;
+            if (hook != null) hook.run();
+
+            try (NativeDirectoryOps.FileHandle file = directory.createFile(temporaryName, 0600)) {
+                file.writeFully(bytes);
+                file.sync();
+            }
+
+            directory.renameNoReplace(temporaryName, targetName);
+            published = true;
+            directory.sync();
+            TestFaults.beforeReadBack();
+            readBack = directory.readFile(targetName);
+            if (readBack == null || !MessageDigest.isEqual(bytes, readBack)) {
+                throw new IllegalStateException("descriptor-relative backup read-back mismatch");
+            }
+
+            PublicationResult result = new PublicationResult(target, readBack);
+            readBack = null;
+            return result;
+        } catch (Exception error) {
+            if (!published) {
+                try { directory.unlinkFile(temporaryName); } catch (Exception ignored) {}
+            }
+            throw error;
+        } finally {
+            if (readBack != null) Arrays.fill(readBack, (byte) 0);
+            try {
+                directory.close();
+                directoryClosed = true;
+            } finally {
+                // Keep this explicit flag to make close ownership auditable in this path.
+                if (!directoryClosed) { /* close failure is propagated */ }
+            }
         }
     }
 

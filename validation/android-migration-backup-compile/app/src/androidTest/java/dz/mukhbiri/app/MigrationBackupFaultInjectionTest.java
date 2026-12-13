@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.system.ErrnoException;
+import android.system.Os;
 import android.system.OsConstants;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -275,6 +276,48 @@ public final class MigrationBackupFaultInjectionTest {
                         source.getAbsolutePath(), target.getAbsolutePath()));
         assertFalse("successful native rename must consume its source", source.exists());
         assertArrayEquals("real syscall must publish exact bytes", payload, readAll(target));
+    }
+
+    @Test
+    public void integratedPublicationStaysOnPinnedDirectoryAfterParentPathSwap() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        String targetName = "daily-report-migration-" + operationId + ".mgbak";
+        File movedRoot = new File(root.getParentFile(), root.getName() + "-pinned");
+        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+
+        MukhbiriMigrationBackupPlugin.setDirectoryOpenedHookForTest(() -> {
+            try {
+                Os.rename(root.getAbsolutePath(), movedRoot.getAbsolutePath());
+                Os.mkdir(root.getAbsolutePath(), 0700);
+            } catch (Exception error) {
+                throw new IllegalStateException("unable to swap test directory path", error);
+            }
+        });
+
+        MukhbiriMigrationBackupPlugin.PublicationResult result;
+        try {
+            result = MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                    root, operationId, payload);
+        } finally {
+            MukhbiriMigrationBackupPlugin.setDirectoryOpenedHookForTest(null);
+        }
+
+        try {
+            assertTrue("published file must be in the originally opened directory",
+                    new File(movedRoot, targetName).isFile());
+            assertFalse("replacement directory at the old path must not receive the file",
+                    new File(root, targetName).exists());
+            assertArrayEquals("read-back must use the pinned directory descriptor",
+                    payload, result.readBack);
+            assertEquals("directory descriptor must be released",
+                    directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+            assertEquals("file descriptor must be released",
+                    filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        } finally {
+            java.util.Arrays.fill(result.readBack, (byte) 0);
+            deleteTree(movedRoot);
+        }
     }
 
     @Test

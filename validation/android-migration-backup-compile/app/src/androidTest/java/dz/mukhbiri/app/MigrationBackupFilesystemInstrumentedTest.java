@@ -8,6 +8,7 @@ import static org.junit.Assert.fail;
 
 import android.content.Context;
 import android.system.ErrnoException;
+import android.system.Os;
 import android.system.OsConstants;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -488,6 +489,31 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
             if (stored != null) Arrays.fill(stored, (byte) 0);
             if (decoded != null) Arrays.fill(decoded, (byte) 0);
+        }
+    }
+
+    @Test
+    public void descriptorRelativeReadRejectsDanglingSymlinkInsteadOfTreatingItAsMissing() throws Exception {
+        String operationId = "abcdef0123456789abcdef0123456789";
+        File dangling = new File(directory, "daily-report-migration-" + operationId + ".mgbak");
+        File missingTarget = new File(directory, "missing-backup-target");
+        Os.symlink(missingTarget.getAbsolutePath(), dangling.getAbsolutePath());
+        try {
+            assertFalse("dangling symlink must appear absent to File.exists()", dangling.exists());
+            try (NativeDirectoryOps.DirectoryHandle handle =
+                    NativeDirectoryOps.openTrustedDirectory(directory.getAbsolutePath())) {
+                try {
+                    handle.readFile(dangling.getName(), 1024);
+                    fail("descriptor-relative O_NOFOLLOW read must reject a dangling symlink");
+                } catch (java.io.IOException expected) {
+                    // A dangling symlink is an unsafe existing directory entry, not a missing backup.
+                }
+            }
+            assertTrue("the dangling symlink entry must remain present for diagnosis",
+                    Files.isSymbolicLink(dangling.toPath()));
+            assertFalse("the symlink target must remain absent", missingTarget.exists());
+        } finally {
+            Os.unlink(dangling.getAbsolutePath());
         }
     }
 

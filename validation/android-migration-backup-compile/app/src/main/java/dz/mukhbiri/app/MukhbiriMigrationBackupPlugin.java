@@ -281,6 +281,9 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             || !sourceSha.matches("[a-f0-9]{64}") || !((String) envelopeShaValue).matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("invalid migration backup envelope");
         }
+        if (hasUnpairedSurrogate(sourceText)) {
+            throw new IllegalArgumentException("source text contains an unpaired Unicode surrogate");
+        }
         byte[] source = sourceText.getBytes(StandardCharsets.UTF_8);
         if (source.length > 25 * 1024 * 1024 || declaredSourceBytes != source.length
             || !sourceSha.equals(hex(sha256(source)))) {
@@ -708,6 +711,19 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (error.errno == OsConstants.ENOENT) return false;
             throw error;
         }
+    }
+
+    private static boolean hasUnpairedSurrogate(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (Character.isHighSurrogate(current)) {
+                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) return true;
+                i++;
+            } else if (Character.isLowSurrogate(current)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isCanonicalTimestamp(String value) {

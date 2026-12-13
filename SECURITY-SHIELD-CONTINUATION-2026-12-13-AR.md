@@ -1793,3 +1793,15 @@
 3. بناء shared library لكل ABI مقصودة والتحقق من وجودها داخل APK النهائي بواسطة APK Analyzer أو `unzip -l` مع فحص ELF architecture.
 4. تشغيل instrumentation على الأقل على emulator x86_64 وarm64-v8a، وعلى جهاز فعلي ممثل إن توفر، مع اختبار syscall غير المدعوم وفشل مغلق.
 5. عدم تعديل شرط main أو إطلاق النشر؛ كل التغييرات البرمجية تبقى على فرع التطوير حتى موافقة المستخدم.
+
+
+
+## القسم 63 — حسم بديل النشر: لا نستبدل renameat2 بـ linkat دون دليل (14 ديسمبر 2026)
+
+- راجعت مسار النشر في النسخة staged من `MukhbiriMigrationBackupPlugin.java` داخل harness.
+- النسخة descriptor-relative تنشئ الملف المؤقت حصرياً عبر `NativeDirectoryOps.createFile`، تكتب وتنفذ fsync للملف، ثم تستعمل `directory.renameNoReplace(temporaryName, targetName)`، وتنفذ fsync للدليل، ثم read-back عبر descriptor نفسه.
+- النسخة القديمة في الملف نفسه تحتوي تعليقاً صريحاً بأن `RENAME_NOREPLACE` يمنع الاستبدال الذري، وأنه لا ينبغي الرجوع إلى `link()` أو `rename()` العادي؛ التعليق يذكر أن Android SELinux قد يمنع hard links، بينما `rename()` العادي قد يستبدل الملف الهدف.
+- بناءً على هذا الدليل من كود المشروع نفسه، لا نعتمد اقتراح `linkat` كبديل تلقائي. رغم أن linkat يوفر no-replace عند وجود الهدف، فإنه يعيد الاعتماد على hard-link semantics التي استبعدها مسار التحقق صراحة لأسباب SELinux.
+- القرار المؤقت: الاحتفاظ بـ `renameat2(RENAME_NOREPLACE)` في تصميم descriptor-relative، دون fallback أضعف. بوابة الدمج تصبح إثبات syscall على ABI/kernel المدعومة، وليس تغيير primitive إلى hard-link.
+- ما زال مطلوباً اختبار ABI الفعلية: على الأقل arm64-v8a للأجهزة الحديثة وx86_64 للمحاكي، وإضافة armeabi-v7a فقط إذا كانت سياسة توزيع التطبيق الحالية تتطلب دعمها. لا نحدد القائمة قبل دليل من إعدادات التوزيع أو APK سابق.
+- لا تعديل على كود التطبيق أو harness في هذا القسم؛ هو قرار تصميم موثق يمنع الرجوع إلى primitive سبق أن رفضه مسار التحقق لأسباب توافق/SELinux.

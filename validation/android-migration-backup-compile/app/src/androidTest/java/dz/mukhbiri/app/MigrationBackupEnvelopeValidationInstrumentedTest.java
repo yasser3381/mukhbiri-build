@@ -21,6 +21,15 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     private static final String SOURCE = "{\"settings\":{},\"reference\":{}}";
 
     @Test
+    public void sha256Utf8MatchesStandardDigestForMultibyteText() throws Exception {
+        String value = "migration-\uD83D\uDE80-é-雪";
+        byte[] expected = MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8));
+        org.junit.Assert.assertArrayEquals(expected,
+                MukhbiriMigrationBackupPlugin.sha256Utf8(value));
+    }
+
+    @Test
     public void strictUtf8DecoderAcceptsValidSupplementaryAndSeparatorCharacters() throws Exception {
         String value = "emoji-\uD83D\uDE80-line-\u2028-paragraph-\u2029";
         byte[] encoded = value.getBytes(StandardCharsets.UTF_8);

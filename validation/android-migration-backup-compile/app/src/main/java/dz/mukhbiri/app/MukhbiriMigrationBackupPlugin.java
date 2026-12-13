@@ -234,8 +234,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         if (text == null || text.getBytes(StandardCharsets.UTF_8).length > MAX_PLAIN_BYTES) {
             throw new IllegalArgumentException("invalid migration backup size");
         }
-        JSONObject value = new JSONObject(text);
         rejectDuplicateEnvelopeKeys(text);
+        JSONObject value = new JSONObject(text);
         String[] requiredKeys = {"app", "format", "version", "operationId", "createdAt",
                 "sourceEncoding", "sourceBytes", "sourceSha256", "sourceText", "envelopeSha256"};
         if (value.length() != requiredKeys.length) {

@@ -133,3 +133,32 @@
 - لا تعد تشغيل Run 102 أو Run 107؛ نتيجتاهما مثبتتان أعلاه.
 - الخطوة التالية: مواصلة مراجعة التكافؤ الدقيق بين JavaScript وAndroid في حدود تمثيل JSON القانوني وحساب البايتات والبصمات، والبحث عن فجوة محددة قابلة للاختبار قبل إضافة أي اختبار جديد.
 - لا تغيّر مستودع التطبيق الإنتاجي، ولا تفعّل تكامل الترحيل، ولا تدمج أو تنشر إصداراً.
+
+
+## 10. تحديث مراجعة Unicode — منع اختلاف UTF-8 بين JavaScript وAndroid
+
+### 10.1 الفجوة المكتشفة
+- أثناء مراجعة تكافؤ sourceBytes وsourceSha256، اتضح أن TextEncoder في JavaScript يستبدل lone surrogate بـ U+FFFD عند الترميز، بينما Java String.getBytes(StandardCharsets.UTF_8) قد يستخدم بايت استبدال مختلفاً.
+- قد ينتج عن ذلك اختلاف في طول المصدر وبصمته بين المنصتين عند قبول نص JSON يحوي surrogate غير مكتمل.
+- تم اعتماد سياسة رفض هذه المدخلات بدلاً من السماح بتفسير مختلف بين المنصتين.
+
+### 10.2 التغييرات المحفوظة
+- JavaScript: إضافة فحص أزواج UTF-16 في daily-report-migration-backup.js ورفض النصوص التي تحتوي high/low surrogate غير مكتمل برمز INVALID_TEXT.
+- JavaScript tests: إضافة حالة تبني مصدر JSON يحوي lone surrogate وتتأكد من رفضه قبل حساب UTF-8 والبصمات.
+- Android: إضافة hasUnpairedSurrogate في MukhbiriMigrationBackupPlugin.java ورفض sourceText قبل getBytes/حساب المصدر.
+- Android Instrumentation: إضافة fixture غلاف بصيغة JS UTF-8 replacement، والتأكد من رفضه تحديداً برسالة unpaired Unicode surrogate. تم بناء fixture باستخدام قيم char رقمية لتجنب تضمين surrogate خام في ملف Java المصدر.
+
+### 10.3 commits والتحقق المتاح
+- JavaScript validator: b3e180f0f0bc29a03c813b2a44d987023ad11cd3.
+- JavaScript test: 331cf7f0319803459ec7f96aab95200b4b891fdb.
+- Android validator: 64e8b40b3b1c3d08eb7ce2496ef15c606f0ec351.
+- Android Instrumentation test: db5e4fad991adc40d92a432e4b476ee960118f56.
+- تصحيح fixture Java لتجنب raw surrogate escape: 6ca446a0753c700ead36e5d78a5eff12861b6462.
+- Daily report ledger Run 103 على commit b3e180f وRun 104 على commit 331cf7f نجحا على Windows وUbuntu. في كلا النظامين: 160/160، fail 0، وظهر الاختبار الجديد ok.
+- Android Run 110: https://github.com/yasser3381/mukhbiri-build/actions/runs/49104741400 — يعمل على commit 6ca446a0753c700ead36e5d78a5eff12861b6462. عند كتابة هذا التحديث انتهى إعداد Java وGradle وتثبيت Capacitor وAndroid API 35، وكانت خطوة تجميع الإضافة قيد التنفيذ؛ لم تصدر نتيجة Instrumentation بعد.
+
+### 10.4 نقطة الاستئناف
+- رأس الفرع البرمجي قبل توثيق هذا القسم: 6ca446a0753c700ead36e5d78a5eff12861b6462.
+- تابع Run 110 حتى تظهر نتيجة تجميع الإضافة واختبارات Instrumentation، وافحص سجل الاختبار الجديد ونتيجة Gradle النهائية.
+- لا تعتبر نجاح JavaScript وحده إثباتاً لنجاح Android. لا تعِد Runs 102/103/104 ولا تختبر مجدداً الاختبارات السابقة الناجحة دون سبب محدد.
+- لم يتغير مستودع التطبيق الإنتاجي ولم يتم تفعيل التكامل أو الدمج أو النشر.

@@ -341,7 +341,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private static int skipJsonWhitespace(String text, int index) {
         while (index < text.length()) {
             char c = text.charAt(index);
-            if (c == ' ' || c == '\\n' || c == '\\r' || c == '\\t') index++;
+            if (c == ' ' || c == '\n' || c == '\r' || c == '\t') index++;
             else break;
         }
         return index;
@@ -353,7 +353,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         while (index < text.length()) {
             char c = text.charAt(index++);
             if (escaped) escaped = false;
-            else if (c == '\\\\') escaped = true;
+            else if (c == '\\') escaped = true;
             else if (c == '"') return index;
         }
         throw new IllegalArgumentException("unterminated JSON string");
@@ -368,7 +368,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             char c = text.charAt(index);
             if (inString) {
                 if (escaped) escaped = false;
-                else if (c == '\\\\') escaped = true;
+                else if (c == '\\') escaped = true;
                 else if (c == '"') inString = false;
                 continue;
             }

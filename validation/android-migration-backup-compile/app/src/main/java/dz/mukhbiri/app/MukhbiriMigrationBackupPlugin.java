@@ -258,12 +258,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 total += 2;
             } else if (Character.isHighSurrogate(current)) {
                 if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) {
-                    throw new IllegalArgumentException("unpaired high surrogate");
+                    throw new IllegalArgumentException("unpaired Unicode surrogate (high)");
                 }
                 i++;
                 total += 4;
             } else if (Character.isLowSurrogate(current)) {
-                throw new IllegalArgumentException("unpaired low surrogate");
+                throw new IllegalArgumentException("unpaired Unicode surrogate (low)");
             } else {
                 total += 3;
             }

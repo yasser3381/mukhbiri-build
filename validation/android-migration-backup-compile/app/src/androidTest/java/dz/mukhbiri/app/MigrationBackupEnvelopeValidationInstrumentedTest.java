@@ -38,6 +38,12 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     }
 
     @Test
+    public void rejectsNonCanonicalEscapedSlashInJavaScriptGoldenEnvelope() throws Exception {
+        String golden = javaScriptGoldenEnvelope();
+        assertRejected(golden.replace("/", "\\\\/"));
+    }
+
+    @Test
     public void rejectsUnknownEnvelopeField() throws Exception {
         JSONObject value = new JSONObject(validEnvelope());
         value.put("unexpected", true);

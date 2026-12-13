@@ -1672,3 +1672,13 @@
 
 ### نقطة الاستئناف
 ابدأ بمراجعة مكوّنات NativeDirectoryOps/JNI/NDK في فرع التطوير الخاص، وقارنها مع harness. ثم طبّق الحد الأدنى من الفروق الأمنية على المصدر الخاص مع الحفاظ على compatibility، واختبر المصدر نفسه. لا تنفذ أي تفعيل للترحيل أو نشر أو دمج.
+
+
+## القسم 58 — فحص اعتماد NativeDirectoryOps في مستودع التطبيق (14 ديسمبر 2026)
+
+- أُعيد فحص Git tree الكامل للالتزام الخاص `26f05499fe51442a06b8baf4178504dadbd80792` على فرع `feature/daily-report-backup-gate-contract-2026-12-13`.
+- لم يظهر في الشجرة `NativeDirectoryOps.java` أو مصدر JNI/NDK مطابق أو `CMakeLists.txt` أو ملفات C/C++ الخاصة بمسار directory-relative/no-follow/renameat2.
+- الموجود في المصدر الخاص هو `MukhbiriMigrationBackupPlugin.java` مع `Os.link` وعمليات المسارات المطلقة، واختبارات filesystem Java ضمن `android-migration-backup-test-vectors/MigrationBackupStorageTest.java`.
+- النتيجة: لا يمكن نقل اعتماد NativeDirectoryOps من harness إلى المصدر الخاص بمجرد نسخ Java class؛ يتطلب ذلك إضافة/ربط native implementation وNDK build configuration أو اختيار تصميم Java/Android بديل يحقق الضمان نفسه مع دليل مناسب. لا نفترض أن NDK مهيأ أو أن syscall متاح قبل فحص SDK/Gradle/ABI والسياسات المستهدفة.
+- لا تعديل على المستودع الخاص في هذه الخطوة. هذا قرار مقصود لتجنب إدخال Java class يعتمد على JNI غير موجود في تطبيق الإنتاج أو كسر بناء Android.
+- الخطوة التالية: مراجعة `post-sync.js` وملفات Gradle/Capacitor وملف `MigrationBackupStorageTest.java` لتحديد كيف تُولد الإضافة وتُبنى فعلياً، ثم اختيار مسار تنفيذ قابل للبناء على Android المستهدف. لا نبدأ native port قبل توثيق build wiring والـ ABI والحد الأدنى لإصدارات Android.

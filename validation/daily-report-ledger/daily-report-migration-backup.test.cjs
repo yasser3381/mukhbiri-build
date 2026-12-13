@@ -87,3 +87,15 @@ test('migration backup publishes explicit source and envelope size ceilings', ()
   assert.equal(backup.MAX_SOURCE_BYTES, 25 * 1024 * 1024);
   assert.equal(backup.MAX_ENVELOPE_BYTES, 27 * 1024 * 1024);
 });
+
+test('migration backup rejects duplicate envelope keys like the Android parser', async () => {
+  const text = await backup.build(source, options);
+  const marker = '"app":"mukhbiri"';
+  const duplicate = text.replace(marker, marker + ',"app":"mukhbiri"');
+  await assert.rejects(backup.parse(duplicate),
+    error => error.code === 'ENVELOPE_NOT_CANONICAL');
+
+  const escapedDuplicate = text.replace(marker, marker + ',"\\u0061pp":"mukhbiri"');
+  await assert.rejects(backup.parse(escapedDuplicate),
+    error => error.code === 'ENVELOPE_NOT_CANONICAL');
+});

@@ -1193,3 +1193,24 @@
 - لم يتغير أي ملف مصدر أو اختبار في هذه الخطوة؛ لم يُشغّل CI جديد.
 - لا تغيير في main أو دمج PR أو توقيع أو نشر أو تفعيل migration أو تعديل بيانات فعلية.
 - لم تُكرر مجموعات الاختبار الناجحة السابقة.
+
+
+## 45. فحص JNI لتحديد ENOENT بدقة — 13 ديسمبر 2026
+
+### 45.1 الملف ومسار الخطأ
+- تمت قراءة validation/android-migration-backup-compile/app/src/main/cpp/renameat2_probe.c، blob SHA: 25415a99ee896255d6cb0d5ebf0512bdf84feb41.
+- في JNI method nativeReadFileAt، فشل openat(dir_fd, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC) يحفظ errno، ثم يرمي java.io.IOException برسالة تبدأ حرفياً: openat read failed; errno=<n>.
+- فشل fstat أو رفض نوع الملف/حجمه يأتي برسالة مختلفة تبدأ: unsafe file rejected; errno=<n>.
+- أخطاء القراءة بعد نجاح openat تُمرر كذلك برسائل منفصلة في بقية الدالة؛ يجب مراجعة بقية جسم الدالة كاملاً عند تنفيذ المصنف.
+- NativeDirectoryOps.readFile لا يلتقط هذا الاستثناء ولا يحوله إلى IOException عامة من error helper؛ لذلك تظل رسالة JNI متاحة للمستدعي حالياً.
+
+### 45.2 اتجاه إصلاح محدود وآمن (لم يُنفذ بعد)
+- يمكن تمييز غياب الملف فقط عندما يكون الاستثناء IOException ورسالته من مسار openat read failed ورقم errno هو ENOENT (2 على Android/Linux)، لا بمجرد البحث عن الرقم 2 في أي رسالة.
+- لا يصنف ENOTDIR أو ELOOP أو EACCES أو EIO أو أخطاء fstat/read أو ملف غير منتظم على أنها BACKUP_NOT_FOUND.
+- ينبغي تغليف هذا الشرط في helper package-private قابل للاختبار بدلاً من تكرار تحليل الرسالة داخل PluginMethod، أو الأفضل جعل JNI/NativeDirectoryOps يمرر نوع خطأ منضبطاً دون فقد errno إذا كان ذلك ممكناً بأقل تغيير.
+- أضف اختبارات وحدات للمصنف، واختبار instrumentation يمرر operationId غير موجود عبر طبقة read ذاتها؛ واختباراً مقابلاً لملف موجود لكنه تالف يثبت RECOVERY_REQUIRED. يجب التأكد أن الاختبار يختبر المسار الحقيقي وليس helper فقط.
+
+### 45.3 الحالة
+- لم يتغير أي ملف مصدر أو اختبار، ولم يُشغّل CI جديد.
+- القسم 44 يظل يثبت تعارض العقد؛ القسم 45 يحدد قناة errno المتاحة لتصنيف ENOENT بدقة، لكنه لا يدعي أن الإصلاح تم.
+- لا نشر أو تفعيل migration أو تعديل بيانات فعلية.

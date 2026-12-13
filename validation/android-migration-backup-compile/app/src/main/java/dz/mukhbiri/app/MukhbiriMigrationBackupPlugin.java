@@ -252,8 +252,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     SecretKey getExistingKey() throws Exception {
         KeyStore store = keyStore();
-        if (!store.containsAlias(KEY_ALIAS)) throw new IllegalStateException("RECOVERY_REQUIRED: migration key missing");
-        Key key = store.getKey(KEY_ALIAS, null);
+        if (!store.containsAlias(keyAlias())) throw new IllegalStateException("RECOVERY_REQUIRED: migration key missing");
+        Key key = store.getKey(keyAlias(), null);
         if (!(key instanceof SecretKey)) throw new IllegalStateException("RECOVERY_REQUIRED: invalid migration key");
         return (SecretKey) key;
     }

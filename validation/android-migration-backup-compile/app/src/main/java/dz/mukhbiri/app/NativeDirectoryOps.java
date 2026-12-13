@@ -47,7 +47,15 @@ final class NativeDirectoryOps {
 
         synchronized byte[] readFile(String name) throws IOException {
             ensureOpen();
-            return nativeReadFileAt(fd, name);
+            return nativeReadFileAt(fd, name, 1024 * 1024);
+        }
+
+        synchronized byte[] readFile(String name, int maxBytes) throws IOException {
+            ensureOpen();
+            if (maxBytes < 1 || maxBytes > 27 * 1024 * 1024 + 1024) {
+                throw new IllegalArgumentException("invalid maximum read size");
+            }
+            return nativeReadFileAt(fd, name, maxBytes);
         }
 
         synchronized void unlinkFile(String name) throws IOException {
@@ -145,7 +153,7 @@ final class NativeDirectoryOps {
     private static native void nativeSetFileCloseErrnoForTest(int errno);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
-    private static native byte[] nativeReadFileAt(int dirFd, String name);
+    private static native byte[] nativeReadFileAt(int dirFd, String name, int maxBytes);
     private static native void nativeSetWriteChunkLimitForTest(int limit);
     private static native void nativeSetFileFaultsForTest(int writeErrno, int writeErrorAfterBytes,
             int writeEintrCount, int syncErrno, int unlinkErrno);

@@ -999,3 +999,19 @@
 - مراجعة workflow triggers وأي قيود تشغيل Actions، ثم محاولة تشغيل اختبارات Node المستهدفة عبر وسيلة متاحة ومجانية دون تشغيل مسار نشر.
 - استكمال Android instrumentation لتغطية قراءة وفك التشفير وحالات BACKUP_NOT_FOUND/RECOVERY_REQUIRED والتحقق من عدم استبدال النسخة التالفة.
 - بعد ذلك فقط الانتقال إلى تشغيل Windows فعلياً. يظل الترحيل والنشر مغلقين إلى حين اكتمال التحقق وموافقة المستخدم.
+
+
+## 38. إعداد مسار CI مخصص والتحقق من تشغيله — 13 ديسمبر 2026
+
+- كشفت مراجعة ملفات workflow أن المسارات القائمة لا تستهدف فرع التطوير الحالي: workflow الاختبارات العام مربوط بفرع security/sync-token-storage-test-coverage-2026-11-26، ومسارا LAN Sync مربوطان بفرع feature/lan-sync-direct-wifi-2026-12-09. لذلك لم تكن تغييرات حاجز الترحيل الجديدة تدخل تلك المسارات تلقائياً.
+- أُضيف .github/workflows/daily-report-migration-backup-validation.yml على فرع التطوير الحالي فقط، بمسارات منفصلة: اختبارات Node لعقد النسخ والـ persistence، اختبارات Windows native publisher/adapter على windows-latest، وAndroid instrumentation على emulator API 35 بعد prepare-www وcap add/sync. workflow لا يوقّع APK ولا ينشر ولا يرفع Artifacts.
+- تشغيل push الفعلي ظهر بالمعرّف 49163402444، ورابطه https://github.com/yasser3381/mukhbiri/actions/runs/49163402444.
+- النتيجة الحالية: فشل job node-contract-tests وفشل job windows-native-storage-tests، بينما android-instrumentation تم تخطيه بسبب اعتماده على نجاح Node. استعلام jobs أظهر عدم وجود steps مسجلة، وتعذر تنزيل logs (404 BlobNotFound)، لذلك لم يتوفر دليل يحدد سبب الفشل ولا يجوز نسبته إلى خطأ اختبار أو إلى نفاد دقائق Actions دون سجل.
+- يجب التعامل مع التشغيل على أنه غير ناجح وغير حاسم، وليس نجاحاً أو فشلاً برمجياً مثبتاً. لم تُنفذ اختبارات Node/Windows/Android فعلياً بحسب سجل الخطوات الفارغ.
+- رأس فرع التطوير بعد إضافة workflow: 098c4593519f1969cc04793078837f02c2015038. مقارنة الفرع بفرع الأساس feature/daily-report-migration-preview-2026-12-11: متقدم 25 commit، دون commits خلفية، وفق المقارنة الحالية.
+- لم يُفعّل الترحيل، ولم تُجر عملية على بيانات حقيقية، ولم يُنشر إصدار. لا تغيير في main أو المستودع المستقر.
+
+### 38.1 الإجراء التالي
+- تشخيص سبب فشل jobs التي لم تبدأ خطواتها، والتحقق من حالة Actions/runner availability والحدود دون إعادة تشغيل متكرر قد يستهلك ميزانية التشغيل.
+- بعد توفر runner، تشغيل Node أولاً ثم Windows وAndroid instrumentation؛ لا تُفسّر حالة skipped على Android على أنها نتيجة اختبار.
+- استكمال تغطية plugin Android نفسها (read/decrypt وBACKUP_NOT_FOUND مقابل RECOVERY_REQUIRED) قبل السماح بالترحيل أو النشر.

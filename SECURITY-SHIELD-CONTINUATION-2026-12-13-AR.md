@@ -1043,3 +1043,34 @@
 - المقارنة الدقيقة بين ملفات Android adapter/plugin واختبارات الفرع الخاص وبين النسخ المقابلة في validation harness العام، وتحديد أي تغييرات لاحقة غير مشمولة في الـ 64 Android tests أو 161 Node/Windows tests.
 - نقل التغييرات اللازمة فقط إلى مجلد validation المناسب في المستودع العام، مع إبقاء secrets والتوقيع والنشر خارج مسار التحقق.
 - عدم تشغيل build-and-publish أو تفعيل migration قبل إكمال هذه المقارنة وموافقة المستخدم.
+
+
+## 40. إضافة اختبار dangling symlink إلى مسار Android العام — 13 ديسمبر 2026
+
+### 40.1 نتيجة المقارنة قبل التعديل
+- قورنت إضافة Android في فرع التطبيق الخاص مع نسخة validation harness في المستودع العام.
+- تبيّن أن نسخة harness العامة لا تستخدم مسار الفحص البسيط نفسه الموجود في فرع التطبيق؛ بل تقرأ الملف عبر NativeDirectoryOps.DirectoryHandle وفتح نسبي إلى واصف المجلد مع O_NOFOLLOW، وهو حاجز أقوى ضد استبدال المسار بين الفحص والفتح (TOCTOU).
+- الاختبارات العامة السابقة كانت ترفض symlink صالح الهدف وتختبر عدم اتباعه، لكنها لم تتضمن حالة dangling symlink تحديداً؛ لذلك لا نكرر اختبار symlink الموجود، بل نضيف حالة الحد الفاصلة التي كشفتها مراجعة المصدر الخاص.
+
+### 40.2 التغيير في المستودع العام
+- أُضيف اختبار instrumentation باسم descriptorRelativeReadRejectsDanglingSymlinkInsteadOfTreatingItAsMissing إلى:
+  validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFilesystemInstrumentedTest.java
+- ينشئ الاختبار symlink هدفه غير موجود، ويتحقق من أن File.exists() يعيد false، ثم يمرر اسم المدخل إلى القراءة النسبية عبر NativeDirectoryOps ويتوقع IOException بدلاً من السماح بتصنيفه كنسخة مفقودة عادية.
+- يتحقق أيضاً من بقاء مدخل symlink نفسه وعدم إنشاء الهدف، ثم يزيل الرابط في finally.
+- أضيف استيراد android.system.Os فقط لاستخدام Os.symlink/Os.unlink في الاختبار.
+- commit في المستودع العام: 31e980fedf6002484764f79fbef804ca8262b4c0.
+- أُعيدت قراءة الملف من GitHub بعد الحفظ، وتأكد وجود الاختبار في النسخة المحفوظة.
+- لم يتم نسخ plugin من المستودع الخاص؛ لأن تطبيق harness العام يستخدم بالفعل descriptor-relative O_NOFOLLOW، وهو تصميم مختلف وأكثر إحكاماً من فحص lstat ثم فتح المسار. نُقلت فجوة الاختبار فقط، لا اختلافات تنفيذية غير لازمة.
+
+### 40.3 تشغيل التحقق
+- دفع commit إلى فرع validation/daily-report-ledger-2026-12-11 في المستودع العام أدى إلى بدء workflow:
+  Android migration backup native compile and instrumentation.
+- Run ID: 49164114230.
+- Job ID: 151239553679، باسم compile-android-plugin.
+- عند توثيق هذا القسم، اكتملت بنجاح خطوات checkout وتهيئة Java وGradle وتثبيت Capacitor Android ومنصة Android API 35؛ وكانت خطوة compileDebugJavaWithJavac لا تزال قيد التنفيذ، ولم تبدأ بعد خطوات KVM أو instrumentation.
+- لذلك لا تُسجل نتيجة نجاح أو فشل للاختبار الجديد قبل اكتمال التشغيل وفحص سجلات الخطوات والاختبارات.
+
+### 40.4 الحدود والخطوة التالية
+- هذا التغيير يضيف اختباراً محدداً لفجوة dangling symlink في النسخة العامة؛ ولا يعني اكتمال التحقق الشامل من Android Keystore أو واجهة Capacitor أو حالات الاستعادة.
+- لا تغيير في main، ولا دمج PR، ولا توقيع أو نشر، ولا تفعيل للترحيل أو تعديل بيانات فعلية.
+- الخطوة التالية: متابعة run 49164114230 حتى النهاية، والتحقق من سجل instrumentation وعدد الاختبارات ونتيجة BUILD SUCCESSFUL، ثم تحديد الفجوة الأمنية التالية دون إعادة الاختبارات التي نجحت على commits سابقة.

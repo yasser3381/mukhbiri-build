@@ -531,6 +531,63 @@ public final class MigrationBackupFaultInjectionTest {
     }
 
     @Test
+    public void integratedPartialWriteFailureCleansTemporaryAndClosesDescriptors() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        NativeDirectoryOps.setWriteChunkLimitForTest(7);
+        NativeDirectoryOps.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, 0);
+
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
+            fail("write failure after partial bytes must be surfaced");
+        } catch (IOException expected) {
+            assertTrue("primary error must identify the failed write",
+                    expected.getMessage().contains("write failed"));
+        }
+        assertFalse("partial write must never publish the final target", target.exists());
+        assertNoTemporaryFiles();
+        assertEquals("directory descriptor must close after partial write failure",
+                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("file descriptor must close after partial write failure",
+                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+    }
+
+    @Test
+    public void integratedPartialWriteAndUnlinkFailureLeavesTempVisibleAndReportsCleanupError() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        NativeDirectoryOps.setWriteChunkLimitForTest(7);
+        NativeDirectoryOps.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, OsConstants.EACCES);
+
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
+            fail("partial write and cleanup failures must be surfaced");
+        } catch (IOException expected) {
+            assertTrue("primary write failure must remain the thrown exception",
+                    expected.getMessage().contains("write failed"));
+            assertEquals("cleanup failure must be attached as a suppressed exception",
+                    1, expected.getSuppressed().length);
+            assertTrue("suppressed exception must identify unlink failure",
+                    expected.getSuppressed()[0].getMessage().contains("unlinkat failed"));
+        }
+
+        assertFalse("failed publication must not create the final target", target.exists());
+        File[] leftovers = root.listFiles((directory, name) -> name.endsWith(".tmp"));
+        assertTrue("failed unlink must leave the temporary entry visible for recovery/cleanup",
+                leftovers != null && leftovers.length == 1);
+        assertTrue("the leftover must contain only a partial payload",
+                leftovers[0].length() > 0 && leftovers[0].length() < payload.length);
+        assertEquals("directory descriptor must close after unlink failure",
+                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals("file descriptor must close after unlink failure",
+                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+    }
+
+    @Test
     public void successfulPublicationHasOneFinalNameAndExactBytes() throws Exception {
         FaultOps ops = new FaultOps(Failure.NONE);
         ops.publish(payload);

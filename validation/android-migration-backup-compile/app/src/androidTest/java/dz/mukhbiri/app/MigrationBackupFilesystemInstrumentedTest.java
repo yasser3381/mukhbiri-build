@@ -394,6 +394,30 @@ public final class MigrationBackupFilesystemInstrumentedTest {
 
 
     @Test
+    public void utf8SizePreflightCountsEncodedBytesWithoutAcceptingMalformedSurrogates() {
+        assertEquals(5, MukhbiriMigrationBackupPlugin.checkedUtf8Length("ASCII", 5));
+        assertEquals(2, MukhbiriMigrationBackupPlugin.checkedUtf8Length("\u00e9", 2));
+        assertEquals(3, MukhbiriMigrationBackupPlugin.checkedUtf8Length("\u20ac", 3));
+        assertEquals(4, MukhbiriMigrationBackupPlugin.checkedUtf8Length("\ud83d\ude80", 4));
+        try {
+            MukhbiriMigrationBackupPlugin.checkedUtf8Length("A\u00e9", 2);
+            fail("UTF-8 byte count above budget must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            MukhbiriMigrationBackupPlugin.checkedUtf8Length("\ud800", 8);
+            fail("unpaired high surrogate must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            MukhbiriMigrationBackupPlugin.checkedUtf8Length("\udc00", 8);
+            fail("unpaired low surrogate must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            MukhbiriMigrationBackupPlugin.checkedUtf8Length("x", -1);
+            fail("negative byte budget must be rejected");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    @Test
     public void aesGcmRejectsModifiedCiphertextAndAuthenticationTag() throws Exception {
         String operationId = "1234567890abcdef1234567890abcdef";
         byte[] keyBytes = new byte[32];

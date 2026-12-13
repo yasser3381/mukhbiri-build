@@ -36,6 +36,13 @@ test('migration backup rejects malformed or unsupported source state', async () 
     error => error.code === 'SOURCE_STATE_INVALID');
 });
 
+test('migration backup rejects unpaired Unicode surrogates before UTF-8 hashing', async () => {
+  const loneSurrogate = '\uD800';
+  const invalidSource = '{"settings":{"label":"' + loneSurrogate + '"},"reference":{}}';
+  await assert.rejects(backup.build(invalidSource, options),
+    error => error.code === 'INVALID_TEXT');
+});
+
 test('migration backup rejects invalid operation IDs and timestamps', async () => {
   await assert.rejects(backup.build(source, { ...options, operationId: 'weak' }),
     error => error.code === 'INVALID_OPERATION_ID');

@@ -87,6 +87,13 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
     }
 
     @Test
+    public void rejectsDuplicateEnvelopeKeysWithUnicodeEscape() throws Exception {
+        String valid = validEnvelope();
+        String escapedDuplicate = "\"app\":\"mukhbiri\",\"" + "\\" + "u0061pp\":\"mukhbiri\"";
+        assertRejected(replaceOnce(valid, "\"app\":\"mukhbiri\"", escapedDuplicate));
+    }
+
+    @Test
     public void rejectsNonCanonicalWhitespaceAndFormatting() throws Exception {
         String valid = validEnvelope();
         assertRejected(" " + valid);

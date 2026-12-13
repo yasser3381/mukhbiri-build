@@ -166,14 +166,14 @@ public final class MigrationBackupEnvelopeValidationInstrumentedTest {
 
     private static String javaScriptUnicodeLineSeparatorEnvelope() {
         // Fixed JSON.stringify output; U+2028 and U+2029 remain literal Unicode characters.
-        return "{\\\"app\\\":\\\"mukhbiri\\\",\\\"format\\\":\\\"mukhbiri-daily-report-migration-backup\\\","
-                + "\\\"version\\\":1,\\\"operationId\\\":\\\"0123456789abcdef0123456789abcdef\\\","
-                + "\\\"createdAt\\\":\\\"2026-12-13T00:00:00.000Z\\\",\\\"sourceEncoding\\\":\\\"utf-8\\\","
-                + "\\\"sourceBytes\\\":62,\\\"sourceSha256\\\":\\\"5ec77280401f000911efdd2ee2e00fc9acbb2400f154e6474ee93300b7ace7c4\\\","
-                + "\\\"sourceText\\\":\\\"{\\\\\\\"settings\\\\\\\":{\\\\\\\"label\\\\\\\":\\\\\\\"line"
+        return "{\"app\":\"mukhbiri\",\"format\":\"mukhbiri-daily-report-migration-backup\","
+                + "\"version\":1,\"operationId\":\"0123456789abcdef0123456789abcdef\","
+                + "\"createdAt\":\"2026-12-13T00:00:00.000Z\",\"sourceEncoding\":\"utf-8\","
+                + "\"sourceBytes\":62,\"sourceSha256\":\"5ec77280401f000911efdd2ee2e00fc9acbb2400f154e6474ee93300b7ace7c4\","
+                + "\"sourceText\":\"{\\\"settings\\\":{\\\"label\\\":\\\"line"
                 + (char) 0x2028 + "separator" + (char) 0x2029
-                + "end\\\\\\\"},\\\\\\\"reference\\\\\\\":{}}\\\","
-                + "\\\"envelopeSha256\\\":\\\"6be46164f511437f4bad0fd7de3dd6d036ce89517d410fa2ba9868f39b3d1230\\\"}";
+                + "end\\\"},\\\"reference\\\":{}}\","
+                + "\"envelopeSha256\":\"6be46164f511437f4bad0fd7de3dd6d036ce89517d410fa2ba9868f39b3d1230\"}";
     }
 
     private static String javaScriptGoldenEnvelope() {

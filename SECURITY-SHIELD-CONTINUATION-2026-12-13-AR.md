@@ -901,3 +901,32 @@
 - لم يتم بعد ربط ensureVerified بمخزن Windows أو إضافة Android MukhbiriMigrationBackup. يجب أن تتحقق adapters من وجود النسخة ذات operationId، ثم تقرأها وتفك تشفيرها/تتحقق منها وتطابق sourceText والبصمات؛ وإذا كانت موجودة لكنها تالفة أو تخص محتوى مختلفاً، يجب الرفض دون استبدال.
 - لا يزال الترحيل مغلقاً عند غياب adapter. لا تعديل على main أو الإصدار المستقر 2.0.39، ولا تشغيل على بيانات حقيقية، ولا نشر.
 - الخطوة التالية: بناء adapter Windows أولاً فوق daily-report-migration-backup-store.js، مع مسار read-before-write باستخدام readVerified؛ ثم اختبار حالة backup موجود مسبقاً مطابق، وحالة موجود لكنه مختلف/تالف، وحالة انقطاع بعد النسخ وقبل commit. بعد ذلك يُصمم adapter Android حول read/write الأصليين، دون استخدام OwnerData المرحلي.
+
+
+## 35. تنفيذ وربط adapter النسخ الاحتياطي على Windows — 13 ديسمبر 2026
+
+### 35.1 ما أُضيف
+- أُنشئ الملف desktop-windows/daily-report-migration-backup-adapter.js ليحوّل واجهة ensureVerified إلى المخزن الدائم الحالي desktop-windows/daily-report-migration-backup-store.js ومولّد envelope اليومي.
+- مسار adapter يبدأ بالبحث عن النسخة ذات operationId وقراءتها والتحقق من envelope ومطابقة sourceText حرفياً وبصمة SHA-256. لا يعيد إنشاء نسخة إذا كان الملف موجوداً لكنه تالف أو يحمل محتوى مختلفاً.
+- إذا لم يوجد الملف فقط (ENOENT)، ينشئ adapter envelope جديداً، ثم يستدعي writeExclusive الذي ينشر الملف حصرياً ويجري read-back verification. وفي حالة سباق نشر EEXIST يعيد قراءة الملف الموجود والتحقق منه بدلاً من استبداله.
+- أُضيفت اختبارات تغطي الإنشاء والتحقق، وإعادة استخدام النسخة بعد إنشاء adapter جديد (محاكاة restart)، ورفض مصدر مختلف تحت operationId نفسه، ورفض ملف تالف دون استبداله.
+- أُضيف اختبار adapter إلى أمر npm test الموجود في package.json.
+
+### 35.2 ربط Windows
+- أُضيف إنشاء adapter إلى desktop-windows/main.js وحقنه في createPersistence في مساري التهيئة، باستخدام مجلد مستقل داخل app.getPath('userData') باسم daily-report-migration-backups.
+- هذا يجهز عقد النسخ الاحتياطي في Windows main process فقط. لم تتم إضافة IPC لتشغيل الترحيل، ولم يتم استدعاء migrateDailyReportLedger() تلقائياً أو يدوياً، ولم تُفعّل أي عملية ترحيل. بقاء ذلك مغلقاً مقصود إلى حين استكمال Android والاختبارات.
+- لا يستخدم هذا التغيير مخزن OwnerData المرحلي، ولا يغير آلية الحفظ الاعتيادية أو ملفات snapshot/journal الحالية.
+
+### 35.3 التحقق والحدود
+- تحققنا من GitHub أن lan-sync-sha256.js يُحمّل في index.html قبل lan-sync-v2-persistence.js، وأن package.json يتضمن اختبار adapter الجديد.
+- مقارنة الفرع feature/daily-report-backup-gate-contract-2026-12-13 مع feature/daily-report-migration-preview-2026-12-11: متقدم بعشرة commits، دون commits خلفية. الملفات المتغيرة محصورة في adapter Windows واختباره وmain.js وpackage.json وواجهة persistence واختبارها.
+- لم تُشغّل اختبارات Node أو CI، ولم يظهر workflow run لآخر commit عند الاستعلام. لذلك لا توجد نتيجة نجاح مثبتة، ويجب تشغيل اختبار adapter المستهدف واختبارات persistence أولاً قبل اعتبار الربط مقبولاً.
+- لم يتم بعد بناء Windows executable أو اختبار MoveFileExW على Windows فعلي. اختبارات adapter المكتوبة ستستخدم publisher الأصلي على Windows، لكن لم تُنفذ بعد.
+- Android لم يُربط بعد. الخطوة التالية هي تصميم adapter JS يتعامل مع Capacitor plugin MukhbiriMigrationBackup عبر read ثم write ثم read-back، مع رفض حالات RECOVERY_REQUIRED أو اختلاف المصدر، والتحقق من أن post-sync يسجل الإضافة الأصلية فعلياً في build Android.
+
+### 35.4 commits الرئيسية
+- adapter Windows: 2b50b775e69422aa7d2b132923a8213893aa95d1.
+- اختبارات adapter: cc718fddcca06da07449f42f2d4b719c5dc0fca9، ثم إصلاح عزل ملف الاختبار: aaf1a374c5e41deb7c6ba71be956618de94d8b71.
+- حقن adapter في Windows main process: b740ad5ddff315c1f8089e77c7994e92e8373146، ثم تنسيق التهيئة: 42089c15467e9eeb5ee7f7a58da59b4d5158abee.
+- إدراج الاختبار في npm test: 8fc18b9efa7ba3cd1c91e31b4250d6bba1f763f0.
+- commits استقرار operationId واختبار restart موثقة في القسم 34.

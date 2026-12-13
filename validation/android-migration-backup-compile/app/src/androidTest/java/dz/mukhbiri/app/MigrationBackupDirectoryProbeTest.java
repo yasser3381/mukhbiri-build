@@ -64,6 +64,24 @@ public final class MigrationBackupDirectoryProbeTest {
     }
 
     @Test
+    public void directoryFsyncRetriesEintrAndReleasesHandle() throws Exception {
+        int baselineHandles = NativeDirectoryOps.openHandleCountForTest();
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openTrustedDirectory(probeRoot.getAbsolutePath())) {
+            NativeDirectoryOps.setDirectorySyncEintrCountForTest(1);
+            try {
+                root.sync();
+            } finally {
+                NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
+            }
+        }
+        assertEquals("directory fsync EINTR retry must not leak its descriptor",
+                baselineHandles, NativeDirectoryOps.openHandleCountForTest());
+        Log.i(TAG, "DIR_FSYNC_EINTR_PASS retry=pass descriptor_release=pass");
+        probePassed = true;
+    }
+
+    @Test
     public void directoryReservationRenameAndFsyncProbe() throws Exception {
         File cache = probeRoot.getParentFile();
         fsyncDirectory(cache);

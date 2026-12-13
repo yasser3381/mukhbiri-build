@@ -18,6 +18,7 @@
 
 static atomic_int next_rename_errno = ATOMIC_VAR_INIT(0);
 static atomic_int open_directory_handles = ATOMIC_VAR_INIT(0);
+static atomic_int next_directory_sync_eintr_count = ATOMIC_VAR_INIT(0);
 
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_failNextRenameWithErrno(
@@ -191,14 +192,31 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeEntryExistsAt(
     return saved == ENOENT ? 0 : -saved;
 }
 
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectorySyncEintrCountForTest(
+        JNIEnv *env, jclass clazz, jint count) {
+    (void) env;
+    (void) clazz;
+    atomic_store_explicit(&next_directory_sync_eintr_count,
+                          count > 0 ? count : 0, memory_order_release);
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
+    int simulated_eintr = atomic_exchange_explicit(
+            &next_directory_sync_eintr_count, 0, memory_order_acq_rel);
     int result;
     do {
-        result = fsync(dir_fd);
+        if (simulated_eintr > 0) {
+            simulated_eintr--;
+            errno = EINTR;
+            result = -1;
+        } else {
+            result = fsync(dir_fd);
+        }
     } while (result < 0 && errno == EINTR);
     return result == 0 ? 0 : errno;
 }

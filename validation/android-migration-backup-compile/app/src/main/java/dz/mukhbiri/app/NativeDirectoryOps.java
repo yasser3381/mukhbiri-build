@@ -154,6 +154,8 @@ final class NativeDirectoryOps {
     private static native int nativeRenameNoReplaceAt(int dirFd, String source, String target);
     private static native int nativeEntryExistsAt(int dirFd, String name);
     private static native int nativeFsyncDirectory(int dirFd);
+    private static native void nativeSetDirectorySyncEintrCountForTest(int count);
+    static void setDirectorySyncEintrCountForTest(int count) { nativeSetDirectorySyncEintrCountForTest(count); }
     static int openHandleCountForTest() {
         return nativeOpenDirectoryHandleCount();
     }

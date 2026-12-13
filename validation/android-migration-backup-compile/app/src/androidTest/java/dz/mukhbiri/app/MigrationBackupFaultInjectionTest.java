@@ -524,6 +524,31 @@ public final class MigrationBackupFaultInjectionTest {
     }
 
     @Test
+    public void integratedDirectorySyncFailureRemainsPrimaryWhenDirectoryCloseAlsoFails() throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
+        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, OsConstants.EIO, 0);
+        try {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
+            fail("combined directory fsync and close failures must be surfaced");
+        } catch (IOException expected) {
+            assertTrue("directory fsync must remain the primary failure",
+                    expected.getMessage().contains("fsync directory"));
+            assertEquals("directory close failure must be retained as suppressed", 1,
+                    expected.getSuppressed().length);
+            assertTrue("suppressed failure must identify directory close",
+                    expected.getSuppressed()[0].getMessage().contains("close directory"));
+        }
+        assertTrue("published target must remain after directory fsync/close failures", target.isFile());
+        assertArrayEquals("published target bytes must remain intact", payload, readAll(target));
+        assertNoTemporaryFiles();
+        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+    }
+
+    @Test
     public void integratedFileCloseFailureStopsBeforeRenameAndClosesHandles() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");

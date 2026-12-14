@@ -916,3 +916,32 @@
 
 Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation، وبناء Release وفحص DEX/ELF، ومطابقة المصدر الخاص، واختبار التحديث من 2.0.39، ثم الإصدار والنشر بعد الموافقة. لا يوجد نشر أو دمج حالياً.
 
+## القسم 105 — إغلاق Run 43 ومراجعة مسار عزل الاختبارات (14 ديسمبر 2026)
+
+- اكتمل Run **49274552001**، رقم **43**، على commit `ebed87bf6ba44e9d9cd577b828e0f9c87d8070a6` بنتيجة **success**.
+- جميع خطوات المهمة اكتملت: checkout، Java، Gradle، تثبيت Capacitor Android، Android API 35، إعداد المحاكي، وتشغيل Directory Probe المعزول.
+- هذا يؤكد أن توسيع `paths` في workflow لم يكسر تشغيل Directory Probe. لا يعني ذلك أن مجموعة fault-injection الكاملة شُغّلت في Run 43؛ أمر التشغيل يستهدف `MigrationBackupDirectoryProbeTest` فقط.
+
+### نتائج فحص بنية Gradle وJNI واستهلاك الاختبارات
+
+- إعداد harness يستخدم Android Gradle Plugin **8.6.1** وGradle **8.7**، وتطبيق Android واحداً دون تعريف buildTypes أو productFlavors مخصصين حالياً.
+- `app/build.gradle` يربط CMake مباشرة بملف `app/src/main/cpp/CMakeLists.txt`، وCMake يبني مكتبة واحدة `migration_noreplace_probe` من `renameat2_probe.c`.
+- `NativeDirectoryOps.java` موجود في `src/main` ويحمل المكتبة عبر `System.loadLibrary("migration_noreplace_probe")`. كما يحتوي في main source على setters وعدادات الاختبار التي تستدعي JNI.
+- اختبارات instrumentation لا تستخدم واجهة اختبار منفصلة حالياً؛ عدة ملفات تستدعي هذه setters مباشرة، خصوصاً FaultInjectionTest وFileOpsProbeTest وFilesystemInstrumentedTest وDirectoryProbeTest.
+- `MukhbiriMigrationBackupPlugin.java` يحتوي أيضاً على `directoryOpenedHookForTest` في main source، ويستهلكه اختبار fault injection.
+- في C، لا تقتصر المشكلة على وجود JNI setter symbols؛ atomic fault state نفسه يُقرأ داخل مسارات عمليات الإنتاج في المكتبة نفسها. لذلك إنشاء مكتبة ثانية مستقلة للـ setters وحدها لن يحقن الأعطال في المكتبة الأصلية.
+- فحص ملفات الاختبار يؤكد أن فصل الواجهات يتطلب تحديث مستهلكي الاختبارات مع الحفاظ على اختبارات native التي تختبر السلوك الحقيقي، وعدم تحويلها بصمت إلى اختبارات mock.
+
+### القرار الهندسي الحالي
+
+لم يُجرَ أي تعديل مصدري في هذه الخطوة. الخيار الذي يستحق تجربة محدودة أولاً هو build variant مخصص للاختبار مع ربط CMake صريح حسب variant، بحيث تبقى fault hooks في Debug/test artifact وتُستبعد من Release native وDEX. لكن هذا لم يُثبت بعد: يلزم التأكد عملياً من قيمة build configuration التي يمررها AGP إلى CMake، ومن أن الاختبارات تستمر في استدعاء نفس atomic state داخل مكتبة Debug التي تنفذ العمليات. يجب أن يثبت Release build غياب setters والـ counters والـ test hook، لا مجرد عدم استخدامها.
+
+قبل اعتماد ذلك، يجب كذلك حسم طريقة إخراج `directoryOpenedHookForTest` من Plugin main source دون كسر الاختبار الذي يختبر فشل الإغلاق. لا تعديل على المستودع الخاص أو main أو release workflow، ولا دمج أو نشر.
+
+### المتبقي حتى النشر
+
+- Run 43 ناجح؛ لا حاجة لإعادته على commit نفسه.
+- تنفيذ تجربة variant صغيرة قابلة للفحص، ثم إثبات أن Debug instrumentation يحقن الأعطال فعلياً وأن Release يستبعدها من Java/DEX وELF.
+- إعادة الاختبارات المتأثرة على commit جديد، ثم بناء Release وفحص DEX/ELF.
+- بعد نجاح التحقق العام: مطابقة التغييرات مع فرع المستودع الخاص، ثم اختبار التحديث من 2.0.39 وتجهيز الإصدار. النشر والدمج يتطلبان موافقة صريحة.
+- لا يوجد إصدار أحدث جاهز أو موعد نشر يمكن إثباته حالياً.

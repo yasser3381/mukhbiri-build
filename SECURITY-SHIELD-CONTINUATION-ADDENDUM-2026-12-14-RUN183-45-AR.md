@@ -779,3 +779,19 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 146.1 المتبقي حتى النشر
 
 إغلاق اختبارات read-back failure وclose failure semantics، ثم حل بديل no-replace للمصدر الخاص بدليل على أجهزة Android المستهدفة (العائق الحالي Os.link EACCES)، وبعدها إغلاق OS lock/fencing وإعادة قراءة generation وتأكيد المستخدم وربط bridge/PluginCall واختبارات الانقطاع/التزامن/الاستعادة. لا تفعيل للترحيل ولا تعديل للمستودع الإنتاجي في هذه المرحلة. بعد ذلك فقط يمكن الانتقال لبناء وتوقيع واختبار تحديث الإنتاج من 2.0.39 ومراجعة النشر.
+
+
+## 147. اختبار فشل read-back بعد النشر — قيد التحقق في Actions
+
+- أضيفت واجهة `ReadBackReader` في candidate لتوفير حقن فشل قراءة بعد نجاح `renameat2` وdirectory fsync، دون تغيير مسار الكتابة الافتراضي الذي يستخدم `readFile` الفعلي.
+- Commit الواجهة `e9b9e0fca8188ea0bdc87413019b3f4e84ccad91`، ثم اختبار الفشل/المصالحة commit `6acb3cce2b00a8e1d23914bb054c2c3ebf6d317d`، ثم تنسيق signature commit `4e51765933d4e82445cda6c7097f3ecb6d6c1700`.
+- الاختبار الجديد `candidateExposesPublishedButUnconfirmedStateAfterReadbackFailure` يحقن IOException في read-back بعد النشر، ويتحقق من بقاء target الكامل، ومن حفظ سبب الفشل، ثم يعيد `confirmPublishedTarget` للتحقق من نفس الملف دون استبدال أو duplicate.
+- Run 33 على commit `e9b9e0f...`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49373891399
+- Run 34 على commit `6acb3cc...`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49373915443
+- Run 35 على أحدث commit `4e517659...`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49373986914
+- عند تحديث المذكرة: Run 35 ما زال `in_progress`، وRun 34 وRun 33 أيضاً ظهرا قيد التنفيذ؛ لم تُقرأ بعد نتائج instrumentation. Run 35 هو التشغيل المرجعي للأحدث، ويشمل source parity/build/hooks/instrumentation على أحدث SHA. لا تُسجل اختبارات read-back الجديدة ناجحة حتى ظهور marker `readback_failure=EXPLICIT recovery=PASS no_replace=PASS`.
+- لا حاجة لإعادة تشغيل الاختبارات بعد اكتمال Run 35 على SHA نفسه؛ عالج الفشل المحدد فقط إذا ظهر.
+
+### 147.1 المتبقي حتى النشر
+
+انتظار Run 35 للتحقق من read-back failure test، ثم حسم semantics فشل إغلاق directory descriptor بعد نجاح fsync/read-back (يجب ألا يُصنف خطأ الإغلاق خطأً على أنه فشل نشر). ما زال `Os.link EACCES` في exact-source test عائقاً مستقلاً، ولم يُنقل candidate إلى المصدر الخاص. بعد ذلك تبقى OS lock/fencing، live generation revalidation، موافقة المستخدم، ربط bridge/PluginCall، اختبارات الاستعادة/التزامن، ثم بناء وتوقيع واختبار تحديث الإنتاج من 2.0.39. لا تغيير في المستودع الخاص ولا تفعيل ترحيل أو نشر.

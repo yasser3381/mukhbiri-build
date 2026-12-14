@@ -1007,3 +1007,9 @@ Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation�
 - ما زال فصل test hooks، واختبارات Debug instrumentation وDirectory Probe، وبناء Release وفحص DEX/ELF، ثم مطابقة المصدر الخاص واختبارات PluginCall end-to-end مطلوبة.
 - بعد ذلك فقط: اختبار تحديث من الإصدار المنشور **2.0.39**، ومراجعة مسار build/signing والإصدار، ثم النشر بموافقة صريحة.
 - لا يوجد إصدار أحدث جاهز للنشر أو موعد نشر يمكن إثباته حالياً. المستودع الخاص وmain وKeystore وalias وبيانات المستخدم وrelease workflow لم تُعدّل.
+### تحديث حالة CI بعد ظهور التشغيلين على commit التصحيح
+
+- ظهر لاحقاً أن استعلام Actions الأول سبق إنشاء سجلي التشغيل؛ لذلك تُصحح حالة القسم 107: بدأ التشغيلان فعلياً على commit **3f76c313e856481e71fed137c0194123c4e8f350**.
+- Run **49279757407**، رقم **183**، Native compile and instrumentation: قيد التنفيذ. checkout وJava وGradle وCapacitor اكتملت، وتثبيت Android API 35 جارٍ؛ لم تبدأ خطوة compile بعد.
+- Run **49279757255**، رقم **45**، Directory filesystem probe: قيد التنفيذ. خطوات checkout وJava وGradle وCapacitor اكتملت، وتثبيت Android API 35 جارٍ؛ خطوة assembleRelease لم تبدأ بعد.
+- لم تظهر حتى الآن نتيجة CMake للمتغيرات الصريحة، ولا نتائج التجميع أو instrumentation. لا تُعلن التجربة ناجحة قبل اكتمال التشغيلين.

@@ -691,3 +691,26 @@
 
 ### 140.4 المتبقي حتى النشر
 لا يوجد APK إنتاجي جديد أو إصدار جاهز للنشر. المتبقي: fault injection وتنظيف post-open، إثبات عزل hooks عن Release، unsupported syscall behavior، حسم exact-source `Os.link EACCES` بتصميم no-replace مثبت، توافق الأجهزة/filesystems، OS lock وfencing وإعادة التحقق والتأكيد الصريح، تكامل PluginCall واختبارات الاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة على النشر. لا يوجد موعد نشر موثوق حالياً، وبوابة الترحيل تظل مغلقة.
+
+
+## 141. Run 27 — CMake parsing failure in the new fault-injection harness
+
+### 141.1 Verified result
+- GitHub Actions Run 27: **49359358802**, Job **151901846127**, code SHA **3de6491d2d3342de67cfd6e79033346aa227a537**.
+- Link: https://github.com/yasser3381/mukhbiri-build/actions/runs/49359358802
+- The workflow completed with failure before native compilation and before instrumentation. Exact-source snapshot verification and dependency setup succeeded; Java compilation progressed, but :app:configureCMakeDebug[arm64-v8a] failed while parsing CMakeLists.txt at line 9. The log states: Parse error. Expected "(", got newline.
+- Therefore none of the newly added post-create fault-injection tests ran. This is a build-script parsing failure, not evidence about write/fsync/close or cleanup behavior. The prior successful candidate tests remain valid only for their earlier tested commits.
+
+### 141.2 Corrective change
+- Re-read the exact CMakeLists from Run 27's head SHA and the current validation branch. Replaced the multiline if()/endif() compile-definition block with a single generator-expression target_compile_definitions() entry controlled by MIGRATION_BACKUP_TEST_HOOKS.
+- This retains the intended build contract: Debug passes -DMIGRATION_BACKUP_TEST_HOOKS=ON; Release passes OFF; the native fault-hook macro should therefore be compiled only in Debug. The workflow's explicit APK verifier must still prove Release contains no test hooks before considering this closed.
+- Fix commit: e331921fd3bedcbcfe8e5e794fdc14b8b8c4a6de. Validation branch only; no private app repository, production source, main branch, Keystore, or migration integration changed.
+
+### 141.3 Next verification
+1. Check that Actions started for commit e331921fd3bedcbcfe8e5e794fdc14b8b8c4a6de and verify the exact head SHA.
+2. If CMake config succeeds, inspect Debug and Release compile plus the explicit Release hook-isolation verifier.
+3. Only then assess instrumentation results for injected write/fsync/close and cleanup failures. Preserve any new failure and fix only its demonstrated cause; do not rerun previously successful commits.
+4. Os.link EACCES remains an independent exact-source parity blocker and must not be skipped or relabeled as success.
+
+### 141.4 Remaining before publication
+No production APK is ready. Remaining gates include fault-injection/cleanup tests, Debug-only hook proof, exact-source Os.link EACCES resolution through a semantically equivalent no-replace design, unsupported syscall behavior without unsafe rename() fallback, device/filesystem compatibility, native OS lock and fencing, live-state/generation revalidation, explicit user confirmation, PluginCall integration, interruption/recovery/concurrency tests, then release build/signing and update testing from 2.0.39 with explicit publication approval. No reliable publication date can be given; migration remains disabled.

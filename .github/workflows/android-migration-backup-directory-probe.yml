@@ -47,9 +47,36 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-      - name: Build Release variant and verify CMake receives Release-only hook setting
+      - name: Build Release variant (retry only transient Maven Central HTTP 429)
         working-directory: validation/android-migration-backup-compile
-        run: gradle --no-daemon :app:assembleRelease --info
+        shell: bash
+        run: |
+          set -euo pipefail
+          attempt=1
+          max_attempts=4
+          while [ "$attempt" -le "$max_attempts" ]; do
+            log_file="$(mktemp)"
+            echo "Release build attempt $attempt/$max_attempts"
+            set +e
+            gradle --no-daemon :app:assembleRelease --info 2>&1 | tee "$log_file"
+            build_status=${PIPESTATUS[0]}
+            set -e
+            if [ "$build_status" -eq 0 ]; then
+              rm -f "$log_file"
+              exit 0
+            fi
+            if grep -Eiq 'HTTP 429|Too Many Requests|status code:? 429|Received status code 429' "$log_file" && [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((attempt * 45))
+              echo "Detected transient HTTP 429 from dependency repository; reusing Gradle cache and retrying in $delay seconds."
+              rm -f "$log_file"
+              sleep "$delay"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            echo "Release build failed without a retryable HTTP 429, or retry limit reached."
+            rm -f "$log_file"
+            exit "$build_status"
+          done
       - name: Enable KVM when available or select supported TCG fallback
         shell: bash
         run: |

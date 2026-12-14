@@ -38,3 +38,12 @@
 
 ### 108.5 المتبقي حتى النشر
 لا يوجد APK إنتاجي جديد أو إصدار جاهز للنشر. المتبقي بالترتيب: حسم Release build بعد 429، إثبات إعداد OFF في Release، فصل hooks والتحقق من غيابها من DEX/ELF، مطابقة وتنفيذ تكامل المصدر الخاص، اختبارات PluginCall، بناء وتوقيع الإصدار واختبار التحديث من 2.0.39، ثم مراجعة الإصدار والنشر بعد موافقة صريحة. لا يوجد أساس موثوق لتحديد مدة زمنية أو موعد نشر الآن.
+
+
+## 109. إجراء محدود لتجاوز throttling في Release validation
+
+- مراجعة workflow `.github/workflows/android-migration-backup-directory-probe.yml` أكدت أن خطوة Release كانت تنفذ `assembleRelease --info` مرة واحدة فقط، بينما workflow Debug لديه إعادة محاولة محدودة في compile step.
+- أضيفت إعادة محاولة موجهة لخطوة Release: بحد أقصى أربع محاولات، ولا تُعاد المحاولة إلا إذا احتوى سجل Gradle على HTTP 429 / Too Many Requests. التأخير تصاعدي 45 ثم 90 ثم 135 ثانية، مع إعادة استخدام Gradle dependency cache الذي يجهزه `gradle/actions/setup-gradle@v4`.
+- أخطاء compilation أو CMake أو أي فشل لا يطابق HTTP 429 تخرج فوراً دون إعادة محاولة؛ لا يجري تجاهل الفشل ولا تغيير إعدادات variant أو مصادر الاعتماد.
+- هذا تعديل في workflow الخاص بمستودع التحقق العام فقط، ولا يمس التطبيق الخاص أو release workflow الإنتاجي. دفع هذا التعديل إلى فرع التحقق يطلق workflow Directory Probe تلقائياً لأن ملف workflow نفسه ضمن مسارات trigger.
+- **حالة التحقق:** تعديل retry لم يُختبر بعد. ننتظر تشغيل Actions الناتج عن commit الجديد. النجاح المطلوب ليس مجرد زوال 429؛ يجب أن يظهر سجل CMake صراحةً `MIGRATION_BACKUP_VARIANT=RELEASE` و`MIGRATION_BACKUP_TEST_HOOKS=OFF`، ثم نجاح assembleRelease، ثم نتيجة Directory Probe.

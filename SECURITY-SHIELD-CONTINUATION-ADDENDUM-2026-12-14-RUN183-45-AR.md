@@ -130,9 +130,10 @@
 - هذه مراجعة مصدرية فقط؛ لا تُعد دليلاً على نجاح compile أو غياب الرموز من APK حتى يكتمل CI وفحص artifact.
 
 ### 112.4 حالة CI على commit التنفيذ
-- Run **185**، workflow ID `49285448856`, job `151638791564`: Android compile/instrumentation. عند آخر فحص كانت خطوة compile Java/native قيد التنفيذ.
-- Run **48**، workflow ID `49285448884`, job `151638791985`: Release build ثم verifier ثم Directory Probe. عند آخر فحص كانت خطوة Release build قيد التنفيذ.
-- لا توجد نتيجة نهائية بعد. لا نعلن فصل hooks ناجحاً حتى ينجح Debug instrumentation ويعمل Release verifier على APK فعلي، ثم ينجح Directory Probe.
+- Run **185**، workflow ID `49285448856`, job `151638791564`: compile Java/native **success**، و`assembleDebug` **success**، وفحص ELF/ABI في Debug **success**. KVM setup نجح. Android filesystem instrumentation ما زال **in_progress**؛ لا توجد نتيجة tests نهائية بعد.
+- Run **48**، workflow ID `49285448884`, job `151638791985`: إعداد Java/Gradle/SDK نجح، وخطوة Release build ما زالت **in_progress**. فاحص DEX/ELF وDirectory Probe لم يبدآ بعد.
+- Run **108** السابق على commit الاستعادة `3b1d8639...` مكتمل success على Windows وUbuntu.
+- لا نعلن فصل hooks ناجحاً حتى ينجح Debug instrumentation، ويكتمل Release build ثم verifier على APK فعلي، ثم ينجح Directory Probe.
 
 ### 112.5 المتبقي حتى النشر
 إغلاق Run 185 وRun 48، ومعالجة أي compile/test/verifier failures دون خفض التغطية، ثم مراجعة DEX/ELF الناتجة والتأكد من عدم وجود hooks في Release. بعد ذلك تبقى مطابقة harness مع المصدر الخاص واختبارات PluginCall وتكامل النسخ الاحتياطي، ثم بناء/توقيع الإصدار واختبار التحديث من `2.0.39`، وموافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

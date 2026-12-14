@@ -237,3 +237,18 @@
 - Commit إنشاء harness: 14b69ec50e424d94ddc1b36eacde97e2b51eb249.
 - Run **1** / ID **49291421214**، job **151659564296**، بدأ على commit الإنشاء. عند آخر poll اكتمل checkout وJava وGradle setup؛ تثبيت Capacitor Android ما زال in_progress. لم تبدأ بعد خطوة source hash verification أو build أو emulator tests.
 - هذه خطوة تحقق جديدة وليست نجاحاً بعد. لا APK إنتاجي، ولا تغيير في المصدر الخاص، ولا تعديل Keystore أو تفعيل migration.
+
+
+## 118. نجاح بناء المصدر الخاص وإصلاح تشغيل اختبار المحاكي
+
+- Run 3 / ID 49291933799 على commit e730e204936d9fd7ff9d560438b638b13b7c11c3:
+  - تحقق source snapshot نجح.
+  - تجميع Debug وRelease للـ plugin الخاص نجح: BUILD SUCCESSFUL.
+  - تشغيل المحاكي اكتمل وأصبح boot completed.
+  - خطوة instrumentation فشلت قبل تشغيل Gradle tests لأن script شغّل سطر cd وسطر gradle كأمرين منفصلين؛ لم ينتقل مجلد العمل إلى مشروع Gradle، وظهر: Directory '/home/runner/work/mukhbiri-build/mukhbiri-build' does not contain a Gradle build.
+  - هذا خطأ workflow working-directory وليس فشل اختبار أو ترجمة.
+- أصلحت script إلى أمر shell واحد: cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --no-daemon :app:connectedDebugAndroidTest.
+- Commit إصلاح workflow: b7d5d3ce48bc78d377d731ba1ef9f26f57a0cee6.
+- Run 4 / ID 49293795787، job 151667778296، بدأ على commit الإصلاح. عند آخر فحص كان checkout in_progress؛ لم تصل بعد إلى compile أو instrumentation.
+- لا نعيد خطوات ناجحة من Run 3 بشكل يدوي؛ Run 4 هو التحقق بعد إصلاح workflow. يجب انتظار نتائج instrumentation الفعلية.
+- لم يتغير أي ملف في المستودع الخاص، ولا إعداد Keystore، ولا مسار الإنتاج. integrationEnabled ما زال false والترحيل غير مفعّل.

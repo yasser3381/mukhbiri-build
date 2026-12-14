@@ -795,3 +795,32 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 147.1 المتبقي حتى النشر
 
 انتظار Run 35 للتحقق من read-back failure test، ثم حسم semantics فشل إغلاق directory descriptor بعد نجاح fsync/read-back (يجب ألا يُصنف خطأ الإغلاق خطأً على أنه فشل نشر). ما زال `Os.link EACCES` في exact-source test عائقاً مستقلاً، ولم يُنقل candidate إلى المصدر الخاص. بعد ذلك تبقى OS lock/fencing، live generation revalidation، موافقة المستخدم، ربط bridge/PluginCall، اختبارات الاستعادة/التزامن، ثم بناء وتوقيع واختبار تحديث الإنتاج من 2.0.39. لا تغيير في المستودع الخاص ولا تفعيل ترحيل أو نشر.
+
+
+## 148. حسم Run 35 — read-back failure بعد النشر
+
+- GitHub Actions Run **35** / **49373986914**، job **151954172811**، commit المختبر **4e51765933d4e82445cda6c7097f3ecb6d6c1700**.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49373986914
+- النتيجة النهائية: **completed / failure**. نجح التحقق من snapshots، وبناء Debug وRelease، وفاحص عزل native hooks، وإقلاع Android 15 emulator.
+- بدأت **15** اختبارات instrumentation. نجحت حالة read-back failure الجديدة وسجلت **readback_failure=EXPLICIT recovery=PASS no_replace=PASS**: بعد نجاح النشر وdirectory fsync، فشل read-back المحقون، فاحتفظت العملية بالملف المنشور ثم تمت المصالحة والتحقق من البايتات دون استبدال أو duplicate.
+- نجحت كذلك candidate protocol، collision EEXIST، race بفائز واحد، unsupported renameat2 errors، حدود الحجم، tracked create، post-create cleanup faults، والحفاظ على الخطأ الأصلي مع suppression.
+- الفشل الوحيد كان exact-source exactSourcePluginPublishesExclusivelyAndNeverReplaces عند Os.link مع EACCES. logcat أعاد تشخيص hard-link errno 13. إذن فشل Run35 ليس في read-back candidate بل في سلوك hard-link داخل plugin الأصلي على المحاكي.
+- لا نعيد Run35 أو اختبارات read-back على commit نفسه.
+
+## 149. تصنيف فشل إغلاق directory descriptor بعد النشر — تنفيذ جديد قيد التحقق
+
+- أظهر فحص candidate أن close failure بعد نجاح renameat2 وdirectory fsync وread-back كان يخرج كـ IOException عام؛ وهذا لا يوضح أن الملف نُشر وتم التحقق من بايتاته بالفعل.
+- في فرع التحقق العام فقط، أضيف DirectoryCloser قابل للحقن، وPublishedAndVerifiedCloseFailureException يحمل target المنشور ويصنف الحالة بوضوح: النشر والتحقق نجحا، لكن إغلاق descriptor أبلغ عن خطأ. لا يحذف الكود target ولا يحاول إعادة النشر.
+- في مسار وجود خطأ أساسي سابق مثل read-back failure، يبقى الخطأ الأساسي هو cause، ويضاف close failure كـ suppressed بدلاً من أن يستبدله.
+- التنفيذ commit: c68b80042bdf9c41ca714c451f7da5d1ff20c940.
+- الاختبار commit: 91d0bfbdc43b940f64dc68f64079fef08cd3ce37.
+- الاختبار يغلق descriptor فعلياً ثم يحقن errno=5 كإشارة فشل إغلاق، ويتحقق من أن الاستثناء يصرح بأن target منشور ومتحقق، وأن الملف الكامل يبقى وحيداً بلا temp. ويختبر أيضاً أن close failure الثانوي لا يطمس read-back EIO الأصلي.
+- أطلقت Actions تشغيلين تلقائيين بسبب commit التنفيذ والاختبار:
+  - Run 36: https://github.com/yasser3381/mukhbiri-build/actions/runs/49375321745 — head c68b80042bdf9c41ca714c451f7da5d1ff20c940.
+  - Run 37: https://github.com/yasser3381/mukhbiri-build/actions/runs/49375329443 — head 91d0bfbdc43b940f64dc68f64079fef08cd3ce37.
+- كلا التشغيلين كانا in_progress عند تسجيل هذا القسم. Run 37 هو المرجع للاختبار الكامل على أحدث SHA؛ لا تسجل semantics الجديدة ناجحة قبل قراءة نتيجة instrumentation وعلامة close_failure=EXPLICIT published_verified=PASS primary_error_preserved=PASS.
+- لا يعاد أي اختبار ناجح سابق على SHA نفسه. إذا ظهر فشل جديد، يعالج السبب المحدد فقط.
+
+### 149.1 المتبقي حتى النشر
+
+لا يوجد إصدار إنتاجي جاهز. أولاً يجب إكمال Run37 والتأكد من اختبار close semantics؛ ويظل exact-source Os.link EACCES حاجزاً مستقلاً أمام اعتماد مسار plugin الأصلي. بعده لا تزال مطلوبة مقارنة دلالية نهائية وتوافق أجهزة Android، ثم OS lock عابر للعمليات مع fencing، وإعادة قراءة live state/generation، وتأكيد المستخدم، وربط PluginCall/bridge واختبارات الانقطاع والتنافس والاستعادة. لم يتغير المستودع الخاص ولم تُفعّل integrationEnabled أو عملية الترحيل. وبعد إغلاق تلك البوابات فقط يأتي build/sign واختبار التحديث من 2.0.39 وموافقة النشر. لا يوجد موعد نشر يمكن إثباته الآن.

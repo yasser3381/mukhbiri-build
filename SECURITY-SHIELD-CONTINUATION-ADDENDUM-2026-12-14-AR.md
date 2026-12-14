@@ -269,3 +269,36 @@
 - لا اختبارات أو CI جديدة في هذا القسم.
 - لا نشر ولا دمج.
 
+
+
+## القسم 82 — خريطة الاعتماد الفعلية قبل فصل JNI (14 ديسمبر 2026)
+
+### ما أثبته فحص الاختبارات
+- جرى فحص ملفات Android instrumentation الخمسة ذات الصلة، وليس الاكتفاء بنتيجة بحث نصي قد لا تغطي الفرع:
+  - `MigrationBackupDirectoryProbeTest.java` يستدعي `NativeRenameNoReplace.renameNoReplace` في اختبارات التصادم والنشر والتسابق.
+  - `MigrationBackupFaultInjectionTest.java` يستدعي `NativeRenameNoReplace.failNextRenameWithErrno` لاختبار فشل النشر، كما يستدعي واجهات حقن الأعطال في `NativeDirectoryOps`.
+  - `MigrationBackupFileOpsProbeTest.java` يعتمد على واجهات حقن الأعطال لاختبارات short-write وEINTR وfsync وclose وOOM.
+  - `MigrationBackupFilesystemInstrumentedTest.java` و`MigrationBackupPluginReadClassificationTest.java` يستخدمان مسارات عمليات الملفات وواجهات العدّ/الاختبار.
+- لذلك فإن حذف `NativeRenameNoReplace.java` أو نقلها منفردة سيكسر اختبارات قائمة، كما أن إزالة رموزها من C دون تحويل الاستدعاءات ستترك فجوة اختبارية في تغطية no-replace.
+- واجهة المسارات المطلقة القديمة ليست مجرد ملف غير مستخدم؛ إنها جزء من إثبات no-replace الحالي. ينبغي استبدالها باختبار JNI جديد يستعمل directory fd واسمَي child، ثم إزالة الواجهة القديمة من الإنتاج والاختبارات معاً.
+
+### تصنيف JNI المستخرج من المصدر
+- عمليات تشغيلية مطلوبة: فتح anchor وchild، mkdirat، renameat2 no-replace، فحص entry، fsync/close للمجلد، إنشاء ملف حصري، كتابة كاملة، fsync/close للملف، unlinkat، وقراءة محدودة.
+- واجهات اختبار صريحة يجب عزلها: حقن أخطاء rename، directory sync/close، create fstat/close/non-regular، write chunk/error/EINTR، file sync/close، unlink، read close/allocation OOM، وعدّادات handles.
+- الحالة الحالية تجمع الصنفين في `renameat2_probe.c` و`NativeDirectoryOps.java` ضمن `main`. عزل Java وحده غير كافٍ؛ يجب أن تختفي دوال JNI ومتحولات atomic الخاصة بالاختبار من ملف/مكتبة الإنتاج أيضاً.
+
+### مشكلة عقد الأخطاء التي يجب ألا تضيع أثناء النقل
+- بعض عمليات JNI ترجع `-errno`، وبعضها `errno` موجب، و`nativeReadFileAt` يرمي IOException برسالة نصية.
+- `NativeDirectoryOps.readFileAt` يصنف ENOENT بمقارنة حرفية مع `"openat read failed; errno=2"`. هذا اقتران هش بين منطق الاستعادة ونص الرسالة، ويجب استبداله بعقد خطأ typed يحمل errno/operation، أو استثناء فرعي واضح لغياب الملف.
+- لا يجوز تحويل أخطاء permission أو symlink أو fstat أو read إلى حالة BACKUP_NOT_FOUND؛ فقط ENOENT الصادر من openat للملف المحدد يمكن تصنيفه كغياب النسخة.
+
+### ترتيب التنفيذ المحكوم بهذه الاعتماديات
+1. إبقاء العمليات التشغيلية في NativeDirectoryOps الإنتاجية مع عقد errno موحد.
+2. إنشاء NativeDirectoryOpsTestBridge في androidTest ومكتبة اختبار منفصلة، ونقل hooks والعدادات إليها.
+3. تحويل اختبار no-replace القديم إلى dirfd-relative test، ثم حذف JNI المطلق وواجهة NativeRenameNoReplace.
+4. فحص جميع اختبارات instrumentation الخمسة وتحديثها بحسب الواجهات الجديدة.
+5. بناء Debug + instrumentation، ثم Release APK وفحص الرموز والاعتمادات لإثبات عدم تضمين hooks أو legacy JNI.
+
+### حدود هذه الخطوة
+- هذه خطوة فحص واعتماد فقط؛ لم تتغير ملفات Java/C/CMake/Gradle أو workflows.
+- لا تغيير في المستودع الخاص، أو مفاتيح Keystore، أو عقد ملف النسخة الاحتياطية، أو مسار النشر.

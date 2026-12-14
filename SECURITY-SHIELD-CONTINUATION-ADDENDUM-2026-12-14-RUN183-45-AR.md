@@ -1096,3 +1096,21 @@ No release-ready build or defensible publication date exists yet. Remaining gate
 ### 165.1. Immediate next implementation boundary
 
 The next safe unit of work is a separately named production-native publisher design and test harness that reuses the proven descriptor-relative protocol without depending on `NoReplacePublicationProbe` or the test library. Only after ABI compatibility, error-state semantics, and Release hook isolation are proven should a proposed source change be prepared for explicit review. Do not alter the private repository automatically.
+
+
+## 166. Separate production-shaped JNI/API prototype added on the public validation branch
+
+- Work was continued only in `yasser3381/mukhbiri-build`, branch `validation/daily-report-ledger-2026-12-11`; branch head at this record: `203702b614dceb40ad1913275e83696aa0083159`.
+- Added `NativeRenameNoReplace.java` and `NativeRenameNoReplacePublisher.java` under the source-parity harness. These are separate from the test-only `NoReplacePublicationProbe` and `Renameat2DurablePublisherCandidate`.
+- Added separately named native source `native_rename_no_replace.c` and CMake target/library `mukhbiri_migration_backup`. The new native source has no fault-injection setters or test-hook state. It implements pinned directory-FD open, exclusive temp create/write/fsync, EINTR retries for open/openat/write/fsync/fstat/read/unlinkat/renameat2, no-replace publication, bounded descriptor-relative no-follow read-back with stable metadata checks, and explicit close handling at the Java publisher layer.
+- Added Android instrumentation coverage for: publication success; EEXIST collision without replacement; reconciliation; descriptor-relative bounded read-back; and symlink rejection. Updated the workflow to require the new library and JNI entry point in Debug and Release APKs for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`, and to assert the new Release library has no test-hook class symbols.
+- CI triggered automatically by the sequential file commits:
+  - Run 50, commit `0427c232046d083978ac7f56dbfc7958bfd9c6f0`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49413118546 — job `152093481532`, pending at the time of this record.
+  - Run 51, commit `203702b614dceb40ad1913275e83696aa0083159`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49413124954 — job `152093504204`, pending at the time of this record.
+- These are validation-only prototype changes. No result is claimed until logs are read. The known exact-source `Os.link EACCES` test remains present and must not be skipped or weakened; its expected failure is separate from whether the new production-shaped JNI tests pass.
+- Review caveat before considering this production-ready: the native create method returns the primary errno when a later close also fails, so it does not yet expose both native write/fsync and close errors as a structured primary/suppressed pair. This must be corrected or explicitly modeled before adoption. Also, the path passed to `openDirectory` must be an OS-provided trusted app-private anchor; `O_NOFOLLOW` protects the final component, not every ancestor. Do not treat arbitrary caller paths as trusted.
+- The new code is not wired into the private app, not enabled in the migration plugin, and not yet validated on physical devices or every ABI at runtime. No private repository, production signing material, stable/main branch, merge, or release was changed.
+
+### 166.1. Current gate
+
+Wait for Runs 50 and 51, inspect their job logs once complete, and fix only failures introduced by this prototype. If its tests pass, next add focused tests for native close-error precedence and syscall-unavailable behavior, then separately validate runtime behavior on supported ABI/device targets. Keep the exact-source hard-link failure visible until the proposed source migration is actually reviewed.

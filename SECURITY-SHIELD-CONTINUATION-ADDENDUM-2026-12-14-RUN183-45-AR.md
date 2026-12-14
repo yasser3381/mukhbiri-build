@@ -1074,3 +1074,25 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 164.1. Remaining release gates
 
 No release-ready build or defensible publication date exists yet. Remaining gates include source-level replacement of the failing hard-link path; standalone production JNI/API and ABI integration; strict JSON and UTF-8 parity in the private source; OS-level lock, fencing and live-generation revalidation; explicit user confirmation; bridge/PluginCall integration; crash, concurrency and recovery tests; signed upgrade validation from app version 2.0.39; and explicit release approval.
+
+
+## 165. Method-level source/candidate review — do not transplant a one-line Os.link replacement
+
+- Reviewed the exact-source snapshot at plugin SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`, candidate Java publisher blob `5825d0691c377607b1eba4d8e954821ebcfefd23`, native probe blob `d5a91fee7434029a064a266e80219256a7c80859`, and CMake/Gradle wiring on the validation branch.
+- Exact-source publisher sequence is: path-based temp `Os.open(O_CREAT|O_EXCL)`; full write; file fsync; close; path-based `Os.link(temp,target)`; directory fsync; path-based read-back; unlink temp; second directory fsync. The current observed EACCES occurs at the hard-link publication step.
+- Candidate sequence is materially different, not a safe one-line substitution: open a directory FD with `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`; create temp relative to that FD with `openat(O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC)`; write/fsync/close; publish relative to the same FD with `renameat2(RENAME_NOREPLACE)`; fsync the directory FD; read target using `openat(O_NOFOLLOW)` + `fstat` bounded stable read; explicitly classify published-but-unconfirmed and published-and-verified-close-failure states.
+- The candidate remains validation-only. Its Java API is `NoReplacePublicationProbe`, which loads `migration_noreplace_parity`; the CMake target is also named `migration_noreplace_parity`. This is not a production API/library name or production integration. The probe class must not be carried into release as-is.
+- The parity harness Gradle file currently declares minSdk 24 and an optional ABI filter used by the API28 emulator workflow. The native C file intentionally fails compilation if `__NR_renameat2` is unavailable. API28 x86_64 success therefore proves only that emulator/ABI combination, not all supported Android ABIs or devices. Before production adoption, define and test explicit ABI/syscall availability and fail-closed behavior; do not add an unsafe ordinary-rename fallback.
+- Review findings to carry into production design:
+  1. Preserve descriptor-relative operations end-to-end; do not mix a checked directory path with later path-based create, publish, cleanup, or read-back.
+  2. Preserve exact no-replace semantics; map EEXIST to collision without touching the existing target.
+  3. Preserve the two post-publication outcomes: if directory fsync/read-back fails after rename, target is already present and must be reconciled, never blindly republished; if close fails after successful fsync/read-back, report published-and-verified with close failure.
+  4. Preserve the original write/read/fsync failure as primary and attach cleanup/close failures as suppressed diagnostics.
+  5. Add production JNI registration/loading and ABI packaging separately from test-only fault hooks; verify Release contains no test setters or fault state.
+  6. Add tests for directory/path replacement boundaries, short/changed reads, close errors, ENOSYS/EINVAL/EOPNOTSUPP, EEXIST races, and each ABI actually shipped.
+- No code change was made in this review step. The exact-source test remains intentionally failing at `Os.link EACCES`; the candidate's passing tests do not change the production source result.
+- No private app repository changes, migration enablement, stable/main changes, merge, or release.
+
+### 165.1. Immediate next implementation boundary
+
+The next safe unit of work is a separately named production-native publisher design and test harness that reuses the proven descriptor-relative protocol without depending on `NoReplacePublicationProbe` or the test library. Only after ABI compatibility, error-state semantics, and Release hook isolation are proven should a proposed source change be prepared for explicit review. Do not alter the private repository automatically.

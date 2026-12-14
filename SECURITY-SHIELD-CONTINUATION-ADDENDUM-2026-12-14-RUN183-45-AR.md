@@ -734,3 +734,27 @@ No production APK is ready. Remaining gates include fault-injection/cleanup test
 
 ### 142.3 Remaining before publication
 Fault-injection coverage for post-open write/fsync/close and cleanup behavior is now evidenced on Run 28, and Debug-only native hook isolation is proven for that commit. Still outstanding: run and verify unsupported-syscall fail-closed tests; resolve exact-source `Os.link EACCES` without weakening no-replace semantics; verify device/filesystem compatibility; implement and test native OS lock/fencing, live-state and generation revalidation, explicit user confirmation, PluginCall integration, interruption/recovery/concurrency; then release build/signing and update test from 2.0.39 with explicit approval. No production APK is ready and no reliable publication date exists. Migration remains disabled.
+
+
+## 143. نتائج اختبار رفض renameat2 غير المدعوم — Run 30
+
+- اختُبر commit الاختبار `8897aa3ca9f7ab306453c594d65c7a25a8cfc6d7` في GitHub Actions Run **30** / `49369184380`، job `151937046815`.
+- رابط التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49369184380
+- نجح التحقق من source snapshots، وبناء Debug وRelease، وفاحص عزل hooks بين Debug/Release، وإقلاع محاكي Android 15.
+- بدأت 13 اختبارات instrumentation. فشل اختبار المصدر الخاص `exactSourcePluginPublishesExclusivelyAndNeverReplaces` عند `Os.link` بسبب `EACCES (Permission denied)`؛ وهذا يكرر عائق hard-link المقاس سابقاً ولا يثبت خللاً في اختبارات renameat2.
+- نجحت علامة `RENAME_NOREPLACE_UNSUPPORTED`: `ENOSYS` و`EINVAL` و`EOPNOTSUPP` كلها تُرجع الفشل الأصلي، دون fallback إلى `rename()`، ودون نشر target أو ترك temp.
+- نجحت كذلك اختبارات candidate: tracked create، نشر كامل، collision بـ `EEXIST`، سباق فائز واحد، حدود الحجم، وتنظيف الملفات مع الحفاظ على الخطأ الأصلي عند فشل unlink.
+- النتيجة الإجمالية Run 30 = failure بسبب اختبار hard-link للمصدر الخاص فقط؛ لا يجوز تسجيل التشغيل كنجاح شامل ولا إعادة نفس الاختبارات على commit نفسه.
+
+## 144. تمثيل حالة النشر غير المؤكد ومسار المصالحة — CI قيد التشغيل
+
+- بعد مراجعة `Renameat2DurablePublisherCandidate.writeExclusiveDurable()` ظهر أن نجاح `renameat2` يتبعه `fsync(directory)` ثم read-back. إذا فشل fsync أو read-back، يكون الملف النهائي قد نُشر بالفعل، لكن الاستثناء السابق لم يميز هذه الحالة عن فشل ما قبل النشر.
+- Commit التنفيذ `e6ffb9a2b312c538bede55a0db57b3b9430da11f`: أضيف `PublishedButUnconfirmedException` ويحمل مرجع target المنشور، وتُحفظ علة فشل durability/read-back كسبب أصلي. لا تتم محاولة حذف target بعد نجاح renameat2.
+- أضيف `confirmPublishedTarget()` لمسار مصالحة صريح: يفتح الدليل، يعيد fsync، يقرأ target ضمن حدود الحجم/النوع، ويقارن البايتات المتوقعة؛ لا ينشئ target ولا يستبدله.
+- Commit الاختبار `e5ee693e41008b229ebbdd9928a359242e89fc4e`: يحقن فشل directory fsync بعد النشر، ويتحقق من أن الاستثناء يعلن حالة published-but-unconfirmed، وأن target موجود ويحوي البايتات الكاملة، ثم يزيل الحقن ويجري المصالحة بنجاح دون ملفات إضافية.
+- Actions Run **32** / `49370339641` أُطلق تلقائياً على commit الاختبار، وحالته عند كتابة هذه المذكرة `in_progress`. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49370339641. لم تُقرأ نتيجة البناء/الاختبارات بعد؛ لا تسجل هذه الإضافة كناجحة حتى اكتمال التشغيل.
+- هذا candidate في مستودع التحقق العام فقط؛ لا يثبت بعد توافقه مع أجهزة Android فعلية أو نقله للمصدر الخاص. اختبار المصدر الخاص ما زال يفشل عند `Os.link EACCES`.
+
+### 144.1 المتبقي حتى النشر
+
+انتظار Run 32 وقراءة نتيجة اختبار published-but-unconfirmed تحديداً. بعد ذلك تبقى مراجعة semantics المصالحة عند read-back failure، ومقارنة candidate method-by-method مع plugin الخاص واختيار no-replace مدعوم على أجهزة Android المستهدفة، ثم سد فجوة OS lock/fencing وإعادة قراءة generation وتأكيد المستخدم وربط PluginCall/bridge. لا تفعّل `integrationEnabled` ولا الترحيل. وبعد إغلاق ذلك فقط: بناء وتوقيع إصدار الإنتاج واختبار التحديث من `2.0.39` وموافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

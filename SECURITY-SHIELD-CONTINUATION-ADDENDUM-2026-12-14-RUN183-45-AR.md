@@ -169,3 +169,46 @@
 3. مراجعة release workflow والتوقيع دون المساس بمفتاح Keystore أو بياناته.
 4. بعد الموافقة الصريحة فقط: بناء إصدار إنتاجي وتوقيعه، ثم اختبار التحديث من `2.0.39`، وبعدها قرار النشر.
 - لا يوجد حتى الآن APK إنتاجي جديد أو موعد نشر موثوق. لا يُعد نجاح CI العام إذناً بالدمج أو النشر.
+
+
+## 114. مراجعة التكامل الفعلي ومطابقة مصدر Android الخاص مع harness
+
+### 114.1 نطاق المراجعة وحدودها
+- تمت مراجعة المصدر الخاص yasser3381/mukhbiri على الفرع feature/daily-report-backup-gate-contract-2026-12-13، ورأسه وقت الفحص 26f05499fe51442a06b8baf4178504dadbd80792.
+- تمت المقارنة مع harness العام على commit الفصل 70b3e6eaba1d80c3a3bb94c307bf0481814866fc.
+- هذه مراجعة قراءة ومقارنة فقط؛ لم يتغير المستودع الخاص أو ملفات التطبيق أو إعدادات النشر.
+
+### 114.2 ما هو موصول فعلاً في مسار بناء Android
+- التصحيح المهم: طبقة android-bridge.js ليست مفقودة من مخرجات Android. prepare-www.js ينسخ ملفات JavaScript إلى www/ ويحقن android-bridge.js وطبقة Android storage/bootstrap داخل www/index.html.
+- .circleci/config.yml يشغّل npm run prepare-www ثم npx cap sync android ثم node post-sync.js.
+- post-sync.js ينسخ MukhbiriMigrationBackupPlugin.java إلى Android package ويسجّله في MainActivity عبر registerPlugin(MukhbiriMigrationBackupPlugin.class).
+- لذلك ثبت وجود مسار تجهيز وتسجيل الإضافة الأصلية في بناء Android؛ لا يصح وصف المشكلة بأنها غياب تسجيل الإضافة أو عدم تحميل bridge.
+
+### 114.3 بوابة النسخ الاحتياطي موجودة في طبقة persistence، لكن لا يوجد استدعاء تطبيقي لها
+- lan-sync-v2-persistence.js ينشئ Android backup adapter تلقائياً من Capacitor.Plugins.MukhbiriMigrationBackup إذا كان plugin متاحاً.
+- الدالة migrateDailyReportLedger() تنفذ بالترتيب: قراءة الحالة الحالية، التحقق/تحويل legacy state، استدعاء ensureVerified({operationId, sourceText})، التحقق من تطابق النص ومعرّف العملية وبصمتي SHA-256، ثم فقط استدعاء coordinator.save().
+- اختبارات lan-sync-v2-persistence.test.cjs تثبت على مستوى الوحدة أن فشل النسخة يمنع الالتزام، وأن الترتيب المتوقع هو backup-verified -> journal-write -> snapshot-write. كما تختبر auto-binding باستخدام Capacitor plugin بديل/اختباري.
+- لكن android-bridge.js لا يستدعي lanSyncPersistence.migrateDailyReportLedger()، ولا يصدّر هذه الدالة ضمن window.mukhbiriAPI. تهيئة persistence تستدعي ensureReady() فقط. واجهات bridge الحالية للنسخ الاحتياطي هي status/write/read منفصلة، ولا توجد منها وصلة تنفّذ ترحيل ledger.
+- اختبار الوحدة الذي يستدعي f.persistence.migrateDailyReportLedger() صراحةً لا يثبت وجود مسار UI/Android production يستدعي الدالة. النتيجة الدقيقة: منطق البوابة موجود ومختبر كوحدة، لكن تشغيل ترحيل ledger عبر التطبيق غير مثبت وغير موصول في bridge الحالي.
+- إضافة إلى ذلك، MukhbiriMigrationBackupPlugin.status() في المصدر الخاص ما زالت ترجع integrationEnabled: false. لا يجوز تحويلها إلى true لمجرد نجاح harness؛ يجب أن تعكس حالة ربط فعلية بعد إغلاق فجوة الاستدعاء والاختبارات.
+
+### 114.4 فجوة مطابقة المصدر الخاص مع harness — لا تنسب نجاح CI إلى ملف غير مختبر
+- ملف المصدر الخاص MukhbiriMigrationBackupPlugin.java حجمه 20,412 حرفاً، وSHA للملف bec2ff14de2f1e9b45d3ba1e60b174f94743c683.
+- الملف الذي بُني واختُبر في harness Android هو validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java، حجمه 31,989 حرفاً، وSHA 51fc93c3ebda85501fb7d354b414e248dee4a63d. هذان ليسا الملف نفسه ولا نسخة متطابقة.
+- نسخة harness تتضمن decodeUtf8Strict لرفض UTF-8 غير الصحيح، وفحص مفاتيح envelope الدقيقة ورفض المفاتيح المكررة قبل JSONObject، والتحقق الصارم من نوع sourceBytes، وعمليات directory-relative عبر NativeDirectoryOps.
+- نسخة المصدر الخاص ما زالت تستخدم new JSONObject(text) مباشرةً مع optInt/optLong، ولا يظهر فيها duplicate-key scanner أو exact-key-set/type validation المطابق للـ harness. كما تستخدم new String(bytes, UTF_8) في مسارات التحقق/القراءة بدلاً من decoder صارم.
+- نسخة المصدر الخاص تنفذ عمليات filesystem مباشرةً عبر android.system.Os، وفتح الدليل في syncDirectory يستخدم O_RDONLY فقط. أما harness فيستخدم NativeDirectoryOps وعمليات descriptor-relative، مع renameat2_probe.c وCMake variant guards.
+- شجرة المصدر الخاص لا تحتوي المسارات NativeDirectoryOps.java أو renameat2_probe.c أو CMakeLists.txt التي اجتازت فحوص Debug/Release في harness. لذلك نتائج Run 185 وRun 48 تثبت سلامة harness الذي اختبرناه، ولا تثبت بعد سلامة/مطابقة ملف Java الذي ينسخه post-sync.js من المستودع الخاص.
+- لا يُسمح بإغلاق هذه الفجوة عبر نسخ أعمى أو تبديل plugin في المصدر الخاص. المطلوب أولاً إعداد مقارنة method-by-method وخطة نقل مضبوطة إلى نسخة تحقق تبني الملف الخاص نفسه، مع الحفاظ على فصل Debug/Release والاختبارات دون تغيير format أو Keystore أو تفعيل الترحيل.
+
+### 114.5 قرار العمل والخطوات التالية
+1. إبقاء integrationEnabled=false والترحيل غير مفعّل؛ لا توجد وصلة تطبيقية مثبتة بعد.
+2. إعداد اختبار تكامل يثبت أن المسار المستدعى من Android bridge/واجهة التطبيق يصل إلى migrateDailyReportLedger()، وأن backup verified يسبق journal/snapshot commit، وأن الفشل يبقي الحالة القديمة دون تغيير.
+3. بناء harness ثانٍ/مسار تحقق يترجم نسخة plugin المطابقة للمصدر الخاص كما يجهزها post-sync.js، ثم اختبارها فعلياً. لا نخلط نتيجة NativeDirectoryOps harness الحالي مع كود Java الخاص غير المطابق.
+4. إجراء مراجعة method-by-method للفروقات الصارمة (UTF-8، envelope keys/types/duplicates، directory handles، publication/read-back) وتحديد النقل المطلوب في فرع التحقق أولاً، لا في المستودع الخاص.
+5. بعد اكتمال ذلك فقط، إعادة تقييم قيمة integrationEnabled وربط المسار، ثم مراجعة الاستعادة والقفل والتأكيد الصريح قبل أي تفعيل.
+
+### 114.6 المتبقي حتى النشر
+- حُسم فصل hooks في harness العام، لكن مطابقة plugin الخاص مع harness وربط استدعاء الترحيل بالتطبيق لم يُحسما.
+- المتبقي: إغلاق فرق المصدر، إثبات مسار bridge/UI، اختبار plugin المطابق للمصدر الخاص، استكمال قفل العمليات والاستعادة والتأكيد الصريح، ثم مراجعة release signing دون المساس بالمفتاح، وبناء/توقيع إصدار جديد واختبار التحديث من 2.0.39 بعد موافقة صريحة.
+- لا يوجد APK إنتاجي جديد أو موعد نشر موثوق. لا merge ولا تفعيل migration ولا نشر دون موافقة صريحة.

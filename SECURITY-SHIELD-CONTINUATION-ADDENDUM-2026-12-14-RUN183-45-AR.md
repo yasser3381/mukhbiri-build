@@ -49,3 +49,36 @@
 - أُعيد تشغيل الوظيفة الفاشلة السابقة يدوياً كـ attempt 2 على Run `49279757255`، job `151624407554`، على commit الكود القديم `3f76c313e856481e71fed137c0194123c4e8f350`. هذا يعيد اختبار Release لمعرفة ما إذا كان 429 قد زال، لكنه يستخدم تعريف workflow القديم ولا يختبر منطق إعادة المحاولة الجديد.
 - عند آخر فحص: checkout وJava وGradle وnpm install لـ Capacitor نجحت؛ تثبيت Android API 35 ما زال جارياً، وخطوة Release لم تبدأ بعد.
 - **حالة التحقق:** تعديل retry الجديد غير مختبر بعد. النجاح المطلوب هو ظهور سجل CMake صراحةً `MIGRATION_BACKUP_VARIANT=RELEASE` و`MIGRATION_BACKUP_TEST_HOOKS=OFF`، ثم نجاح assembleRelease، ثم نتيجة Directory Probe. يلزم تشغيل النسخة الجديدة من workflow يدوياً أو عبر حدث push فعلي حتى نتحقق من retry logic.
+
+
+## 110. حسم إعادة تشغيل Run 45 — Release وDirectory Probe نجحا
+
+### 110.1 النتيجة النهائية
+- Workflow: [Run 45](https://github.com/yasser3381/mukhbiri-build/actions/runs/49279757255)، المحاولة الثانية `run_attempt=2`.
+- Job: `151624407554`، `directory-filesystem-probe`.
+- Commit المختبر: `3f76c313e856481e71fed137c0194123c4e8f350`.
+- الحالة النهائية من Actions API: **completed / success**. جميع خطوات الوظيفة التسع الأساسية اكتملت بنجاح، بما فيها Release build وتشغيل Directory Probe على المحاكي.
+- سجل Gradle أظهر تمرير `-DMIGRATION_BACKUP_VARIANT=RELEASE` و`-DMIGRATION_BACKUP_TEST_HOOKS=OFF` في أوامر CMake لكل ABI التي ظهرت في السجل: `arm64-v8a` و`armeabi-v7a` و`x86` و`x86_64`.
+- بناء Release انتهى بـ `BUILD SUCCESSFUL`. ثم انتهى بناء/تشغيل probe بنجاح أيضاً؛ لا توجد أخطاء HTTP 429 في هذه المحاولة.
+- نتائج Directory Probe الموثقة:
+  - `PROBE_PASS`: mkdir الحصري والتنافس، file fsync، rename، fsync لمجلد السجل والجذر، ورفض dangling symlink.
+  - `PROBE_EXTENDED_PASS`: رفض الحالات غير المكتملة والمدخلات غير المتوقعة، حارس symlink، no-replace، وحالات crash المنطقية.
+  - `DIR_FSYNC_EINTR_PASS`: إعادة المحاولة وتحرير descriptor.
+  - `directory_handle_lifecycle`: استعادة baseline، إغلاق idempotent، رفض الاستخدام بعد الإغلاق، ورفض symlink/regular file والمكونات غير الصالحة.
+  - اختبارات `renameat2`: رفض target موجود مع حفظ المصدر والهدف، نجاح النشر عند غياب الهدف، وسباق ينتج فائزاً واحداً و`EEXIST` للطرف الآخر مع مطابقة البايتات.
+- لا يوجد في السجل ما يدل على اختبار انقطاع طاقة/إعادة تشغيل جهاز حقيقي؛ نقاط crash هنا محاكاة منطقية داخل probe، ويجب عدم توسيع دلالتها.
+
+### 110.2 ما الذي حُسم وما الذي لم يُحسم
+- حُسم أن Gradle/AGP مرّرا قيم Release المطلوبة إلى CMake، وأن Release build اكتمل، وأن Directory Probe نجح في هذه المحاولة.
+- هذا التشغيل كان إعادة محاولة للـ workflow القديم على commit `3f76c313...`؛ لذلك **لم يختبر آلية retry الجديدة** المضافة في commit `46ddb7d...`. نجاحه يثبت أن هذا التشغيل تجاوز 429، لا أن منطق إعادة المحاولة الجديد قد جُرّب.
+- تمرير `MIGRATION_BACKUP_TEST_HOOKS=OFF` لا يثبت وحده أن native hooks أو Java test methods غير موجودة في مخرجات Release. ما زال CMake source لا يثبت conditional exclusion فعلياً، ولم يُجرَ فحص DEX/ELF لإثبات الغياب.
+- لم يتغير كود التطبيق الخاص أو مسار الإنتاج، ولم يحدث merge أو release أو تفعيل للترحيل.
+
+### 110.3 الخطوة التالية — لا إعادة للاختبارات المحسومة
+1. لا نعيد Run 183 ولا Run 45 على commit نفسه؛ نتيجتا Debug 73/73 وRelease/Directory Probe أصبحتا ناجحتين.
+2. نراجع CMake وJNI وJava seams في نسخة التحقق لتصميم فصل hooks حقيقي: تبقى fault injection في Debug داخل نفس native library/state، وتُستبعد من Release فعلياً.
+3. نطبق الفصل في فرع التحقق فقط، ثم نثبت Debug instrumentation على commit الفصل، ونفحص DEX وELF في Release بحثاً عن كل test-only methods/JNI symbols/state.
+4. نختبر retry workflow الجديد على حدث فعلي قبل الاعتماد عليه، إن توفر مسار تشغيل موثوق؛ لا نعدّه مختبراً حالياً.
+
+### 110.4 المتبقي حتى النشر
+تم إغلاق عائق Release build/429 لهذه النسخة، وأُثبت تمرير قيم Release وتشغيل probe بنجاح. المتبقي: فصل hooks فعلياً وإثبات غيابها من DEX/ELF، اختبار Debug بعد الفصل، اختبار retry workflow الجديد أو الاستغناء عنه إذا لم يعد مطلوباً، ثم مطابقة نسخة التحقق مع المصدر الخاص واختبارات PluginCall وتكامل النسخ الاحتياطي، وبناء/توقيع الإصدار واختبار التحديث من 2.0.39. لا يوجد APK إنتاجي جديد ولا موعد نشر موثوق حتى الآن، ولن يتم الدمج أو النشر دون موافقة صريحة.

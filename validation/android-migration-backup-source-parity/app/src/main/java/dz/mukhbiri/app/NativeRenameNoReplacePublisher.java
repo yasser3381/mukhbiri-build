@@ -1,0 +1,155 @@
+package dz.mukhbiri.app;
+
+import java.io.File;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.UUID;
+
+/**
+ * Production-shaped durable publisher isolated in the validation repository.
+ * All post-open filesystem operations are relative to one pinned directory FD.
+ */
+final class NativeRenameNoReplacePublisher {
+    static final int MAX_STORED_BYTES = 27 * 1024 * 1024 + 1024;
+
+    private NativeRenameNoReplacePublisher() {}
+
+    static final class PublishedButUnconfirmedException extends IOException {
+        private final File target;
+        PublishedButUnconfirmedException(File target, Exception cause) {
+            super("backup was published but durability/read-back confirmation failed");
+            this.target = target;
+            initCause(cause);
+        }
+        File target() { return target; }
+    }
+
+    static final class PublishedAndVerifiedCloseFailureException extends IOException {
+        private final File target;
+        PublishedAndVerifiedCloseFailureException(File target, Exception cause) {
+            super("backup was published and verified, but directory close failed");
+            this.target = target;
+            initCause(cause);
+        }
+        File target() { return target; }
+    }
+
+    static File publish(File trustedAppPrivateDirectory, String operationId, byte[] bytes) throws Exception {
+        if (trustedAppPrivateDirectory == null || operationId == null
+                || !operationId.matches("[a-f0-9]{32}") || bytes == null
+                || bytes.length < 1 || bytes.length > MAX_STORED_BYTES
+                || !trustedAppPrivateDirectory.isDirectory()) {
+            throw new IllegalArgumentException("invalid migration backup publication input");
+        }
+
+        String targetName = "daily-report-migration-" + operationId + ".mgbak";
+        String temporaryName = "." + targetName + "." + UUID.randomUUID() + ".tmp";
+        File target = new File(trustedAppPrivateDirectory, targetName);
+
+        int directoryFd = NativeRenameNoReplace.openDirectory(trustedAppPrivateDirectory);
+        if (directoryFd < 0) throw errno("open trusted backup directory", -directoryFd);
+
+        boolean tempMayExist = false;
+        boolean published = false;
+        boolean readBackVerified = false;
+        Exception primaryError = null;
+        try {
+            int createResult = NativeRenameNoReplace.createAndSyncTracked(directoryFd, temporaryName, bytes);
+            if (createResult != 0) {
+                tempMayExist = createResult > 0;
+                throw errno("create/write/fsync temporary backup", Math.abs(createResult));
+            }
+            tempMayExist = true;
+
+            int publishError = NativeRenameNoReplace.renameNoReplace(directoryFd, temporaryName, targetName);
+            if (publishError != 0) throw errno("renameat2(RENAME_NOREPLACE)", publishError);
+            published = true;
+            tempMayExist = false;
+
+            int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
+            if (syncError != 0) throw errno("fsync directory after publication", syncError);
+
+            byte[] readBack = NativeRenameNoReplace.readFileAt(directoryFd, targetName, MAX_STORED_BYTES);
+            try {
+                if (!MessageDigest.isEqual(bytes, readBack)) throw new IOException("published backup read-back mismatch");
+                readBackVerified = true;
+            } finally {
+                Arrays.fill(readBack, (byte) 0);
+            }
+            return target;
+        } catch (Exception error) {
+            if (published) {
+                PublishedButUnconfirmedException state = new PublishedButUnconfirmedException(target, error);
+                primaryError = state;
+                throw state;
+            }
+            primaryError = error;
+            if (tempMayExist) {
+                int unlinkError = NativeRenameNoReplace.unlinkAt(directoryFd, temporaryName);
+                if (unlinkError != 0 && unlinkError != 2) {
+                    error.addSuppressed(errno("unlink temporary backup", unlinkError));
+                } else {
+                    int cleanupSyncError = NativeRenameNoReplace.syncDirectory(directoryFd);
+                    if (cleanupSyncError != 0) {
+                        error.addSuppressed(errno("fsync directory after temporary cleanup", cleanupSyncError));
+                    }
+                }
+            }
+            throw error;
+        } finally {
+            int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
+            if (closeError != 0) {
+                IOException closeFailure = errno("close backup directory", closeError);
+                if (primaryError != null) primaryError.addSuppressed(closeFailure);
+                else if (published && readBackVerified) {
+                    throw new PublishedAndVerifiedCloseFailureException(target, closeFailure);
+                } else throw closeFailure;
+            }
+        }
+    }
+
+    /** Reconcile a published-but-unconfirmed result; never creates or replaces the target. */
+    static File confirmPublished(File trustedAppPrivateDirectory, String operationId, byte[] expectedBytes)
+            throws Exception {
+        if (trustedAppPrivateDirectory == null || operationId == null
+                || !operationId.matches("[a-f0-9]{32}") || expectedBytes == null
+                || expectedBytes.length < 1 || expectedBytes.length > MAX_STORED_BYTES
+                || !trustedAppPrivateDirectory.isDirectory()) {
+            throw new IllegalArgumentException("invalid migration backup confirmation input");
+        }
+        String targetName = "daily-report-migration-" + operationId + ".mgbak";
+        File target = new File(trustedAppPrivateDirectory, targetName);
+        int directoryFd = NativeRenameNoReplace.openDirectory(trustedAppPrivateDirectory);
+        if (directoryFd < 0) throw errno("open backup directory for confirmation", -directoryFd);
+
+        Exception primaryError = null;
+        try {
+            int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
+            if (syncError != 0) throw errno("fsync directory during confirmation", syncError);
+            byte[] readBack = NativeRenameNoReplace.readFileAt(directoryFd, targetName, MAX_STORED_BYTES);
+            try {
+                if (!MessageDigest.isEqual(expectedBytes, readBack)) {
+                    throw new IOException("published backup does not match expected bytes");
+                }
+            } finally {
+                Arrays.fill(readBack, (byte) 0);
+            }
+            return target;
+        } catch (Exception error) {
+            primaryError = error;
+            throw error;
+        } finally {
+            int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
+            if (closeError != 0) {
+                IOException closeFailure = errno("close confirmation directory", closeError);
+                if (primaryError != null) primaryError.addSuppressed(closeFailure);
+                else throw closeFailure;
+            }
+        }
+    }
+
+    private static IOException errno(String operation, int value) {
+        return new IOException(operation + " failed with errno=" + value);
+    }
+}

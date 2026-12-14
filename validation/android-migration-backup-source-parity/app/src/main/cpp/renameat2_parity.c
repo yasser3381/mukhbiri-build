@@ -112,3 +112,40 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_closeDirec
     int result = close(dirfd);
     return result == 0 ? 0 : errno;
 }
+
+/* Tracked create: negative errno means openat failed before the name existed;
+ * positive errno means the name was created and a later operation failed. */
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndSyncTracked(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jbyteArray bytes_value) {
+    (void) clazz;
+    if (name_value == NULL || bytes_value == NULL) return -EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return -ENOMEM;
+    if (name[0] == '\0' || strchr(name, '/') != NULL || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        return -EINVAL;
+    }
+    int fd = openat(dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        int saved = errno;
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        return -saved;
+    }
+    int saved = 0;
+    jsize length = (*env)->GetArrayLength(env, bytes_value);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, bytes_value, NULL);
+    if (bytes == NULL) saved = ENOMEM;
+    jsize offset = 0;
+    while (saved == 0 && offset < length) {
+        ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) { saved = errno; break; }
+        if (count == 0) { saved = EIO; break; }
+        offset += (jsize) count;
+    }
+    if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
+    if (saved == 0) saved = sync_retry(fd);
+    if (close(fd) < 0 && saved == 0) saved = errno;
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    return saved;
+}

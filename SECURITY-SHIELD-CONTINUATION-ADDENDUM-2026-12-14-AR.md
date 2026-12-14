@@ -451,3 +451,30 @@
 - التعديل في harness العام فقط. لم يتغير مصدر التطبيق الخاص أو فروعه أو Keystore أو alias أو تنسيق/مسارات النسخ الاحتياطية أو workflow النشر أو manifest.
 - لم يتم بعد فصل test hooks عن المكتبة المشتركة، ولم يُبنَ Release APK ولم يُفحص غياب رموز الاختبار.
 - لا دمج ولا نشر.
+
+
+
+## القسم 89 — نجاح توحيد errno على HEAD وفحص سجل Instrumentation (14 ديسمبر 2026)
+
+### النتيجة النهائية على HEAD
+- HEAD الذي تم التحقق منه: `5761d6f06cd44ca257013e5a1a65726c5ee164ea`.
+- اكتمل Run **49248061572** (workflow: Android migration backup native compile and instrumentation) بحالة `completed / success`.
+- Job: `151510891305` (`compile-android-plugin`).
+- نجحت خطوات تجميع Java وJNI، وإنشاء Debug APK، وفحص المكتبات الأصلية ومعماريات ELF الأربع، وتشغيل Android Instrumentation.
+- تمت قراءة سجل Gradle مباشرة: بدأ المحاكي الاختبارات، وأكمل **76 اختباراً**، ثم أعلن `BUILD SUCCESSFUL`.
+- اكتمل Run **49248061639** (directory filesystem probe)، Job `151510891006`، بحالة `completed / success`.
+
+### ما تثبته النتيجة وما لا تثبته
+- تؤكد النتائج أن عقد errno الموحد في `NativeDirectoryOps` وتصحيح مسارات JNI في commit `5761d6f` قابلان للتجميع والتنفيذ على harness Android الحالي.
+- تؤكد 76 اختباراً ناجحاً في تشغيل Instrumentation الحالي؛ ولا نعيد هذه الاختبارات على commit نفسه.
+- لا تثبت النتائج فصل test hooks، أو خلو Release APK من رموز الاختبار، أو بناء APK إنتاجي من المصدر الخاص، أو التوافق مع Keystore الإنتاجي، أو اختبار جهاز فعلي.
+
+### إعادة تحديد الخطوة التالية
+- لا يزال CMake يبني مكتبة مشتركة واحدة من `renameat2_probe.c`، وما زالت واجهات حقن الأعطال والعدادات موجودة في `NativeDirectoryOps.java` ضمن main source set.
+- ما زال `NativeRenameNoReplace.java` يعرّف واجهة JNI قديمة لمسارات مطلقة؛ ولا يزال `renameat2_probe.c` يحتوي exports الخاصة بها.
+- لذلك تكون الخطوة التالية تحويل حالات الاختبار التي تستخدم الجسر القديم إلى واجهة dirfd-relative، ثم تقسيم المصدر/الأهداف بحيث لا تدخل hooks أو legacy JNI في مكتبة Release. لا حذف انتقائي قبل إثبات عدم وجود استدعاءات متبقية.
+- بعد الفصل يلزم Debug + Instrumentation، ثم Release build وفحص DEX/ELF للتأكد من غياب واجهات وsymbols الاختبار والواجهة القديمة.
+
+### حدود النطاق
+- لا تغيير في مصدر التطبيق الخاص أو فرعه، ولا في Keystore أو alias أو تنسيق/مسارات النسخ الاحتياطية أو workflow النشر أو manifest.
+- لا دمج ولا إصدار ولا نشر. فرع التحقق العام وحده هو نطاق العمل الحالي.

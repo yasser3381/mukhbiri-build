@@ -579,3 +579,28 @@
 - لا تزال واجهات JNI القديمة وhooks الاختبار في main source set، ولم يحدث فصل CMake/Java إلى production وtest-only.
 - لا Release build ولا DEX/ELF scan خاص بـ Release حتى الآن.
 - لا تعديل للمصدر الخاص أو مفاتيح Keystore أو manifest أو إصدار التطبيق، ولا دمج أو نشر.
+
+
+## القسم 94 — نجاح اختبار السباق وتحويل حقن فشل القراءة إلى dirfd (14 ديسمبر 2026)
+
+### نتيجة Run 173
+- Run **49257262576** على commit `d1efab8030b762f95f7485477d4e7bb3d288d370` اكتمل بنجاح.
+- كل الخطوات نجحت: إعداد Java/Gradle، تثبيت Android API 35، تجميع Java وnative، Debug APK، فحص ELF/ABI الأربع، تهيئة KVM، وAndroid filesystem instrumentation.
+- هذا يؤكد إصلاح catch `NativeErrnoException` في اختبار التنافس على commit `d1efab8`؛ لا نعيد الاختبارات على هذا commit.
+
+### تعديل الاختبارات التالي
+- commit: `81a44ae8bcffc1fe79c2ebed68e77ba280b476ca`.
+- في `MigrationBackupFaultInjectionTest` استُبدل حقن `TestFaults.Point.READ_BACK` في اختبارَي فشل read-back وفشل read-back مع directory-close بفشل إغلاق واصف القراءة من خلال `NativeDirectoryOps.setReadCloseErrnoForTest(EIO)`.
+- تم تحديث assertion للخطأ الأساسي ليطابق `close read fd failed`، مع الحفاظ على اختبار أن فشل إغلاق المجلد يظهر كـ suppressed error ولا يحجب خطأ القراءة الأساسي.
+- أضيف تصفير hooks الخاصة بإغلاق القراءة وتخصيص الذاكرة في setUp/tearDown حتى لا تتسرب حالة fault بين الاختبارات.
+- هذا نقل جزئي لحقن القراءة إلى NativeDirectoryOps؛ لم تتم إزالة `TestFaults` بعد، لأن اختبارات تهيئة مجلد النسخ الاحتياطية ومسار النشر القديم لا تزال تعتمد عليه.
+
+### CI لهذا التعديل
+- Run **49258737169**، رقم **174**، مرتبط مباشرةً بـ commit `81a44ae`.
+- عند تحديث هذه المذكرة كان التشغيل `in_progress`؛ لم يتم اعتماد التغيير بعد حتى تنجح جميع خطوات Instrumentation.
+
+### النطاق المتبقي
+- ما زالت اختبارات `syncDirectory` و`ensureBackupDirectory` في FilesystemInstrumentedTest تستخدم `TestFaults` القديم.
+- ما زالت اختبارات النشر القديمة في FaultInjectionTest وطرق `writeExclusiveDurable` و`syncDirectory` وJNI `NativeRenameNoReplace` في main source set.
+- ما زالت hooks الاختبارية في `NativeDirectoryOps` وC ضمن المكتبة الحالية؛ فصل production/test-only وRelease scan لم ينفذا.
+- لم يتغير المستودع الخاص أو الإصدار أو Keystore أو manifest، ولا يوجد دمج أو نشر.

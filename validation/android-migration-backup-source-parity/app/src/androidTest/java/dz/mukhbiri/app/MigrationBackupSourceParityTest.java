@@ -34,6 +34,7 @@ public final class MigrationBackupSourceParityTest {
     }
 
     private static native void setNativeFaults(int mask);
+    private static native void setNativeRenameErrno(int errorNumber);
 
     private void assertPostCreateFault(File dir, String operationId, int faultMask) throws Exception {
         setNativeFaults(faultMask);
@@ -358,6 +359,33 @@ public final class MigrationBackupSourceParityTest {
             setNativeFaults(0);
             removeTree(dir);
         }
+    }
+
+    @Test
+    public void candidateRejectsUnsupportedRenameat2WithoutFallbackAndCleansTemp() throws Exception {
+        int[] unsupported = new int[] { 38, 22, 95 }; // ENOSYS, EINVAL, EOPNOTSUPP
+        for (int errorNumber : unsupported) {
+            File dir = newDirectory();
+            String operationId = String.format(java.util.Locale.ROOT, "%032x", errorNumber);
+            try {
+                setNativeRenameErrno(errorNumber);
+                try {
+                    Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, new byte[] { 11, 12, 13 });
+                    fail("unsupported renameat2 must fail closed: errno=" + errorNumber);
+                } catch (java.io.IOException expected) {
+                    assertTrue("original renameat2 errno must be reported", expected.getMessage().contains("errno=" + errorNumber));
+                } finally {
+                    setNativeRenameErrno(0);
+                }
+                File[] remaining = dir.listFiles();
+                assertTrue("no fallback publication or temp residue for errno=" + errorNumber,
+                    remaining != null && remaining.length == 0);
+            } finally {
+                setNativeRenameErrno(0);
+                removeTree(dir);
+            }
+        }
+        Log.i("MigrationBackupParity", "RENAME_NOREPLACE_UNSUPPORTED fail_closed=PASS ENOSYS=PASS EINVAL=PASS EOPNOTSUPP=PASS no_fallback=PASS");
     }
 
     @Test

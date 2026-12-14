@@ -1131,3 +1131,29 @@ Wait for Runs 50 and 51, inspect their job logs once complete, and fix only fail
 ### 167.1. Next gate
 
 Wait for Runs 52 and 18. If compilation or the new error-contract test fails, fix only that defect. If they pass, add a native-level test seam for close failure only in the validation Debug build, verify Release contains no such seam, and test the publisher on the API28 and API35 emulator targets. Physical-device runtime and production app integration remain later gates.
+
+
+## 168. Run 52 / API28 Run 18 results and JNI allocation-order correction
+
+- Rechecked both workflows for commit `a8b4b13808543f3df2d4944d19a6f8ec15e6f243`; no tests were repeated.
+- Private-source parity Run 52: https://github.com/yasser3381/mukhbiri-build/actions/runs/49416851569 — job `152106565364`, conclusion `failure`. Debug and Release builds passed; the new `mukhbiri_migration_backup` library was packaged for all four configured ABIs; Release test-hook isolation passed. Android API35 instrumentation ran 20 tests, with 19 passing. The sole failure was the unchanged exact-source test `exactSourcePluginPublishesExclusivelyAndNeverReplaces`, failing at `Os.link` with `EACCES`. New production-shaped markers passed: `PRODUCTION_SHAPED_PUBLISHER`, `PRODUCTION_SHAPED_READBACK`, and `PRODUCTION_SHAPED_CREATE_ERRORS`.
+- API28 Run 18: https://www.github.com/yasser3381/mukhbiri-build/actions/runs/49416851577 — job `152106565568`, conclusion `success`; focused Android API28 instrumentation reported `OK (1 test)`.
+- Follow-up code review identified an additional JNI allocation-order hazard: if `GetByteArrayElements` or allocation of the status tuple failed after the temp file had been created, Java might not receive the `created_flag`, leaving a temp artifact. Fixed on the public validation branch in commit `804b974d479d777a569a0fd3cd123ef996b02f10`:
+  1. Allocate the three-int status array before creating any filesystem object.
+  2. Acquire the Java byte-array view before `openat`; if that allocation fails, no temp file has been created.
+  3. Populate the preallocated status tuple after the file operation, preserving `primary_errno`, `close_errno`, and `created_flag`.
+  4. In Java, treat the temp name as potentially created if JNI exits unexpectedly, then attempt descriptor-relative `unlinkat`; an `ENOENT` cleanup result is harmless.
+  5. Added `productionShapedCreateReportsPrecreateFailureWithoutLeavingTemp`, using an invalid directory FD to verify `EBADF`, `created_flag=0`, and no temp artifact.
+- New runs for commit `804b974d479d777a569a0fd3cd123ef996b02f10` are active; do not claim a result until they finish:
+  - Private-source parity Run 53: https://github.com/yasser3381/mukhbiri-build/actions/runs/49420293304 — job `152118611994`.
+  - API28 compatibility Run 19: https://github.com/yasser3381/mukhbiri-build/actions/runs/49420293412 — job `152118612795`.
+- At this record both jobs had completed checkout and were still in Gradle setup. No outcome is inferred from that state.
+- All changes remain in the public validation repository and branch only. The private app repository, production plugin, signing material, migration enablement, stable/main branches, merge, and release remain untouched.
+
+### 168.1. Next verification gate
+
+Wait for Runs 53 and 19. Inspect the full job logs and confirm the new pre-create failure marker, Debug/Release packaging and ABI checks, plus API28 compatibility. If they pass, continue reviewing native read-back close-error preservation and add fault coverage only where it can be isolated from Release. Keep the exact-source `Os.link EACCES` failure visible until the production-source publication method is changed and separately validated.
+
+### 168.2. Current release estimate
+
+The work is still in validation/prototype stage, not release-candidate stage. There is no reliable remaining-days estimate. The blocking items are still: production-source no-replace publisher replacement and integration; strict JSON/UTF-8 parity in the private source; OS-level migration lock, fencing and live-generation revalidation; explicit user confirmation; bridge/PluginCall wiring; crash/concurrency/recovery testing; supported-device and shipped-ABI validation; signed upgrade validation from app `2.0.39`; and explicit approval to merge/release. The feature remains disabled.

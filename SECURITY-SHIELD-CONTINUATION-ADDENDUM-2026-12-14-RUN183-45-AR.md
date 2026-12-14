@@ -963,3 +963,21 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 157.1 حدود التغيير والمتبقي
 
 هذا تعديل خاص ببيئة اختبار API28 لتقليل APK إلى ABI المحاكي فقط؛ لا يثبت توافق syscall ولا يغير المنتج. عند ظهور run، يجب التأكد من نجاح assemble والتثبيت وظهور `RENAMEAT2_KERNEL_COMPAT PASS publish=PASS collision=EEXIST original_preserved=PASS`. إذا استمر فشل التثبيت، نحتاج تشخيص emulator/UTP مستقلاً بدلاً من تغيير native code بناءً على خطأ بيئي. بقية بوابات النشر المذكورة في القسم 156 ما زالت مفتوحة، ولا تعديل للمستودع الخاص أو تفعيل الترحيل.
+
+
+## 158. API28 Run 4 — ABI narrowing لم يعالج تثبيت APK؛ تجاوز UTP في المحاولة التالية
+
+- Run 4: https://github.com/yasser3381/mukhbiri-build/actions/runs/49388382310 — job `152005551112`، head commit `401b782d34b9665fca034aa48cca9ec3a2b06e67`، انتهى `failure`.
+- نجحت كل خطوات الإعداد وassemble، وتم بناء native library لـ `x86_64` فقط كما قصدنا. المحاكي API28 أقلع، لكن `connectedDebugAndroidTest` انتهى مرة أخرى قبل بدء أي اختبار: `Failed to install split APK(s)` مع `ShellCommandUnresponsiveException`، ثم `Finished 0 tests`.
+- النتيجة: ABI narrowing لم يكن علاجاً كافياً. لا يوجد دليل عن syscall من هذا التشغيل، ولا نعيده على SHA نفسه.
+- لتجاوز نقطة التعطل في UTP installer، تم تعديل workflow المستقل فقط ليبني APK التطبيق وAPK instrumentation صراحةً (`:app:assembleDebug` و`:app:assembleDebugAndroidTest`)، ثم يثبتهما عبر `adb install -r` ويشغّل الفئة المحددة عبر `adb shell am instrument -w`. لا تغيير في test body أو native implementation.
+- workflow commit الجديد: `c07cd52d565e2c8ecda519b3799ae530daaa8c1e`.
+- تم الاستعلام عن Actions runs المرتبطة بهذا commit على push event مباشرة بعد التعديل ولم يظهر run بعد. لا أدعي أن التشغيل بدأ. صفحة workflow: https://github.com/yasser3381/mukhbiri-build/actions/workflows/android-migration-backup-renameat2-compat.yml
+
+### 158.1 ضوابط التحقق
+
+عند ظهور run جديد، نتحقق من نجاح تثبيت APK التطبيق وAPK الاختبار، ثم من نتيجة `am instrument` وعلامة `RENAMEAT2_KERNEL_COMPAT PASS publish=PASS collision=EEXIST original_preserved=PASS`. إذا فشل `adb install` نفسه، نلتقط `adb logcat` و`pm install` status لتصنيف المشكلة؛ لا نفسرها كفشل syscall. إذا بدأ الاختبار وظهر errno، نسجل دعم kernel وفق النتيجة الفعلية.
+
+### 158.2 المتبقي حتى النشر
+
+تظل جميع بوابات النشر مفتوحة: نتيجة API28 فعلية، حل exact-source `Os.link EACCES`، native production API descriptor-relative مع read-back عبر `openat/O_NOFOLLOW/fstat` وتغطية ABI، strict JSON/UTF-8 في المصدر الخاص، OS lock/fencing وlive-generation revalidation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات الانقطاع والتزامن والاستعادة، ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة. لا تغيير للمستودع الخاص أو تفعيل الترحيل.

@@ -147,6 +147,33 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void renameat2CandidatePublishesCompleteProtocolAndRejectsCollision() throws Exception {
+        File dir = newDirectory();
+        String operationId = "fedcba9876543210fedcba9876543210";
+        byte[] original = new byte[512];
+        byte[] replacement = new byte[512];
+        Arrays.fill(original, (byte) 0x35);
+        Arrays.fill(replacement, (byte) 0x57);
+        try {
+            File target = Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, original);
+            assertArrayEquals("candidate read-back bytes", original, readBytes(target));
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, replacement);
+                fail("candidate must reject existing operation ID");
+            } catch (java.io.IOException expected) {
+                assertTrue("collision must be EEXIST", expected.getMessage().contains("errno=17"));
+            }
+            assertArrayEquals("collision must preserve original target", original, readBytes(target));
+            File[] remaining = dir.listFiles();
+            assertTrue("candidate must clean temporary files after collision",
+                remaining != null && remaining.length == 1 && target.equals(remaining[0]));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE complete_protocol=PASS collision=EEXIST target_preserved=PASS temp_cleanup=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
         File dir = newDirectory();
         String operationId = "0123456789abcdef0123456789abcdef";

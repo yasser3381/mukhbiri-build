@@ -496,3 +496,19 @@
 - مصفوفة توافق أوسع من محاكي API 35 وABI واحدة قيد التشغيل؛ build لجميع ABI لا يساوي runtime test لكل ABI أو filesystem/device.
 - مراجعة طريقة إدخال primitive في Plugin الخاص فقط بعد إثبات توافق المصدر والسياسة، ثم PluginCall end-to-end.
 - تبقى بوابة الترحيل مغلقة حتى إثبات OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس. بعد ذلك فقط build/sign/upgrade verification من 2.0.39 وموافقة صريحة للنشر. لا APK إنتاجي جديد ولا موعد نشر موثوق.
+
+
+## 132. إنشاء مرشح بروتوكول نشر كامل بـ renameat2 — validation only
+
+- بعد Run 13، لم أعد اختبارات primitive الناجحة. أنشأت طبقة مرشح مستقلة `Renameat2DurablePublisherCandidate` في harness العام فقط، ولم أعدل `MukhbiriMigrationBackupPlugin.java` أو snapshot المصدر الخاص.
+- المرشح يستعمل JNI الحالي لفتح directory descriptor، وإنشاء temp حصرياً وكتابة كل البايتات ومزامنة الملف وإغلاقه، ثم `renameat2(RENAME_NOREPLACE)`، ثم fsync للدليل، ثم read-back ومقارنة ثابتة الزمن، ويعالج collision عبر EEXIST مع إزالة temp ومزامنة الدليل. كما يتحقق من نتيجة close للـ directory descriptor.
+- أضفت اختبار تكامل candidate جديد: نشر payload، قراءة ومطابقة البيانات، إعادة النشر لنفس operation ID، اشتراط EEXIST=17، حفظ الهدف الأصلي، وعدم ترك temp artifacts. الاختبار لم يُشغّل بعد؛ لا ندعي نجاح المرشح قبل CI.
+- هذا prototype ليس كود إنتاج ولا تغييراً في تنسيق النسخة الاحتياطية. ما زال يلزم فحص كل مسارات الفشل، خصوصاً directory-fsync failure بعد النشر، unsupported syscall errno، cleanup failures، وسباق متزامن على نفس operation ID داخل نفس طبقة candidate.
+- Run 13: https://github.com/yasser3381/mukhbiri-build/actions/runs/49312878899 — فشل إجمالاً بسبب Os.link EACCES، بينما اختبارات renameat2 وJNI close نجحت.
+
+### 132.1 المتبقي حتى النشر
+
+- تشغيل اختبار candidate الجديد والتحقق من full protocol؛ لا نعيد Run 13 أو اختبارات primitive السابقة على commitها القديم.
+- إضافة واختبار fault cases للـ candidate، والتحقق من unsupported errno دون fallback قابل للاستبدال، واختبار التنافس في طبقة النشر الكاملة.
+- توسيع توافق Android/ABI/filesystem/device؛ المحاكي API 35 وحده لا يكفي.
+- ثم مراجعة private source parity وتكامل PluginCall وOS lock وfencing/generation وlive-state revalidation وتأكيد المستخدم واختبارات الاستعادة والانقطاع. لا APK إنتاجي جديد أو موعد نشر موثوق.

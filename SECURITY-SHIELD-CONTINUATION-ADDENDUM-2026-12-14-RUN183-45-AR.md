@@ -714,3 +714,23 @@
 
 ### 141.4 Remaining before publication
 No production APK is ready. Remaining gates include fault-injection/cleanup tests, Debug-only hook proof, exact-source Os.link EACCES resolution through a semantically equivalent no-replace design, unsupported syscall behavior without unsafe rename() fallback, device/filesystem compatibility, native OS lock and fencing, live-state/generation revalidation, explicit user confirmation, PluginCall integration, interruption/recovery/concurrency tests, then release build/signing and update testing from 2.0.39 with explicit publication approval. No reliable publication date can be given; migration remains disabled.
+
+
+## 142. Run 28 — fault-injection cleanup coverage passed; exact-source hard-link remains blocked
+
+### 142.1 Verified result
+- GitHub Actions Run 28: **49367073220**, Job **151929574286**. Link: https://github.com/yasser3381/mukhbiri-build/actions/runs/49367073220
+- Code head was the CMake correction commit `e331921fd3bedcbcfe8e5e794fdc14b8b8c4a6de` (workflow run started for that commit). CMake configuration and Debug/Release builds succeeded.
+- Explicit APK inspection passed: `DEBUG_NATIVE_FAULT_HOOKS_PRESENT=PASS` and `RELEASE_NATIVE_FAULT_HOOKS_ABSENT=PASS`.
+- Instrumentation reached 12 tests. The following new fault coverage passed: post-open write failure, file fsync failure, close failure, temp cleanup; cleanup directory-fsync failure after unlink; preservation of primary write error with unlink failure retained as suppressed. Log markers: `post_open_write=PASS file_fsync=PASS close=PASS temp_cleanup=PASS`, `cleanup_dir_fsync_failure=PASS temp_unlinked=PASS`, `primary_error_preserved=PASS unlink_failure_suppressed=PASS`.
+- Overall workflow remains **failure** because `exactSourcePluginPublishesExclusivelyAndNeverReplaces` failed on `Os.link` with `EACCES`. The independent hard-link diagnostic reproduced errno 13. Do not suppress or skip this exact-source test.
+
+### 142.2 Next test addition — unsupported renameat2 behavior
+- Added validation-only native fault injection for selected `renameat2` errno values and an instrumentation case to test `ENOSYS` (38), `EINVAL` (22), and `EOPNOTSUPP` (95).
+- Intended assertion: candidate reports the original syscall error, publishes no target, leaves no temp file after cleanup, and does not fall back to ordinary `rename()`.
+- Native hook commit: `fb09f9e130fca7eb2c79700b78d781f5edc09acc`.
+- Instrumentation test commit: `8897aa3ca9f7ab306453c594d65c7a25a8cfc6d7`.
+- These new cases are **not yet verified by Actions** at the time of this memo update. Do not treat them as passing until a run tied to the test commit completes.
+
+### 142.3 Remaining before publication
+Fault-injection coverage for post-open write/fsync/close and cleanup behavior is now evidenced on Run 28, and Debug-only native hook isolation is proven for that commit. Still outstanding: run and verify unsupported-syscall fail-closed tests; resolve exact-source `Os.link EACCES` without weakening no-replace semantics; verify device/filesystem compatibility; implement and test native OS lock/fencing, live-state and generation revalidation, explicit user confirmation, PluginCall integration, interruption/recovery/concurrency; then release build/signing and update test from 2.0.39 with explicit approval. No production APK is ready and no reliable publication date exists. Migration remains disabled.

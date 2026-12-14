@@ -527,3 +527,21 @@
 - نجاح compile وتشغيل candidate الكامل، ثم التحقق من EEXIST وحفظ الهدف وتنظيف temp ومزامنة الدليل. بعدها fault-injection وrace test على مستوى candidate الكامل.
 - اختبار unsupported errno دون fallback إلى rename قابل للاستبدال، ومصفوفة توافق أجهزة/ABI/filesystems أوسع.
 - لا تغيير في التطبيق الخاص أو تفعيل الترحيل. لا يزال OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح والاستعادة والانقطاع والتنافس وبناء/توقيع/اختبار تحديث 2.0.39 مطلوبة قبل النشر. لا موعد نشر موثوق.
+
+
+## 134. Run 16 — renameat2 candidate protocol نجح، وفشل exact-source Os.link فقط
+
+- GitHub Actions Run 16: 49342907928، على commit 67370fd4f69b9b95f035ed611c5cbf21375f2c06. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49342907928 . الحالة النهائية: completed / failure.
+- تطابق snapshots المصدر الخاص نجح، وتجميع Debug وRelease نجح، وإعداد Android API 35 والمحاكي نجح. بدأت 6 اختبارات instrumentation.
+- الاختبارات الوظيفية الجديدة للـ candidate أظهرت: complete_protocol=PASS collision=EEXIST target_preserved=PASS temp_cleanup=PASS. وسجل primitive أظهر: publish=PASS file_fsync=PASS dir_fsync=PASS readback=PASS no_replace=PASS، وrace=PASS one_success_one_EEXIST final_bytes=PASS.
+- فشل اختبار exact-source exactSourcePluginPublishesExclusivelyAndNeverReplaces فقط بسبب Os.link مع EACCES. التشخيص أكد أن directory وsource مملوكان لنفس UID الخاص بالتطبيق (dirUid=10209, sourceUid=10209) ومع ذلك رفض المحاكي hard-link. لا نسقط الاختبار ولا نعتبر workflow ناجحاً.
+- الخلاصة المحدودة: candidate كامل باستخدام renameat2 اجتاز النشر والمزامنة والقراءة والتحقق والتصادم والتنظيف على Android 15 emulator. لا يزال candidate validation-only، ولم يثبت بعد تغطية fault injection أو السباق داخل طبقة candidate الكاملة أو unsupported errno. ونجاحه لا يحل وحده مشكلة exact-source plugin الحالية.
+- أضيف الآن اختبار تنافس على مستوى candidate الكامل: عمليتا نشر مستقلتان بنفس operation ID وحمولتين مختلفتين؛ المطلوب فائز واحد، EEXIST واحد، ملف نهائي كامل، وعدم بقاء temp artifacts. هذا اختبار جديد لا يعيد primitive race السابق.
+- لا تغيير في private app repository أو integrationEnabled=false أو migration call path أو Keystore.
+
+### 134.1 المتبقي حتى النشر
+
+- تشغيل اختبار candidate-level race الجديد، ثم fault-injection لكل مرحلة (create/write/fsync/rename/directory-fsync/readback/cleanup/close) مع التحقق من الحالة النهائية والـ descriptors.
+- اختبار ENOSYS/EINVAL/EOPNOTSUPP دون fallback إلى rename قابل للاستبدال، وتوسيع runtime matrix للأجهزة/أنظمة الملفات وABI.
+- تحديد ومعالجة مسار hard-link في exact-source private plugin دون إخفاء EACCES، ثم مراجعة method-by-method قبل أي نقل إلى private.
+- لا تزال بوابة الترحيل مغلقة: OS lock وfencing/generation وإعادة قراءة live state والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس وPluginCall end-to-end. بعدها فقط build/sign/upgrade verification انطلاقاً من 2.0.39 وموافقة صريحة. لا يوجد موعد نشر موثوق.

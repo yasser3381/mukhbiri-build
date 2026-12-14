@@ -174,6 +174,69 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void renameat2CandidateConcurrentPublicationHasExactlyOneWinner() throws Exception {
+        File dir = newDirectory();
+        String operationId = "0123fedc4567ba980123fedc4567ba98";
+        byte[] a = new byte[768];
+        byte[] b = new byte[768];
+        Arrays.fill(a, (byte) 0x21);
+        Arrays.fill(b, (byte) 0x42);
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+        final java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger successes = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger collisions = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<Throwable> unexpected = new java.util.concurrent.atomic.AtomicReference<>();
+        Runnable first = () -> {
+            ready.countDown();
+            try {
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("candidate race start timeout");
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, a);
+                successes.incrementAndGet();
+            } catch (java.io.IOException error) {
+                if (error.getMessage() != null && error.getMessage().contains("errno=17")) collisions.incrementAndGet();
+                else unexpected.compareAndSet(null, error);
+            } catch (Throwable error) { unexpected.compareAndSet(null, error); }
+        };
+        Runnable second = () -> {
+            ready.countDown();
+            try {
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("candidate race start timeout");
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, b);
+                successes.incrementAndGet();
+            } catch (java.io.IOException error) {
+                if (error.getMessage() != null && error.getMessage().contains("errno=17")) collisions.incrementAndGet();
+                else unexpected.compareAndSet(null, error);
+            } catch (Throwable error) { unexpected.compareAndSet(null, error); }
+        };
+        Thread t1 = new Thread(first, "candidate-publication-a");
+        Thread t2 = new Thread(second, "candidate-publication-b");
+        try {
+            t1.start(); t2.start();
+            assertTrue("both candidate publishers ready", ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            t1.join(15000); t2.join(15000);
+            assertFalse("first candidate publisher must finish", t1.isAlive());
+            assertFalse("second candidate publisher must finish", t2.isAlive());
+            if (unexpected.get() != null) throw new AssertionError("unexpected candidate race error", unexpected.get());
+            assertEquals("exactly one candidate publisher succeeds", 1, successes.get());
+            assertEquals("exactly one candidate publisher receives EEXIST", 1, collisions.get());
+            File target = new File(dir, "daily-report-migration-" + operationId + ".mgbak");
+            byte[] finalBytes = readBytes(target);
+            assertTrue("final file must match one complete contender payload",
+                Arrays.equals(a, finalBytes) || Arrays.equals(b, finalBytes));
+            File[] remaining = dir.listFiles();
+            assertTrue("race must leave only final target and no temp files",
+                remaining != null && remaining.length == 1 && target.equals(remaining[0]));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE race=PASS one_success_one_EEXIST final_bytes=PASS temp_cleanup=PASS");
+        } finally {
+            start.countDown();
+            try { t1.join(1000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            try { t2.join(1000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
         File dir = newDirectory();
         String operationId = "0123456789abcdef0123456789abcdef";

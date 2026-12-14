@@ -603,3 +603,37 @@
 - حسم exact-source `Os.link` EACCES بمراجعة تصميم no-replace مكافئ، ثم توافق أجهزة/filesystems/ABI.
 - بعد ذلك OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
 - لا APK إنتاجي جديد ولا موعد نشر موثوق. بوابة الترحيل مغلقة حتى إغلاق المتطلبات وموافقة صريحة.
+
+## 138. حسم Run 18 وإصلاح تتبع إنشاء الملف المؤقت — Run 19 جارٍ
+
+### 138.1 النتيجة النهائية لـ Run 18
+- GitHub Actions Run 18: 49347586945، Job 151859604960، على commit الكود 2cdb60f8b3969af4d86312f6e52939d74b06be76.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49347586945
+- النتيجة النهائية: completed / failure. اكتمل التحقق من snapshots المصدر الخاص، ونجح بناء Debug وRelease وتجميع Java/C/C++ لكل ABI. بدأ Android 15 / API 35 instrumentation بعدد 8 اختبارات.
+- سبعة اختبارات نجحت، واختبار المصدر المطابق exactSourcePluginPublishesExclusivelyAndNeverReplaces فشل عند Os.link برسالة EACCES (Permission denied). أكد logcat أن dirUid=10209 وsourceUid=10209، مع بقاء الرفض نفسه. لا نخفي هذا الفشل ولا نعيد الاختبارات الناجحة على commit نفسه.
+- اختبارات candidate التي نجحت في Run 18: حد الحجم قبل إنشاء أي ملف، النشر الكامل عبر renameat2(RENAME_NOREPLACE) مع file fsync وdirectory fsync وread-back، رفض التصادم EEXIST مع حفظ الهدف وتنظيف temp، وسباق candidate كامل بفائز واحد وEEXIST للطرف الآخر وملف نهائي كامل بلا temp artifacts.
+- إذن Run 18 لم يفشل بسبب compile أو Release؛ الفشل الوحيد في instrumentation هو hard-link داخل snapshot المطابق. نجاح candidate لا يحل هذا العائق بعد.
+
+### 138.2 فحص إضافي لمسار create/cleanup
+- المراجعة المباشرة كشفت خللاً في تمييز حالة إنشاء temp: createAndSync() يعيد errno موجباً سواء فشل openat() قبل إنشاء الاسم أو فشل write/fsync/close بعد نجاح الإنشاء. كما أن JNI القديم يحاول حذف الاسم داخلياً ويتجاهل نتيجة الحذف، بينما Java candidate لم يكن يضبط tempMayExist إلا بعد نجاح الدالة.
+- لم يكن الحل الآمن هو تعيين tempMayExist=true قبل الاستدعاء بصورة عمياء؛ لأن فشل O_EXCL بسبب EEXIST يعني أن العملية لم تنشئ الملف، ولا ينبغي حذف اسم موجود لم تنشئه هذه العملية.
+- أضيفت في harness العام دالة JNI مستقلة createAndSyncTracked() بعقد نتائج واضح: 0 تعني نجاح الإنشاء والكتابة وfsync والإغلاق؛ errno سالب يعني فشل openat() قبل امتلاك الاسم؛ errno موجب يعني أن الاسم أُنشئ ثم وقع فشل لاحق، وعلى Java candidate محاولة unlinkat عبر directory FD.
+- بقيت الدالة القديمة createAndSync() واختباراتها دون تغيير؛ التعديل الجديد معزول في candidate harness.
+- أضيف اختبار instrumentation يغلق directory FD ثم يستدعي createAndSyncTracked() ليتحقق من -EBADF وأن الملف المؤقت لم يُنشأ. هذا يغطي مسار الفشل قبل الإنشاء فقط؛ fault injection بعد openat() لا يزال مطلوباً لاختبار التنظيف بعد إنشاء الاسم فعلياً.
+- Commit الكود الجديد: 4f9e309658d6a9013668e8ceb00804fe74b9766d على فرع validation/daily-report-ledger-2026-12-11. لم يتغير المستودع الخاص أو التطبيق الإنتاجي أو main أو Keystore أو مسار الترحيل.
+
+### 138.3 Run 19 — الحالة الحالية
+- GitHub Actions Run 19: 49349101000، Job 151865088349، على commit 4f9e309658d6a9013668e8ceb00804fe74b9766d.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49349101000
+- الحالة عند تحديث هذه المذكرة: in_progress. اكتمل إعداد الوظيفة وبدأ checkout؛ لم تبدأ بعد Java أو Gradle أو تثبيت Capacitor أو البناء أو Android instrumentation. لا توجد نتيجة نجاح أو فشل للكود الجديد حتى الآن.
+- لا نكرر Run 18. المطلوب في Run 19 هو إثبات أن الدالة JNI الجديدة تُبنى وتعمل، وأن اختبار -EBADF يمر، مع إعادة ظهور نتائج candidate السابقة. يبقى فشل Os.link المتوقع ظاهراً حتى يعالج التصميم المطابق؛ لا نعتبر workflow ناجحاً إذا استمر هذا الفشل.
+
+### 138.4 الخطوات التالية
+1. انتظار Run 19 وفحص سجله كاملاً قبل أي تعديل آخر.
+2. إذا نجح البناء واختبار tracked_create، أضف fault injection مضبوطاً داخل validation harness فقط بعد openat() لاختبار فشل write/fsync/close والتنظيف الفعلي، مع التأكد من عدم بقاء temp ومن عدم حذف اسم لم تنشئه العملية.
+3. اختبر كذلك فشل unlinkat وdirectory fsync بعد cleanup وclose، مع الحفاظ على الخطأ الأصلي وإظهار أخطاء التنظيف كـ suppressed.
+4. أكمل حالات ENOSYS/EINVAL/EOPNOTSUPP لعملية renameat2 دون أي fallback إلى rename() قابل للاستبدال.
+5. لا تنقل candidate إلى private قبل مقارنة method-by-method وعقد حالة «تم النشر لكن directory fsync/read-back فشل»، وبعد ذلك تبقى بوابات OS lock وfencing/generation وإعادة قراءة live state والتأكيد الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة واجبة.
+
+### 138.5 المتبقي حتى النشر
+لا يوجد APK إنتاجي جديد أو إصدار جاهز للنشر. المتبقي: Run 19، fault injection والتنظيف وحالات syscall غير المدعومة، حسم EACCES في exact-source hard-link أو اعتماد بديل no-replace بعد إثبات التكافؤ، توافق الأجهزة وأنظمة الملفات، OS lock وfencing وإعادة التحقق من البيانات والتأكيد الصريح، تكامل PluginCall والاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة على النشر. لا يوجد أساس موثوق لتحديد موعد أو مدة نشر الآن، وتظل بوابة الترحيل مغلقة.

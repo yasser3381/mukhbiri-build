@@ -237,3 +237,16 @@
 - Commit إنشاء harness: 14b69ec50e424d94ddc1b36eacde97e2b51eb249.
 - Run **1** / ID **49291421214**، job **151659564296**، بدأ على commit الإنشاء. عند آخر poll اكتمل checkout وJava وGradle setup؛ تثبيت Capacitor Android ما زال in_progress. لم تبدأ بعد خطوة source hash verification أو build أو emulator tests.
 - هذه خطوة تحقق جديدة وليست نجاحاً بعد. لا APK إنتاجي، ولا تغيير في المصدر الخاص، ولا تعديل Keystore أو تفعيل migration.
+
+
+## 117. نتائج محاولات بناء source-parity وتصحيح إعدادات harness
+
+- Run **1** / ID **49291421214** على commit 14b69ec5: نجح تثبيت Capacitor Android وAndroid API 35، ونجح SOURCE_PARITY_PASS مع Git blob IDs المطابقة للمصدر الخاص. توقف قبل ترجمة Java لأن مشروع Gradle الجديد لم يتضمن mirror Maven المستخدم في harness القائم، وفشل حل عدد كبير من artifacts عند إعداد classpath. هذا عائق dependency resolution، وليس فشل كود.
+- أضيف Maven Central Google mirror إلى pluginManagement وdependencyResolutionManagement.
+- Run **2** / ID **49291713770** على commit 7f8969e3: نجح SOURCE_PARITY_PASS وحل الاعتماديات، ثم توقف عند :app:checkDebugAarMetadata لأن android.useAndroidX لم يكن مفعلاً. لم يصل إلى ترجمة plugin.
+- أثناء مراجعة test fixture تبيّن أن writeExclusiveDurable يستدعي readStoredFile الذي يرفض الملفات الأقصر من ترويسة التخزين الدنيا؛ استُبدلت بيانات الاختبار القصيرة بمصفوفتين بطول 128 byte حتى يقيس الاختبار no-replace بدلاً من أن يفشل بسبب fixture غير صالح.
+- أضيف gradle.properties مع android.useAndroidX=true، وأزيل إجبار TCG عند توفر KVM.
+- Commit إعدادات الإصلاح: **e730e204936d9fd7ff9d560438b638b13b7c11c3**.
+- Run **3** / ID **49291933799**، job **151661359736**، على commit الإصلاح: اكتمل checkout وJava/Gradle setup وتثبيت Capacitor وAndroid API 35، ونجح source hash verification. خطوة compile Debug/Release ما زالت in_progress عند آخر poll؛ لم تبدأ emulator instrumentation بعد.
+- لا نعيد Run 1 أو Run 2؛ كلاهما أعطى سبب فشل إعدادياً محدداً وتمت معالجته. لا نعلن نجاح source-parity قبل اكتمال build والاختبارين على Android.
+- لا تغيير في yasser3381/mukhbiri، ولا تعديل على Keystore أو production workflow، ولا تفعيل للترحيل.

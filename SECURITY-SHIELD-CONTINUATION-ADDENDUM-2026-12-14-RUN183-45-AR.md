@@ -1008,3 +1008,20 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 160.1 المتبقي حتى النشر
 
 نتيجة API28 الفعلية ما زالت غير متاحة. وتبقى بوابات الإصدار الأخرى دون تغيير: exact-source Os.link EACCES، native production API آمن descriptor-relative، strict JSON/UTF-8 في المصدر الخاص، OS lock/fencing/live-state revalidation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة، build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. لا تغيير للمستودع الخاص ولا تفعيل للترحيل.
+
+
+## 161. API28 Run 7 — direct ADB install and instrumentation succeeded; renameat2 compatibility PASS
+
+- Run 7: https://github.com/yasser3381/mukhbiri-build/actions/runs/49398200742 — job `152040456797`, head SHA `5b2f450ae9497435cb66261359b9f75954772250`, workflow conclusion `success`.
+- أصلح commit السابق `5b2f450ae9497435cb66261359b9f75954772250` تجميع `cd` وGradle وعمليتي التثبيت وinstrumentation في shell واحد. هذا التشغيل أثبت أن المسار وصل إلى نهاية الاختبار، لا مجرد نجاح إعداد المحاكي.
+- نجح بناء APK التطبيق وAPK الاختبار: `BUILD SUCCESSFUL`. نجح `adb install -r` لكليهما (مرتان `Success`). ثم نفّذ Android instrumentation الفئة `Renameat2KernelCompatibilityTest` على محاكي Android API28 / x86_64 وأرجع `OK (1 test)`.
+- الاختبار يؤكد نشر الملف الأول عبر `renameat2(RENAME_NOREPLACE)`، ورفض المحاولة الثانية على الاسم نفسه بـ `EEXIST`، مع بقاء محتوى الهدف الأصلي دون استبدال. النطاق المثبت هو Android 9/API28 على محاكي x86_64 فقط؛ لا نعمم على كل الأجهزة أو ABI.
+- لا تغيير في test body أو native syscall implementation في هذا التشغيل؛ كان التغيير workflow-only لتجاوز UTP، وضبط shell، وتثبيت APK مباشرةً عبر ADB.
+
+### 161.1 الدلالة والحدود
+
+أُغلقت بوابة اختبار توافق API28 المحددة لهذه البيئة. هذا لا يحل فشل exact-source plugin عند `Os.link` بـ `EACCES`، ولا يثبت أن كل إصدارات Android/الأجهزة تدعم renameat2. كما أن candidate ما زال يحتاج API إنتاجياً مستقلاً وربط JNI/ABI إنتاجي وقراءة read-back descriptor-relative باستخدام `openat(O_NOFOLLOW)` و`fstat` بدلاً من مسار File path المعرض لـ TOCTOU.
+
+### 161.2 المتبقي حتى النشر
+
+لا يوجد إصدار جاهز للنشر ولا موعد مثبت. المتبقي: حسم exact-source `Os.link EACCES` دون تعطيل الاختبار، إنهاء native production API descriptor-relative مع read-back آمن وتغطية ABI، إثبات strict JSON وUTF-8 في المصدر الخاص، OS lock مع fencing وإعادة قراءة live generation وتأكيد المستخدم، ربط bridge/PluginCall، واختبارات التزامن والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. لا تعديل للمستودع الخاص، لا تفعيل للترحيل، ولا دمج أو نشر.

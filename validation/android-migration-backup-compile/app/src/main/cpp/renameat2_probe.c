@@ -271,6 +271,8 @@ static atomic_int next_file_sync_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_file_sync_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_read_close_errno = ATOMIC_VAR_INIT(0);
+static atomic_int next_read_newbytearray_oom = ATOMIC_VAR_INIT(0);
+static atomic_int next_read_malloc_oom = ATOMIC_VAR_INIT(0);
 
 static int close_read_fd(int fd) {
     int result = close(fd);
@@ -278,6 +280,47 @@ static int close_read_fd(int fd) {
     int injected = atomic_exchange_explicit(&next_read_close_errno, 0, memory_order_acq_rel);
     if (saved == 0 && injected != 0) saved = injected;
     return saved;
+}
+
+
+/* Preserve the VM's original OOM throwable; attach close diagnostics only as suppressed. */
+static void close_read_fd_preserving_exception(JNIEnv *env, int fd) {
+    jthrowable primary = (*env)->ExceptionOccurred(env);
+    if (primary != NULL) (*env)->ExceptionClear(env);
+    int close_error = close_read_fd(fd);
+    if (primary != NULL && close_error != 0) {
+        jclass throwable_class = (*env)->FindClass(env, "java/lang/Throwable");
+        jmethodID add_suppressed = throwable_class == NULL ? NULL
+                : (*env)->GetMethodID(env, throwable_class, "addSuppressed",
+                                      "(Ljava/lang/Throwable;)V");
+        jclass io_class = (*env)->FindClass(env, "java/io/IOException");
+        jmethodID io_ctor = io_class == NULL ? NULL
+                : (*env)->GetMethodID(env, io_class, "<init>", "(Ljava/lang/String;)V");
+        jstring detail = (*env)->NewStringUTF(env, "close read fd failed during OOM cleanup");
+        jobject secondary = (io_ctor == NULL || detail == NULL) ? NULL
+                : (*env)->NewObject(env, io_class, io_ctor, detail);
+        if (secondary != NULL && add_suppressed != NULL) {
+            (*env)->CallVoidMethod(env, primary, add_suppressed, secondary);
+        }
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        if (secondary != NULL) (*env)->DeleteLocalRef(env, secondary);
+        if (detail != NULL) (*env)->DeleteLocalRef(env, detail);
+        if (io_class != NULL) (*env)->DeleteLocalRef(env, io_class);
+        if (throwable_class != NULL) (*env)->DeleteLocalRef(env, throwable_class);
+    }
+    if (primary != NULL) {
+        (*env)->Throw(env, primary);
+        (*env)->DeleteLocalRef(env, primary);
+    } else if (close_error != 0) {
+        jclass oom_class = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (oom_class != NULL) {
+            char message[96];
+            snprintf(message, sizeof(message),
+                    "file read allocation failed; close_errno=%d", close_error);
+            (*env)->ThrowNew(env, oom_class, message);
+            (*env)->DeleteLocalRef(env, oom_class);
+        }
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -437,6 +480,17 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileCloseErrnoForTest(
     atomic_store_explicit(&next_file_close_errno, error_number > 0 ? error_number : 0, memory_order_release);
 }
 
+
+JNIEXPORT void JNICALL
+Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadAllocationFaultsForTest(
+        JNIEnv *env, jclass clazz, jboolean fail_byte_array, jboolean fail_malloc) {
+    (void) env; (void) clazz;
+    atomic_store_explicit(&next_read_newbytearray_oom, fail_byte_array ? 1 : 0,
+                          memory_order_release);
+    atomic_store_explicit(&next_read_malloc_oom, fail_malloc ? 1 : 0,
+                          memory_order_release);
+}
+
 JNIEXPORT void JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadCloseErrnoForTest(
         JNIEnv *env, jclass clazz, jint error_number) {
@@ -553,13 +607,38 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
         return NULL;
     }
     jsize length = (jsize) st.st_size;
-    jbyteArray result = (*env)->NewByteArray(env, length);
-    if (result == NULL) { close(fd); return NULL; }
-    jbyte *buffer = length == 0 ? NULL : (jbyte *) malloc((size_t) length);
+    int inject_byte_array_oom = atomic_exchange_explicit(
+            &next_read_newbytearray_oom, 0, memory_order_acq_rel);
+    jbyteArray result = NULL;
+    if (inject_byte_array_oom) {
+        jclass oom = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (oom != NULL) (*env)->ThrowNew(env, oom, "injected byte array allocation failure");
+        if (oom != NULL) (*env)->DeleteLocalRef(env, oom);
+    } else {
+        result = (*env)->NewByteArray(env, length);
+    }
+    if (result == NULL) {
+        close_read_fd_preserving_exception(env, fd);
+        return NULL;
+    }
+    int inject_malloc_oom = atomic_exchange_explicit(
+            &next_read_malloc_oom, 0, memory_order_acq_rel);
+    jbyte *buffer = length == 0 ? NULL
+            : (inject_malloc_oom ? NULL : (jbyte *) malloc((size_t) length));
     if (length > 0 && buffer == NULL) {
-        close(fd);
+        int close_error = close_read_fd(fd);
         jclass ex = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
-        if (ex != NULL) (*env)->ThrowNew(env, ex, "file read allocation failed");
+        if (ex != NULL) {
+            char message[96];
+            if (close_error != 0) {
+                snprintf(message, sizeof(message),
+                        "file read allocation failed; close_errno=%d", close_error);
+            } else {
+                snprintf(message, sizeof(message), "file read allocation failed");
+            }
+            (*env)->ThrowNew(env, ex, message);
+            (*env)->DeleteLocalRef(env, ex);
+        }
         return NULL;
     }
     jsize offset = 0;

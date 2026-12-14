@@ -228,6 +228,75 @@ public final class MigrationBackupFileOpsProbeTest {
         assertTrue(anchor.delete());
     }
 
+
+    @Test
+    public void byteArrayOomPreservesOriginalThrowableAndSuppressesCloseFailure() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File anchor = new File(context.getCacheDir(), "read-byte-array-oom-" + UUID.randomUUID());
+        assertTrue(anchor.mkdir());
+        int fdBaseline = fdCount();
+        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
+            try (NativeDirectoryOps.FileHandle file = root.createFile("payload.bin", 0600)) {
+                file.writeFully(new byte[] {1, 2, 3, 4});
+            }
+            int fdWithRootOpen = fdCount();
+            NativeDirectoryOps.setReadAllocationFaultsForTest(true, false);
+            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            try {
+                root.readFile("payload.bin");
+                throw new AssertionError("injected NewByteArray OOM must be thrown");
+            } catch (OutOfMemoryError expected) {
+                assertTrue(expected.getMessage().contains("injected byte array allocation failure"));
+                assertEquals(1, expected.getSuppressed().length);
+                assertTrue(expected.getSuppressed()[0] instanceof IOException);
+                assertTrue(expected.getSuppressed()[0].getMessage().contains("close read fd failed"));
+            } finally {
+                NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
+                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+            }
+            assertEquals("byte-array OOM must release read descriptor", fdWithRootOpen, fdCount());
+            assertEquals("byte-array OOM must not change owned file handles",
+                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+        }
+        assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());
+        assertTrue(anchor.delete());
+    }
+
+    @Test
+    public void nativeBufferOomReportsCloseFailureWithoutReplacingOomType() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File anchor = new File(context.getCacheDir(), "read-native-oom-" + UUID.randomUUID());
+        assertTrue(anchor.mkdir());
+        int fdBaseline = fdCount();
+        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
+            try (NativeDirectoryOps.FileHandle file = root.createFile("payload.bin", 0600)) {
+                file.writeFully(new byte[] {1, 2, 3, 4});
+            }
+            int fdWithRootOpen = fdCount();
+            NativeDirectoryOps.setReadAllocationFaultsForTest(false, true);
+            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            try {
+                root.readFile("payload.bin");
+                throw new AssertionError("injected malloc OOM must be thrown");
+            } catch (OutOfMemoryError expected) {
+                assertTrue(expected.getMessage().contains("file read allocation failed"));
+                assertTrue(expected.getMessage().contains("close_errno=5"));
+            } finally {
+                NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
+                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+            }
+            assertEquals("native-buffer OOM must release read descriptor", fdWithRootOpen, fdCount());
+            assertEquals("native-buffer OOM must not change owned file handles",
+                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+        }
+        assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());
+        assertTrue(anchor.delete());
+    }
+
     private static boolean createOversizedAndCheck(NativeDirectoryOps.DirectoryHandle root,
             File anchor) throws Exception {
         File oversized = new File(anchor, "oversized.bin");

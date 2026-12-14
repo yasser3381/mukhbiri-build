@@ -158,6 +158,9 @@ final class NativeDirectoryOps {
     }
     static void setFileCloseErrnoForTest(int errno) { nativeSetFileCloseErrnoForTest(errno); }
     static void setReadCloseErrnoForTest(int errno) { nativeSetReadCloseErrnoForTest(errno); }
+    static void setReadAllocationFaultsForTest(boolean failByteArray, boolean failMalloc) {
+        nativeSetReadAllocationFaultsForTest(failByteArray, failMalloc);
+    }
     static void setCreateFileFaultsForTest(int fstatErrno, int closeErrno,
             boolean forceNonRegular) {
         nativeSetCreateFileFaultsForTest(fstatErrno, closeErrno, forceNonRegular);
@@ -175,6 +178,8 @@ final class NativeDirectoryOps {
     private static native void nativeSetFileSyncEintrCountForTest(int count);
     private static native void nativeSetFileCloseErrnoForTest(int errno);
     private static native void nativeSetReadCloseErrnoForTest(int errno);
+    private static native void nativeSetReadAllocationFaultsForTest(
+            boolean failByteArray, boolean failMalloc);
     private static native int nativeCloseFile(int fileFd);
     private static native int nativeUnlinkAt(int dirFd, String name);
     private static native byte[] nativeReadFileAt(int dirFd, String name, int maxBytes) throws IOException;

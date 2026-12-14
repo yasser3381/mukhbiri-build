@@ -457,3 +457,21 @@
 - إذا نجحت primitive: اختبار بروتوكول النشر الكامل في exact-source validation copy، بما يشمل كتابة temp وfsync وrenameat2 وfsync للدليل وread-back والتنظيف ومعالجة unsupported errno دون fallback قابل للاستبدال.
 - بعد ذلك: مراجعة توافق Android/ABI/filesystem، وإغلاق source parity security review، ثم تصميم وإثبات OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس.
 - فقط بعد إغلاق هذه البوابات: build/sign/upgrade verification للإصدار الإنتاجي وموافقة صريحة قبل النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق حالياً.
+
+
+## 130. نتيجة Run 12 وإصلاح JNI closeDirectory
+
+- اكتمل GitHub Actions Run 12، ID **49309939609**، على commit **35fb63a1ef12f52a2eb2e5db957fcc4c85949ac5**. تحقق exact private source snapshots نجح، ونجح بناء Debug وRelease، ونجح CMake/native compilation للمعماريات الأربع: arm64-v8a وarmeabi-v7a وx86 وx86_64.
+- بدأ Android instrumentation خمس اختبارات. اختبارا `renameat2` نفذا العمليات المطلوبة فعلياً وأظهرا في السجل: `publish=PASS file_fsync=PASS dir_fsync=PASS readback=PASS no_replace=PASS` و`race=PASS one_success_one_EEXIST final_bytes=PASS`. كما أعاد التصادم مع هدف موجود `EEXIST=17`.
+- فشل التشغيل الكلي بسبب ثلاثة اختبارات: اختبار exact-source الأصلي ما زال يفشل في `Os.link` مع `EACCES`؛ وهذا متسق مع التشخيص السابق وليس regression جديداً. واختبارا renameat2 وصلا إلى finally ثم فشلا لأن JNI لم يجد تنفيذ `closeDirectory(int)`.
+- السبب الدقيق لفشل JNI: typo في اسم الرمز native؛ الاسم كان `Java_dz_mukhiri_app_NoReplacePublicationProbe_closeDirectory`، بينما package الفعلي `dz.mukhbiri.app` ويتطلب `Java_dz_mukhbiri_app_...`. بقية JNI exports كانت صحيحة. هذا خلل في helper الاختبار وليس في syscall أو exact-source plugin.
+- أصلحت الآن اسم الرمز فقط في C source داخل harness العام. لم أغير الاختبارات أو exact-source plugin أو التطبيق الخاص. يجب أن يكون التشغيل التالي على commit الإصلاح، وألا نعيد Run 12 على commitه القديم.
+- دليل Run 12: https://github.com/yasser3381/mukhbiri-build/actions/runs/49309939609 .
+- الدلالة المحدودة: لدينا نجاح وظيفي ظاهر للنشر atomic no-replace والتزامن على Android 15 emulator؛ لكن الاختبار الكامل لا يصبح ناجحاً حتى يثبت إغلاق descriptors، ويبقى `Os.link` EACCES عائق توافق مستقلاً يجب ألا نخفيه أو نحوله إلى نجاح.
+
+### 130.1 المتبقي حتى النشر
+
+- تشغيل CI جديد على إصلاح JNI لإثبات closeDirectory وإعادة اختباري renameat2، مع إبقاء نتيجة `Os.link` واضحة ومستقلة.
+- تحديد بديل نشر no-replace متوافق مع بيئات Android المستهدفة، اعتماداً على renameat2 حيث يدعم، ومعالجة unsupported errno صراحةً دون fallback إلى rename قابل للاستبدال. يلزم اختبار ABI/filesystem/device matrix أوسع من محاكي API 35 واحد.
+- بعد تثبيت primitive: اختبار البروتوكول الكامل على exact-source validation copy، بما فيه جميع مسارات الفشل والتنظيف وإعادة القراءة والمزامنة.
+- ما زالت بوابة الترحيل مغلقة إلى أن يُثبت OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس. ثم تأتي مطابقة المصدر الخاص، PluginCall، build/sign/upgrade verification من 2.0.39، وموافقة صريحة قبل النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

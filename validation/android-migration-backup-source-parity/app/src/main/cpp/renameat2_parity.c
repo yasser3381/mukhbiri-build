@@ -106,7 +106,7 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_unlinkAt(
     return saved;
 }
 
-JNIEXPORT jint JNICALL Java_dz_mukhiri_app_NoReplacePublicationProbe_closeDirectory(
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_closeDirectory(
         JNIEnv *env, jclass clazz, jint dirfd) {
     (void) env; (void) clazz;
     int result = close(dirfd);

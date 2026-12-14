@@ -513,4 +513,32 @@ public final class MigrationBackupSourceParityTest {
             removeTree(dir);
         }
     }
+
+    @Test
+    public void candidateExposesPublishedButUnconfirmedStateAfterReadbackFailure() throws Exception {
+        File dir = newDirectory();
+        String operationId = "50000000000000000000000000000001";
+        byte[] payload = new byte[] { 31, 32, 33, 34, 35, 36 };
+        try {
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, payload, file -> {
+                    throw new java.io.IOException("injected read-back EIO");
+                });
+                fail("post-publication read-back failure must be reported");
+            } catch (Renameat2DurablePublisherCandidate.PublishedButUnconfirmedException state) {
+                assertTrue("target must remain published after read-back failure", state.target().isFile());
+                assertArrayEquals("target must retain the complete published bytes", payload, readBytes(state.target()));
+                assertTrue("read-back failure must remain the primary cause",
+                    state.getCause() != null && state.getCause().getMessage().contains("injected read-back EIO"));
+            }
+            File confirmed = Renameat2DurablePublisherCandidate.confirmPublishedTarget(dir, operationId, payload);
+            assertArrayEquals("reconciliation must verify the published payload", payload, readBytes(confirmed));
+            File[] remaining = dir.listFiles();
+            assertTrue("no duplicate or temporary file may remain",
+                remaining != null && remaining.length == 1 && confirmed.equals(remaining[0]));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE readback_failure=EXPLICIT recovery=PASS no_replace=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
 }

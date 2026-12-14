@@ -83,7 +83,7 @@ public final class MigrationBackupSourceParityTest {
             assertTrue("lstat must still identify the dangling symlink",
                 MukhbiriMigrationBackupPlugin.isSymbolicLink(target));
         } finally {
-            try { Os.unlink(target.getAbsolutePath()); } catch (Exception ignored) {}
+            try { target.delete(); } catch (Exception ignored) {}
             removeTree(dir);
         }
     }

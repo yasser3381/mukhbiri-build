@@ -325,8 +325,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                     } finally {
                         java.util.Arrays.fill(result.readBack, (byte) 0);
                     }
-                } catch (ErrnoException error) {
-                    if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
+                } catch (NativeErrnoException error) {
+                    if (error.errno() == OsConstants.EEXIST) collisions.incrementAndGet();
                     else unexpected.compareAndSet(null, error);
                 } catch (Throwable error) {
                     unexpected.compareAndSet(null, error);
@@ -348,8 +348,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                     } finally {
                         java.util.Arrays.fill(result.readBack, (byte) 0);
                     }
-                } catch (ErrnoException error) {
-                    if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
+                } catch (NativeErrnoException error) {
+                    if (error.errno() == OsConstants.EEXIST) collisions.incrementAndGet();
                     else unexpected.compareAndSet(null, error);
                 } catch (Throwable error) {
                     unexpected.compareAndSet(null, error);

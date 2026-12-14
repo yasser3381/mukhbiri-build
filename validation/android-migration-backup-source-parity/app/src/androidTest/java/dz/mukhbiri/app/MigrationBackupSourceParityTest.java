@@ -22,7 +22,7 @@ import java.util.UUID;
 public final class MigrationBackupSourceParityTest {
     private File newDirectory() throws Exception {
         File dir = new File(
-            InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir(),
+            InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
             "migration-backup-source-parity-" + UUID.randomUUID()
         );
         assertTrue("test directory must be created", dir.mkdir());

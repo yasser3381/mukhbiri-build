@@ -20,6 +20,23 @@ android {
         }
     }
 
+    buildTypes {
+        debug {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DMIGRATION_BACKUP_TEST_HOOKS=ON'
+                }
+            }
+        }
+        release {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DMIGRATION_BACKUP_TEST_HOOKS=OFF'
+                }
+            }
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')

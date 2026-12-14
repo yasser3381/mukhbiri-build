@@ -948,3 +948,18 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 156.1 المتبقي حتى النشر
 
 لا يوجد إصدار إنتاجي جاهز أو موعد نشر مثبت. ما زالت البنود الحرجة: حسم توافق API28 عبر تشغيل فعلي؛ معالجة `Os.link EACCES` في exact source دون تعطيل الاختبار؛ تحويل candidate إلى native production API descriptor-relative مع read-back آمن عبر `openat/O_NOFOLLOW/fstat` وتغطية ABI؛ strict JSON/UTF-8 في المصدر الخاص؛ OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم؛ ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة؛ ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة. جميع الأعمال ما زالت في `yasser3381/mukhbiri-build`، فرع التحقق العام؛ لم يُعدّل المستودع الخاص ولم يُفعّل الترحيل.
+
+
+## 157. تضييق حزمة اختبار API28 بعد فشل تثبيت APK
+
+- بعد مراجعة workflow وسجل Run `49383999579`، تبين أن الاختبار المستهدف لا يحتاج بناء مكتبات native لكل معماريات Android؛ جهاز الاختبار نفسه `x86_64`. كانت مهمة CMake تبني arm64-v8a وarmeabi-v7a وx86 وx86_64، ثم حاول UTP تثبيت APK متعدد المكتبات على محاكي يعمل بمحاكاة CPU برمجية (TCG)، وانتهت خطوة التثبيت بـ `ShellCommandUnresponsiveException`.
+- لتقليل حجم وتعقيد APK لهذا الاختبار المحدد فقط، أضفت في `app/build.gradle` دعماً اختيارياً للخاصية `migrationBackupCompatAbi` بحيث تضبط `ndk.abiFilters` فقط عند تمريرها. لم أضع قيد ABI عاماً على باقي harness.
+- عدلت workflow API28 ليستخدم `-PmigrationBackupCompatAbi=x86_64` في كل من assembleDebug وconnectedDebugAndroidTest. يظل اختبار syscall نفسه كما هو، ولا يتغير مصدر native أو منطق النشر.
+- commit Gradle: `bfbe080b2ce6a19f59c4124f512ebc816dbc91ab`.
+- commit workflow: `401b782d34b9665fca034aa48cca9ec3a2b06e67`.
+- فُحصت runs المرتبطة بـ commit الأخير عبر GitHub Actions push event ولم يظهر run بعد لحظة الاستعلام. لذلك لا أقول إن البناء بدأ أو نجح؛ ننتظر ظهور تشغيل جديد على commit `401b782...`.
+- صفحة التشغيل المباشرة: https://github.com/yasser3381/mukhbiri-build/actions/workflows/android-migration-backup-renameat2-compat.yml
+
+### 157.1 حدود التغيير والمتبقي
+
+هذا تعديل خاص ببيئة اختبار API28 لتقليل APK إلى ABI المحاكي فقط؛ لا يثبت توافق syscall ولا يغير المنتج. عند ظهور run، يجب التأكد من نجاح assemble والتثبيت وظهور `RENAMEAT2_KERNEL_COMPAT PASS publish=PASS collision=EEXIST original_preserved=PASS`. إذا استمر فشل التثبيت، نحتاج تشخيص emulator/UTP مستقلاً بدلاً من تغيير native code بناءً على خطأ بيئي. بقية بوابات النشر المذكورة في القسم 156 ما زالت مفتوحة، ولا تعديل للمستودع الخاص أو تفعيل الترحيل.

@@ -223,3 +223,17 @@
 - لا تعيد قراءة live state/generation بعد إكمال النسخة وقبل commit، ولا ترفض بناءً على fencing token أو تغير الحالة خلال نافذة backup.
 - عقد التصميم نفسه يمنع auto-migration عند startup أو فتح صفحة الحساب، ويشترط قفل OS وإعادة قراءة الجيل ثم تأكيد المستخدم قبل commit. لذلك لا يكفي إضافة استدعاء للدالة إلى android-bridge أو زر UI الآن؛ ذلك سيكشف مساراً لم يستوفِ بعد شروط الأمان والتزامن.
 - القرار: إبقاء الدالة غير مكشوفة وغير مستدعاة، مع إبقاء integrationEnabled=false. قبل أي ربط، يلزم تصميم API مرحلي يفصل preview عن confirm/commit، ويضيف قفل Android أصلياً عبر FileChannel.lock() مع fencing/revalidation، ثم يختبر التنافس والانقطاع وإعادة المحاولة والاستعادة. لا نضع زر تأكيد ولا ننفذ migration في هذه المرحلة.
+
+
+## 116. إنشاء harness مستقل لبناء واختبار نسخة Android الخاصة نفسها
+
+- لتجنب نسبة نجاح harness NativeDirectoryOps إلى Java source مختلف، أضيف مشروع تحقق مستقل في validation/android-migration-backup-source-parity.
+- نُسخت إليه حرفياً ملفات المصدر الخاص من commit 26f05499fe51442a06b8baf4178504dadbd80792:
+  - MukhbiriMigrationBackupPlugin.java — Git blob SHA bec2ff14de2f1e9b45d3ba1e60b174f94743c683.
+  - MukhbiriOwnerSession.java — Git blob SHA ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2.
+- أضيف verify-source-parity.sh للتحقق من Git blob IDs قبل البناء، كي لا تنحرف نسخة الاختبار بصمت عن المصدر الذي نريد قياسه.
+- المشروع منفصل عن harness ذي NativeDirectoryOps ولا يستبدل ملفاته. يحتوي اختبار Android instrumentation أولياً للنشر الحصري دون استبدال، واكتشاف dangling symlink.
+- أضيف workflow مستقل: .github/workflows/android-migration-backup-source-parity.yml. يثبت Capacitor Android 6.1.2 وAndroid API 35، ويتحقق من المصدر ثم يبني Debug وRelease ويشغّل اختبارات instrumentation.
+- Commit إنشاء harness: 14b69ec50e424d94ddc1b36eacde97e2b51eb249.
+- Run **1** / ID **49291421214**، job **151659564296**، بدأ على commit الإنشاء. عند آخر poll اكتمل checkout وJava وGradle setup؛ تثبيت Capacitor Android ما زال in_progress. لم تبدأ بعد خطوة source hash verification أو build أو emulator tests.
+- هذه خطوة تحقق جديدة وليست نجاحاً بعد. لا APK إنتاجي، ولا تغيير في المصدر الخاص، ولا تعديل Keystore أو تفعيل migration.

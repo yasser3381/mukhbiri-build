@@ -2079,3 +2079,33 @@
 - لم يتغير `main)، ولم يحدث دمج PR أو تعديل لملف manifest أو workflow الإصدار.
 - لم يُمس Android Keystore أو alias الإنتاجي، ولم تُفعّل migration.
 - لا يوجد build إصدار أو signing أو نشر جديد؛ الإصدار المعلن ما زال `2.0.39`.
+
+
+## القسم 71 — معالجة OOM في nativeReadFileAt وإضافة اختبارات حقن الأعطال (14 ديسمبر 2026)
+
+### 71.1 التغيير المنفذ في فرع التحقق
+- commit: `ad619157cb0a84e641a50f9f1ea6bdb662213d32`.
+- الملفات:
+  - `validation/android-migration-backup-compile/app/src/main/cpp/renameat2_probe.c`
+  - `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/NativeDirectoryOps.java`
+  - `validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileOpsProbeTest.java`
+- مسار فشل `NewByteArray`: يلتقط JNI الاستثناء الأصلي المعلق، يمسح الحالة مؤقتاً لإغلاق descriptor، ثم يعيد رمي نفس Throwable. إذا فشل الإغلاق، يحاول إرفاق IOException كـ suppressed diagnostic؛ وأي فشل ثانوي أثناء إنشاء التشخيص يُمسح ولا يستبدل OOM الأصلي.
+- مسار فشل `malloc`: يفحص نتيجة `close_read_fd` مرة واحدة، ويحافظ على نوع OutOfMemoryError ويضمّن `close_errno` في الرسالة عند وجود خطأ.
+- أضيفت نقاط fault injection أحادية الاستخدام لمحاكاة فشل byte-array allocation وفشل native allocation. واجهة Java تعرض setters خاصة بالاختبار فقط.
+- أضيف اختباران:
+  1. يحاكي فشل NewByteArray مع close failure، ويتحقق من نوع OOM، وبقاء الرسالة الأصلية، وإضافة IOException ثانوية، واستعادة fd baseline.
+  2. يحاكي فشل malloc مع close failure، ويتحقق من نوع OOM ووجود close_errno واستعادة fd baseline.
+- الاختبارات تعيد نقاط الحقن إلى الصفر في finally.
+
+### 71.2 CI
+- Android compile + instrumentation: [Run 49182314929](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314929) — بدأ على commit `ad619157cb0a84e641a50f9f1ea6bdb662213d32`؛ ما زال in_progress عند كتابة هذا القسم.
+- Directory filesystem probe: [Run 49182314972](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314972) — بدأ على commit نفسه؛ ما زال in_progress عند كتابة هذا القسم.
+- لا يُسجل نجاح معالجة OOM قبل اكتمال التشغيلين وفحص نتائج Gradle وInstrumentation.
+
+### 71.3 مراجعة السلامة والحدود
+- لم يُعدّل مستودع التطبيق الخاص `mukhbiri` أو فرع التطوير الأمني.
+- لم يتغير main أو PR أو manifest أو release workflow.
+- لم يُمس Keystore الإنتاجي ولم تُفعّل migration.
+- هذا التغيير خاص بمختبر التحقق العام؛ لا يثبت بعد دمج التنفيذ في التطبيق أو packaging داخل APK.
+- الخطوة التالية: حسم التشغيلين أعلاه. إذا نجحا، أضف APK packaging وفحص ELF لكل ABI، ثم ابدأ تصميم نقل التنفيذ إلى المصدر الخاص مع مراعاة Gradle/NDK وCapacitor post-sync واختبار PluginCall الفعلي.
+- الإصدار المعلن ما زال `2.0.39`، ولا يوجد نشر جديد.

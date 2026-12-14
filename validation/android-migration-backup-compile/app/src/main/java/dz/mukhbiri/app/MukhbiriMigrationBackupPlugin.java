@@ -524,13 +524,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
-    // Test-only synchronization point used to simulate replacement of the directory path
-    // after its descriptor has been opened. Production callers leave this null.
-    private static volatile Runnable directoryOpenedHookForTest;
-    static void setDirectoryOpenedHookForTest(Runnable hook) {
-        directoryOpenedHookForTest = hook;
-    }
-
     /**
      * Publishes and verifies through one pinned directory descriptor. The absolute path
      * is used only to open the trusted app-private anchor; all child operations are *at.
@@ -553,8 +546,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         byte[] readBack = null;
         Exception primaryError = null;
         try {
-            Runnable hook = directoryOpenedHookForTest;
-            if (hook != null) hook.run();
+            MigrationBackupDirectoryOpenObserver.onDirectoryOpened();
 
             try (NativeDirectoryOps.FileHandle file = directory.createFile(temporaryName, 0600)) {
                 file.writeFully(bytes);

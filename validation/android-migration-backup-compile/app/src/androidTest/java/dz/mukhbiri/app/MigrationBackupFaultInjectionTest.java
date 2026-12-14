@@ -44,13 +44,13 @@ public final class MigrationBackupFaultInjectionTest {
 
     @Before
     public void setUp() throws Exception {
-        NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
-        NativeDirectoryOps.setWriteChunkLimitForTest(0);
-        NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
-        NativeDirectoryOps.setFileCloseErrnoForTest(0);
-        NativeDirectoryOps.setReadCloseErrnoForTest(0);
-        NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(0);
+        NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(0);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, 0);
+        NativeDirectoryOpsTestHooks.setFileCloseErrnoForTest(0);
+        NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(0);
+        NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(false, false);
         File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir();
         root = new File(cache, "migration-fault-injection-" + UUID.randomUUID());
@@ -59,13 +59,13 @@ public final class MigrationBackupFaultInjectionTest {
 
     @After
     public void tearDown() {
-        NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
-        NativeDirectoryOps.setWriteChunkLimitForTest(0);
-        NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
-        NativeDirectoryOps.setFileCloseErrnoForTest(0);
-        NativeDirectoryOps.setReadCloseErrnoForTest(0);
-        NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(0);
+        NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(0);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, 0);
+        NativeDirectoryOpsTestHooks.setFileCloseErrnoForTest(0);
+        NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(0);
+        NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(false, false);
         if (root != null && root.exists()) deleteTree(root);
     }
 
@@ -132,12 +132,12 @@ public final class MigrationBackupFaultInjectionTest {
     private void assertIntegratedPrePublicationFailure(boolean failClose) throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         if (failClose) {
-            NativeDirectoryOps.setFileCloseErrnoForTest(OsConstants.EIO);
+            NativeDirectoryOpsTestHooks.setFileCloseErrnoForTest(OsConstants.EIO);
         } else {
-            NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, OsConstants.EIO, 0);
+            NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, OsConstants.EIO, 0);
         }
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
@@ -149,18 +149,18 @@ public final class MigrationBackupFaultInjectionTest {
         assertFalse("pre-publication failure must not create target", target.exists());
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after pre-publication failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must close after pre-publication failure",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedDirectoryFsyncFailureRetainsTargetAndClosesDescriptors() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                     root, operationId, payload);
@@ -172,9 +172,9 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("published bytes must remain intact", payload, readAll(target));
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after fsync failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must already be closed before directory fsync",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     private void assertNoTemporaryFiles() {
@@ -190,9 +190,9 @@ public final class MigrationBackupFaultInjectionTest {
     public void integratedPublicationHandlesRepeatedShortWritesAndPreservesExactBytes() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setWriteChunkLimitForTest(2);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(2);
         MukhbiriMigrationBackupPlugin.PublicationResult result =
                 MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                         root, operationId, payload);
@@ -201,9 +201,9 @@ public final class MigrationBackupFaultInjectionTest {
             assertArrayEquals("short-write loop must preserve exact bytes", payload, result.readBack);
             assertArrayEquals("stored bytes must match the original payload", payload, readAll(target));
             assertEquals("directory descriptor must close after short writes",
-                    directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                    directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
             assertEquals("file descriptor must close after short writes",
-                    filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                    filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             assertNoTemporaryFiles();
         } finally {
             java.util.Arrays.fill(result.readBack, (byte) 0);
@@ -214,9 +214,9 @@ public final class MigrationBackupFaultInjectionTest {
     public void integratedWriteFailureCleansTempAndClosesDescriptors() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setFileFaultsForTest(OsConstants.EIO, 0, 0, 0, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(OsConstants.EIO, 0, 0, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                     root, operationId, payload);
@@ -228,9 +228,9 @@ public final class MigrationBackupFaultInjectionTest {
         assertFalse("write error must not publish the target", target.exists());
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after write failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must close after write failure",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
@@ -242,8 +242,8 @@ public final class MigrationBackupFaultInjectionTest {
             output.write(original);
             output.flush();
         }
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                     root, operationId, payload);
@@ -255,9 +255,9 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("existing target bytes must never be replaced", original, readAll(target));
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after collision",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must close after collision",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
@@ -266,7 +266,7 @@ public final class MigrationBackupFaultInjectionTest {
         File expectedTarget = new File(root,
                 "daily-report-migration-" + operationId + ".mgbak");
 
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, OsConstants.EIO);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, OsConstants.EIO);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                     root, operationId, payload);
@@ -307,10 +307,10 @@ public final class MigrationBackupFaultInjectionTest {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         String targetName = "daily-report-migration-" + operationId + ".mgbak";
         File movedRoot = new File(root.getParentFile(), root.getName() + "-pinned");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
 
-        MukhbiriMigrationBackupPlugin.setDirectoryOpenedHookForTest(() -> {
+        MigrationBackupDirectoryOpenObserver.setHookForTest(() -> {
             try {
                 Os.rename(root.getAbsolutePath(), movedRoot.getAbsolutePath());
                 Os.mkdir(root.getAbsolutePath(), 0700);
@@ -324,7 +324,7 @@ public final class MigrationBackupFaultInjectionTest {
             result = MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                     root, operationId, payload);
         } finally {
-            MukhbiriMigrationBackupPlugin.setDirectoryOpenedHookForTest(null);
+            MigrationBackupDirectoryOpenObserver.setHookForTest(null);
         }
 
         try {
@@ -335,9 +335,9 @@ public final class MigrationBackupFaultInjectionTest {
             assertArrayEquals("read-back must use the pinned directory descriptor",
                     payload, result.readBack);
             assertEquals("directory descriptor must be released",
-                    directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                    directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
             assertEquals("file descriptor must be released",
-                    filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                    filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
         } finally {
             java.util.Arrays.fill(result.readBack, (byte) 0);
             deleteTree(movedRoot);
@@ -348,11 +348,11 @@ public final class MigrationBackupFaultInjectionTest {
     public void integratedPublicationRetriesShortWritesAndEintrAndPreservesBytes() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
 
-        NativeDirectoryOps.setWriteChunkLimitForTest(7);
-        NativeDirectoryOps.setFileFaultsForTest(0, 0, 3, 0, 0);
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(7);
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 3, 0, 0);
         MukhbiriMigrationBackupPlugin.PublicationResult result =
                 MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
                         root, operationId, payload);
@@ -361,9 +361,9 @@ public final class MigrationBackupFaultInjectionTest {
             assertTrue("integrated publication must create the final target", target.isFile());
             assertArrayEquals("published target must preserve exact bytes", payload, readAll(target));
             assertEquals("directory descriptor must be released", directoriesBefore,
-                    NativeDirectoryOps.openHandleCountForTest());
+                    NativeDirectoryOpsTestHooks.openHandleCountForTest());
             assertEquals("file descriptor must be released", filesBefore,
-                    NativeDirectoryOps.openFileHandleCountForTest());
+                    NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             assertNoTemporaryFiles();
         } finally {
             java.util.Arrays.fill(result.readBack, (byte) 0);
@@ -374,9 +374,9 @@ public final class MigrationBackupFaultInjectionTest {
     public void integratedReadBackFailureRetainsPublishedTargetAndClosesDirectory() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setReadCloseErrnoForTest(OsConstants.EIO);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(OsConstants.EIO);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
@@ -388,19 +388,19 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("read-back failure must not mutate published bytes", payload, readAll(target));
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after read-back failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must already be closed before read-back",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedReadBackFailureRemainsPrimaryWhenDirectoryCloseAlsoFails() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setReadCloseErrnoForTest(OsConstants.EIO);
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(OsConstants.EIO);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
@@ -418,18 +418,18 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("published target bytes must remain unchanged", payload, readAll(target));
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close despite reported close errno",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must be closed before read-back",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
         @Test
     public void integratedDirectorySyncRetriesEintrAndCompletesPublication() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectorySyncEintrCountForTest(2);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(2);
 
         MukhbiriMigrationBackupPlugin.PublicationResult result =
                 MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
@@ -438,9 +438,9 @@ public final class MigrationBackupFaultInjectionTest {
             assertTrue("publication must complete after retryable directory fsync EINTR", target.isFile());
             assertArrayEquals("read-back must match after directory fsync retry", payload, result.readBack);
             assertEquals("directory descriptor must close after successful publication",
-                    directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                    directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
             assertEquals("file descriptor must close after successful publication",
-                    filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                    filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
         } finally {
             java.util.Arrays.fill(result.readBack, (byte) 0);
         }
@@ -452,9 +452,9 @@ public final class MigrationBackupFaultInjectionTest {
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
         byte[] original = new byte[] { 0x31, 0x42, 0x53 };
         try (FileOutputStream output = new FileOutputStream(target)) { output.write(original); }
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, OsConstants.EIO);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, OsConstants.EIO);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("injected renameat2 errno must be surfaced");
@@ -463,17 +463,17 @@ public final class MigrationBackupFaultInjectionTest {
         }
         assertArrayEquals("existing final target must remain byte-for-byte intact", original, readAll(target));
         assertNoTemporaryFiles();
-        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals(directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedDirectorySyncFailureRetainsPublishedTargetAndClosesDirectory() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("injected directory fsync errno must be surfaced");
@@ -483,17 +483,17 @@ public final class MigrationBackupFaultInjectionTest {
         assertTrue("directory fsync failure must retain the published target", target.isFile());
         assertArrayEquals(payload, readAll(target));
         assertNoTemporaryFiles();
-        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals(directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedDirectorySyncFailureRemainsPrimaryWhenDirectoryCloseAlsoFails() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, OsConstants.EIO, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, OsConstants.EIO, 0);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("combined directory fsync and close failures must be surfaced");
@@ -508,17 +508,17 @@ public final class MigrationBackupFaultInjectionTest {
         assertTrue("published target must remain after directory fsync/close failures", target.isFile());
         assertArrayEquals("published target bytes must remain intact", payload, readAll(target));
         assertNoTemporaryFiles();
-        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals(directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedFileCloseFailureStopsBeforeRenameAndClosesHandles() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setFileCloseErrnoForTest(OsConstants.EIO);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setFileCloseErrnoForTest(OsConstants.EIO);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("injected file close failure must be surfaced before publication");
@@ -527,17 +527,17 @@ public final class MigrationBackupFaultInjectionTest {
         }
         assertFalse("file close failure must prevent publication", target.exists());
         assertNoTemporaryFiles();
-        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals(directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedDirectoryCloseFailureSurfacesButRetainsPublishedTarget() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("injected directory close failure must be surfaced");
@@ -546,18 +546,18 @@ public final class MigrationBackupFaultInjectionTest {
         }
         assertTrue("directory close failure must not delete the published target", target.isFile());
         assertArrayEquals(payload, readAll(target));
-        assertEquals(directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals(filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+        assertEquals(directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
+        assertEquals(filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedPartialWriteFailureCleansTemporaryAndClosesDescriptors() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setWriteChunkLimitForTest(7);
-        NativeDirectoryOps.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, 0);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(7);
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, 0);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
@@ -569,19 +569,19 @@ public final class MigrationBackupFaultInjectionTest {
         assertFalse("partial write must never publish the final target", target.exists());
         assertNoTemporaryFiles();
         assertEquals("directory descriptor must close after partial write failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must close after partial write failure",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test
     public void integratedPartialWriteAndUnlinkFailureLeavesTempVisibleAndReportsCleanupError() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setWriteChunkLimitForTest(7);
-        NativeDirectoryOps.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, OsConstants.EACCES);
+        int directoriesBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        int filesBefore = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(7);
+        NativeDirectoryOpsTestHooks.setFileFaultsForTest(OsConstants.EIO, 13, 0, 0, OsConstants.EACCES);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
@@ -608,9 +608,9 @@ public final class MigrationBackupFaultInjectionTest {
         assertArrayEquals("the temporary entry must contain the exact written payload prefix",
                 expectedPartial, readAll(leftovers[0]));
         assertEquals("directory descriptor must close after unlink failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
+                directoriesBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("file descriptor must close after unlink failure",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
+                filesBefore, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
     }
 
     @Test

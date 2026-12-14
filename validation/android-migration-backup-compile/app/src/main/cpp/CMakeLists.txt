@@ -27,4 +27,8 @@ message(STATUS "MIGRATION_BACKUP_CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
 
 add_library(migration_noreplace_probe SHARED renameat2_probe.c)
 
+if(MIGRATION_BACKUP_TEST_HOOKS)
+    target_compile_definitions(migration_noreplace_probe PRIVATE MIGRATION_BACKUP_TEST_HOOKS=1)
+endif()
+
 target_compile_options(migration_noreplace_probe PRIVATE -Wall -Wextra -Werror)

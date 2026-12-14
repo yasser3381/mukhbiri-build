@@ -7,7 +7,10 @@ on:
     paths:
       - "validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/**"
       - "validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/**"
+      - "validation/android-migration-backup-compile/app/src/debug/java/dz/mukhbiri/app/**"
+      - "validation/android-migration-backup-compile/app/src/release/java/dz/mukhbiri/app/**"
       - "validation/android-migration-backup-compile/app/src/main/cpp/**"
+      - "validation/android-migration-backup-compile/verify-release-no-test-hooks.sh"
       - "validation/android-migration-backup-compile/app/build.gradle"
       - "validation/android-migration-backup-compile/build.gradle"
       - "validation/android-migration-backup-compile/settings.gradle"
@@ -77,6 +80,9 @@ jobs:
             rm -f "$log_file"
             exit "$build_status"
           done
+      - name: Verify Release APK excludes test-only Java and native hooks
+        working-directory: validation/android-migration-backup-compile
+        run: bash verify-release-no-test-hooks.sh
       - name: Enable KVM when available or select supported TCG fallback
         shell: bash
         run: |

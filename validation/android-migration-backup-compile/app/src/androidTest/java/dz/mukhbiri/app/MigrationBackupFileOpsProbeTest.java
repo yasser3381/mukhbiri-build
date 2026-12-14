@@ -48,25 +48,25 @@ public final class MigrationBackupFileOpsProbeTest {
         File anchor = new File(context.getCacheDir(), "file-ops-" + UUID.randomUUID());
         assertTrue(anchor.mkdir());
         int fdBaseline = fdCount();
-        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        int ownedBaseline = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         try (NativeDirectoryOps.DirectoryHandle root =
                      NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
             byte[] expected = new byte[8193];
             for (int i = 0; i < expected.length; i++) expected[i] = (byte) (i * 31 + 7);
-            NativeDirectoryOps.setWriteChunkLimitForTest(7);
+            NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(7);
             try (NativeDirectoryOps.FileHandle file = root.createFile("payload.bin", 0600)) {
-                assertEquals(ownedBaseline + 1, NativeDirectoryOps.openFileHandleCountForTest());
+                assertEquals(ownedBaseline + 1, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
                 file.writeFully(expected);
                 file.sync();
             } finally {
-                NativeDirectoryOps.setWriteChunkLimitForTest(0);
+                NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(0);
             }
             assertEquals("file handle count must return to baseline",
-                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                    ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             assertArrayEquals("short-write loop must preserve every byte",
                     expected, root.readFile("payload.bin"));
             int fdWithRootOpen = fdCount();
-            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(5);
             try {
                 root.readFile("payload.bin");
                 throw new AssertionError("read descriptor close failure must be surfaced");
@@ -75,18 +75,18 @@ public final class MigrationBackupFileOpsProbeTest {
                         expectedReadCloseFailure.getMessage().contains("close read fd failed")
                                 && expectedReadCloseFailure.getMessage().contains("errno=5"));
             } finally {
-                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+                NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(0);
             }
             assertEquals("read descriptor must be released even when close error is reported",
                     fdWithRootOpen, fdCount());
             assertArrayEquals("one-shot read-close fault must not affect the next read",
                     expected, root.readFile("payload.bin"));
             try (NativeDirectoryOps.FileHandle retried = root.createFile("eintr.bin", 0600)) {
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 1, 0, 0);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 1, 0, 0);
                 try {
                     retried.writeFully(new byte[] {4, 5, 6, 7});
                 } finally {
-                    NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
+                    NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
                 }
                 retried.sync();
             }
@@ -95,41 +95,41 @@ public final class MigrationBackupFileOpsProbeTest {
             root.unlinkFile("eintr.bin");
             try (NativeDirectoryOps.FileHandle syncRetried =
                          root.createFile("sync-eintr.bin", 0600)) {
-                NativeDirectoryOps.setFileSyncEintrCountForTest(1);
+                NativeDirectoryOpsTestHooks.setFileSyncEintrCountForTest(1);
                 try {
                     syncRetried.sync();
                 } finally {
-                    NativeDirectoryOps.setFileSyncEintrCountForTest(0);
+                    NativeDirectoryOpsTestHooks.setFileSyncEintrCountForTest(0);
                 }
             }
             assertEquals("fsync must retry after EINTR and complete the sync",
                     0, root.readFile("sync-eintr.bin").length);
             root.unlinkFile("sync-eintr.bin");
             try (NativeDirectoryOps.FileHandle partial = root.createFile("partial.bin", 0600)) {
-                NativeDirectoryOps.setWriteChunkLimitForTest(2);
-                NativeDirectoryOps.setFileFaultsForTest(5, 2, 0, 0, 0);
+                NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(2);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(5, 2, 0, 0, 0);
                 try {
                     partial.writeFully(new byte[] {9, 8, 7, 6, 5, 4});
                     throw new AssertionError("EIO after a partial write must be reported");
                 } catch (IOException expectedPartialFailure) {
                     assertTrue(expectedPartialFailure.getMessage().contains("errno=5"));
                 } finally {
-                    NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
-                    NativeDirectoryOps.setWriteChunkLimitForTest(0);
+                    NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
+                    NativeDirectoryOpsTestHooks.setWriteChunkLimitForTest(0);
                 }
             }
             assertArrayEquals("partial failure must leave only the bytes already written",
                     new byte[] {9, 8}, root.readFile("partial.bin"));
             root.unlinkFile("partial.bin");
             try (NativeDirectoryOps.FileHandle faulted = root.createFile("faulted.bin", 0600)) {
-                NativeDirectoryOps.setFileFaultsForTest(5, 0, 0, 0, 0);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(5, 0, 0, 0, 0);
                 try {
                     faulted.writeFully(new byte[] {1, 2, 3});
                     throw new AssertionError("injected write EIO must be reported");
                 } catch (IOException expectedWriteFailure) {
                     assertTrue(expectedWriteFailure.getMessage().contains("errno=5"));
                 }
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 5, 0);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 5, 0);
                 try {
                     faulted.sync();
                     throw new AssertionError("injected fsync EIO must be reported");
@@ -137,16 +137,16 @@ public final class MigrationBackupFileOpsProbeTest {
                     assertTrue(expectedSyncFailure.getMessage().contains("errno=5"));
                 }
             } finally {
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
             }
-            NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 5);
+            NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 5);
             try {
                 root.unlinkFile("faulted.bin");
                 throw new AssertionError("injected unlink EIO must be reported");
             } catch (IOException expectedUnlinkFailure) {
                 assertTrue(expectedUnlinkFailure.getMessage().contains("errno=5"));
             } finally {
-                NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
+                NativeDirectoryOpsTestHooks.setFileFaultsForTest(0, 0, 0, 0, 0);
             }
             assertTrue("failed unlink must leave the entry available for retry",
                     root.entryExists("faulted.bin"));
@@ -188,7 +188,7 @@ public final class MigrationBackupFileOpsProbeTest {
             root.sync();
         }
         assertEquals("all native file handles must be released",
-                ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
         assertEquals("kernel descriptor count must return to baseline",
                 fdBaseline, fdCount());
         assertTrue(anchor.delete());
@@ -203,11 +203,11 @@ public final class MigrationBackupFileOpsProbeTest {
         File anchor = new File(context.getCacheDir(), "create-close-" + UUID.randomUUID());
         assertTrue(anchor.mkdir());
         int fdBaseline = fdCount();
-        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        int ownedBaseline = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         try (NativeDirectoryOps.DirectoryHandle root =
                      NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
             int fdWithRootOpen = fdCount();
-            NativeDirectoryOps.setCreateFileFaultsForTest(5, 5, false);
+            NativeDirectoryOpsTestHooks.setCreateFileFaultsForTest(5, 5, false);
             try {
                 root.createFile("fstat-close.bin", 0600);
                 throw new AssertionError("injected fstat and close errors must be surfaced");
@@ -216,16 +216,16 @@ public final class MigrationBackupFileOpsProbeTest {
                 assertTrue(expected.getMessage().contains("errno=5"));
                 assertTrue(expected.getMessage().contains("close_errno=5"));
             } finally {
-                NativeDirectoryOps.setCreateFileFaultsForTest(0, 0, false);
+                NativeDirectoryOpsTestHooks.setCreateFileFaultsForTest(0, 0, false);
             }
             assertEquals("failed create must not leak an owned file handle",
-                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                    ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             assertEquals("failed create must release its kernel descriptor",
                     fdWithRootOpen, fdCount());
             assertTrue("failed fstat must remove the newly-created entry",
                     !root.entryExists("fstat-close.bin"));
 
-            NativeDirectoryOps.setCreateFileFaultsForTest(0, 5, true);
+            NativeDirectoryOpsTestHooks.setCreateFileFaultsForTest(0, 5, true);
             try {
                 root.createFile("non-regular-close.bin", 0600);
                 throw new AssertionError("non-regular rejection and close error must be surfaced");
@@ -234,17 +234,17 @@ public final class MigrationBackupFileOpsProbeTest {
                 assertTrue(expected.getMessage().contains("errno=22"));
                 assertTrue(expected.getMessage().contains("close_errno=5"));
             } finally {
-                NativeDirectoryOps.setCreateFileFaultsForTest(0, 0, false);
+                NativeDirectoryOpsTestHooks.setCreateFileFaultsForTest(0, 0, false);
             }
             assertEquals("non-regular rejection must not leak an owned handle",
-                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                    ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             assertEquals("non-regular rejection must release its kernel descriptor",
                     fdWithRootOpen, fdCount());
             assertTrue("rejected entry must be removed",
                     !root.entryExists("non-regular-close.bin"));
         }
         assertEquals("all native file handles must return to baseline",
-                ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
         assertEquals("all kernel descriptors must return to baseline",
                 fdBaseline, fdCount());
         assertTrue(anchor.delete());
@@ -257,15 +257,15 @@ public final class MigrationBackupFileOpsProbeTest {
         File anchor = new File(context.getCacheDir(), "read-byte-array-oom-" + UUID.randomUUID());
         assertTrue(anchor.mkdir());
         int fdBaseline = fdCount();
-        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        int ownedBaseline = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         try (NativeDirectoryOps.DirectoryHandle root =
                      NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
             try (NativeDirectoryOps.FileHandle file = root.createFile("payload.bin", 0600)) {
                 file.writeFully(new byte[] {1, 2, 3, 4});
             }
             int fdWithRootOpen = fdCount();
-            NativeDirectoryOps.setReadAllocationFaultsForTest(true, false);
-            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(true, false);
+            NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(5);
             try {
                 root.readFile("payload.bin");
                 throw new AssertionError("injected NewByteArray OOM must be thrown");
@@ -275,12 +275,12 @@ public final class MigrationBackupFileOpsProbeTest {
                 assertTrue(expected.getSuppressed()[0] instanceof IOException);
                 assertTrue(expected.getSuppressed()[0].getMessage().contains("close read fd failed"));
             } finally {
-                NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
-                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+                NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(false, false);
+                NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(0);
             }
             assertEquals("byte-array OOM must release read descriptor", fdWithRootOpen, fdCount());
             assertEquals("byte-array OOM must not change owned file handles",
-                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                    ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             root.unlinkFile("payload.bin");
         }
         assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());
@@ -293,15 +293,15 @@ public final class MigrationBackupFileOpsProbeTest {
         File anchor = new File(context.getCacheDir(), "read-native-oom-" + UUID.randomUUID());
         assertTrue(anchor.mkdir());
         int fdBaseline = fdCount();
-        int ownedBaseline = NativeDirectoryOps.openFileHandleCountForTest();
+        int ownedBaseline = NativeDirectoryOpsTestHooks.openFileHandleCountForTest();
         try (NativeDirectoryOps.DirectoryHandle root =
                      NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
             try (NativeDirectoryOps.FileHandle file = root.createFile("payload.bin", 0600)) {
                 file.writeFully(new byte[] {1, 2, 3, 4});
             }
             int fdWithRootOpen = fdCount();
-            NativeDirectoryOps.setReadAllocationFaultsForTest(false, true);
-            NativeDirectoryOps.setReadCloseErrnoForTest(5);
+            NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(false, true);
+            NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(5);
             try {
                 root.readFile("payload.bin");
                 throw new AssertionError("injected malloc OOM must be thrown");
@@ -309,12 +309,12 @@ public final class MigrationBackupFileOpsProbeTest {
                 assertTrue(expected.getMessage().contains("file read allocation failed"));
                 assertTrue(expected.getMessage().contains("close_errno=5"));
             } finally {
-                NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
-                NativeDirectoryOps.setReadCloseErrnoForTest(0);
+                NativeDirectoryOpsTestHooks.setReadAllocationFaultsForTest(false, false);
+                NativeDirectoryOpsTestHooks.setReadCloseErrnoForTest(0);
             }
             assertEquals("native-buffer OOM must release read descriptor", fdWithRootOpen, fdCount());
             assertEquals("native-buffer OOM must not change owned file handles",
-                    ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+                    ownedBaseline, NativeDirectoryOpsTestHooks.openFileHandleCountForTest());
             root.unlinkFile("payload.bin");
         }
         assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());

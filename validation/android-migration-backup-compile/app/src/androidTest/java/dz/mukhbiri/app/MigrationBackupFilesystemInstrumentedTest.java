@@ -40,8 +40,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
 
     @Before
     public void setUp() {
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
-        NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, 0);
+        NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(0);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         directory = new File(context.getCacheDir(), "migration-backup-test-" + UUID.randomUUID());
         assertTrue("test directory must be created", directory.mkdirs());
@@ -54,8 +54,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                 deleteTree(directory);
             }
         } finally {
-            NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
-            NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
+            NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, 0, 0);
+            NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(0);
         }
     }
 
@@ -80,8 +80,8 @@ public final class MigrationBackupFilesystemInstrumentedTest {
 
     @Test
     public void syncDirectorySurfacesDirectoryFsyncFailure() throws Exception {
-        int openedBefore = NativeDirectoryOps.openHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
+        int openedBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.syncDirectory(directory);
             fail("directory fsync failure must be surfaced");
@@ -89,13 +89,13 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             assertTrue(expected.getMessage().contains("fsync directory failed"));
         }
         assertEquals("directory descriptor must close after fsync failure",
-                openedBefore, NativeDirectoryOps.openHandleCountForTest());
+                openedBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
     }
 
     @Test
     public void syncDirectorySurfacesDirectoryCloseFailure() throws Exception {
-        int openedBefore = NativeDirectoryOps.openHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
+        int openedBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
         try {
             MukhbiriMigrationBackupPlugin.syncDirectory(directory);
             fail("directory close failure must be surfaced");
@@ -103,13 +103,13 @@ public final class MigrationBackupFilesystemInstrumentedTest {
             assertTrue(expected.getMessage().contains("close directory failed"));
         }
         assertEquals("directory descriptor must be closed even when close reports failure",
-                openedBefore, NativeDirectoryOps.openHandleCountForTest());
+                openedBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
     }
 
     @Test
     public void syncDirectoryKeepsFsyncFailurePrimaryWhenCloseAlsoFails() throws Exception {
-        int openedBefore = NativeDirectoryOps.openHandleCountForTest();
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, OsConstants.EIO, 0);
+        int openedBefore = NativeDirectoryOpsTestHooks.openHandleCountForTest();
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, OsConstants.EIO, 0);
         try {
             MukhbiriMigrationBackupPlugin.syncDirectory(directory);
             fail("combined directory fsync and close failures must be surfaced");
@@ -122,7 +122,7 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                     expected.getSuppressed()[0].getMessage().contains("close directory failed"));
         }
         assertEquals("directory descriptor must close after combined failures",
-                openedBefore, NativeDirectoryOps.openHandleCountForTest());
+                openedBefore, NativeDirectoryOpsTestHooks.openHandleCountForTest());
     }
 
     @Test
@@ -268,7 +268,7 @@ public final class MigrationBackupFilesystemInstrumentedTest {
         File parent = new File(directory, "backup-parent-fsync-retry");
         assertTrue(parent.mkdir());
 
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
             fail("first parent directory fsync failure must be surfaced");
@@ -279,7 +279,7 @@ public final class MigrationBackupFilesystemInstrumentedTest {
         File backupDirectory = new File(parent, "mukhbiri-migration-backups");
         assertTrue("created directory remains available for a safe retry", backupDirectory.isDirectory());
 
-        NativeDirectoryOps.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
+        NativeDirectoryOpsTestHooks.setDirectoryFaultsForTest(OsConstants.EIO, 0, 0);
         try {
             MukhbiriMigrationBackupPlugin.ensureBackupDirectory(parent);
             fail("EEXIST retry must fsync the parent again rather than skip durability");

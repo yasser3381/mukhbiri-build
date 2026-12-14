@@ -4,7 +4,9 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <stdint.h>
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 #include <stdatomic.h>
+#endif
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -16,6 +18,7 @@
 #error "The Android NDK headers do not expose __NR_renameat2 for this ABI"
 #endif
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 static atomic_int open_directory_handles = ATOMIC_VAR_INIT(0);
 static atomic_int next_directory_sync_eintr_count = ATOMIC_VAR_INIT(0);
 static atomic_int next_directory_sync_errno = ATOMIC_VAR_INIT(0);
@@ -25,6 +28,7 @@ static atomic_int next_create_fstat_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_create_close_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_create_non_regular = ATOMIC_VAR_INIT(0);
 static atomic_int next_renameat_errno = ATOMIC_VAR_INIT(0);
+#endif
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -90,7 +94,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenTrustedDirectory(
     int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_path, path);
-    if (fd >= 0) atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
+    if (fd >= 0) {
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+        atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
+#endif
+    }
     return fd < 0 ? -saved : fd;
 }
 
@@ -109,7 +117,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenChild(
                        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     int saved = child < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
-    if (child >= 0) atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
+    if (child >= 0) {
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+        atomic_fetch_add_explicit(&open_directory_handles, 1, memory_order_relaxed);
+#endif
+    }
     return child < 0 ? -saved : child;
 }
 
@@ -148,9 +160,14 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
         (*env)->ReleaseStringUTFChars(env, java_source, source);
         return -EINVAL;
     }
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected_error = atomic_exchange_explicit(&next_renameat_errno, 0, memory_order_acq_rel);
     long result = injected_error != 0 ? -1 : syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE);
     int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
+#else
+    long result = syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE);
+    int saved = result == 0 ? 0 : errno;
+#endif
     (*env)->ReleaseStringUTFChars(env, java_target, target);
     (*env)->ReleaseStringUTFChars(env, java_source, source);
     return saved == 0 ? 0 : -saved;
@@ -175,8 +192,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeEntryExistsAt(
     return saved == ENOENT ? 0 : -saved;
 }
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectorySyncEintrCountForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetDirectorySyncEintrCountForTest(
         JNIEnv *env, jclass clazz, jint count) {
     (void) env;
     (void) clazz;
@@ -185,24 +203,26 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectorySyncEintrCountForTest(
 }
 
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetDirectoryFaultsForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetDirectoryFaultsForTest(
         JNIEnv *env, jclass clazz, jint sync_error, jint close_error, jint rename_error) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_directory_sync_errno, sync_error > 0 ? sync_error : 0, memory_order_release);
     atomic_store_explicit(&next_directory_close_errno, close_error > 0 ? close_error : 0, memory_order_release);
     atomic_store_explicit(&next_renameat_errno, rename_error > 0 ? rename_error : 0, memory_order_release);
 }
+#endif
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
+    int result;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected_error = atomic_exchange_explicit(&next_directory_sync_errno, 0, memory_order_acq_rel);
     if (injected_error != 0) return -injected_error;
     int simulated_eintr = atomic_exchange_explicit(
             &next_directory_sync_eintr_count, 0, memory_order_acq_rel);
-    int result;
     do {
         if (simulated_eintr > 0) {
             simulated_eintr--;
@@ -212,6 +232,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
             result = fsync(dir_fd);
         }
     } while (result < 0 && errno == EINTR);
+#else
+    do {
+        result = fsync(dir_fd);
+    } while (result < 0 && errno == EINTR);
+#endif
     return result == 0 ? 0 : -errno;
 }
 
@@ -220,23 +245,29 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseDirectory(
         JNIEnv *env, jclass clazz, jint dir_fd) {
     (void) env;
     (void) clazz;
-    int injected_error = atomic_exchange_explicit(&next_directory_close_errno, 0, memory_order_acq_rel);
     int result = close(dir_fd);
-    int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
+    int saved = result == 0 ? 0 : errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    int injected_error = atomic_exchange_explicit(&next_directory_close_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) saved = injected_error;
     atomic_fetch_sub_explicit(&open_directory_handles, 1, memory_order_relaxed);
+#endif
     return saved == 0 ? 0 : -saved;
 }
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT jint JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenDirectoryHandleCount(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeOpenDirectoryHandleCount(
         JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return atomic_load_explicit(&open_directory_handles, memory_order_relaxed);
 }
+#endif
 
 
 /* Descriptor-relative regular-file operations for the isolated migration harness. */
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 static atomic_int open_file_handles = ATOMIC_VAR_INIT(0);
 static atomic_int write_chunk_limit = ATOMIC_VAR_INIT(0);
 static atomic_int next_write_errno = ATOMIC_VAR_INIT(0);
@@ -248,12 +279,15 @@ static atomic_int next_unlink_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_read_close_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_read_newbytearray_oom = ATOMIC_VAR_INIT(0);
 static atomic_int next_read_malloc_oom = ATOMIC_VAR_INIT(0);
+#endif
 
 static int close_read_fd(int fd) {
     int result = close(fd);
     int saved = result == 0 ? 0 : errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected = atomic_exchange_explicit(&next_read_close_errno, 0, memory_order_acq_rel);
     if (saved == 0 && injected != 0) saved = injected;
+#endif
     return saved;
 }
 
@@ -298,8 +332,9 @@ static void close_read_fd_preserving_exception(JNIEnv *env, int fd) {
     }
 }
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetFileFaultsForTest(
         JNIEnv *env, jclass clazz, jint write_error, jint write_error_after_bytes,
         jint write_eintr_count, jint sync_error, jint unlink_error) {
     (void) env; (void) clazz;
@@ -314,14 +349,16 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileFaultsForTest(
     atomic_store_explicit(&next_unlink_errno, unlink_error > 0 ? unlink_error : 0, memory_order_release);
     atomic_store_explicit(&next_file_close_errno, 0, memory_order_release);
 }
+#endif
 
 static void throw_create_file_error(JNIEnv *env, const char *message) {
     jclass exception_class = (*env)->FindClass(env, "java/io/IOException");
     if (exception_class != NULL) (*env)->ThrowNew(env, exception_class, message);
 }
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetCreateFileFaultsForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetCreateFileFaultsForTest(
         JNIEnv *env, jclass clazz, jint fstat_error, jint close_error,
         jboolean force_non_regular) {
     (void) env; (void) clazz;
@@ -332,6 +369,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetCreateFileFaultsForTest(
     atomic_store_explicit(&next_create_non_regular,
             force_non_regular ? 1 : 0, memory_order_release);
 }
+#endif
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
@@ -354,12 +392,17 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
     }
 
     struct stat st;
+    int saved = 0;
+    int non_regular = 0;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected_fstat_error = atomic_exchange_explicit(
             &next_create_fstat_errno, 0, memory_order_acq_rel);
     int force_non_regular = atomic_exchange_explicit(
             &next_create_non_regular, 0, memory_order_acq_rel);
-    int saved = injected_fstat_error;
-    int non_regular = 0;
+    saved = injected_fstat_error;
+#else
+    int force_non_regular = 0;
+#endif
     if (saved == 0 && fstat(fd, &st) != 0) {
         saved = errno;
     } else if (saved == 0 && (force_non_regular || !S_ISREG(st.st_mode))) {
@@ -371,11 +414,13 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
         /* close(2) is attempted exactly once; never retry a failed close. */
         int close_result = close(fd);
         int close_error = close_result == 0 ? 0 : errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
         int injected_close_error = atomic_exchange_explicit(
                 &next_create_close_errno, 0, memory_order_acq_rel);
         if (close_error == 0 && injected_close_error != 0) {
             close_error = injected_close_error;
         }
+#endif
         char message[160];
         const char *operation = non_regular
                 ? "created entry is not a regular file"
@@ -401,7 +446,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCreateFileAt(
     }
 
     (*env)->ReleaseStringUTFChars(env, java_name, name);
+    #ifdef MIGRATION_BACKUP_TEST_HOOKS
     atomic_fetch_add_explicit(&open_file_handles, 1, memory_order_relaxed);
+    #endif
     return fd;
 }
 
@@ -413,13 +460,16 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
     jsize length = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
     if (bytes == NULL) return -ENOMEM;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int simulated_eintr = atomic_exchange_explicit(
             &next_write_eintr_count, 0, memory_order_acq_rel);
+#endif
     jsize offset = 0;
     int saved = 0;
     while (offset < length) {
         /* Inject EINTR as a failed write syscall so the production retry branch is exercised. */
         ssize_t written;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
         if (simulated_eintr > 0) {
             simulated_eintr--;
             errno = EINTR;
@@ -438,6 +488,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
             if (limit > 0 && amount > (size_t) limit) amount = (size_t) limit;
             written = write(file_fd, bytes + offset, amount);
         }
+#else
+        written = write(file_fd, bytes + offset, (size_t) (length - offset));
+#endif
         if (written < 0 && errno == EINTR) continue;
         if (written < 0) { saved = errno; break; }
         if (written == 0) { saved = EIO; break; }
@@ -448,8 +501,9 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
 }
 
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileCloseErrnoForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetFileCloseErrnoForTest(
         JNIEnv *env, jclass clazz, jint error_number) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_file_close_errno, error_number > 0 ? error_number : 0, memory_order_release);
@@ -457,7 +511,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileCloseErrnoForTest(
 
 
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadAllocationFaultsForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetReadAllocationFaultsForTest(
         JNIEnv *env, jclass clazz, jboolean fail_byte_array, jboolean fail_malloc) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_read_newbytearray_oom, fail_byte_array ? 1 : 0,
@@ -467,7 +521,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadAllocationFaultsForTest(
 }
 
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadCloseErrnoForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetReadCloseErrnoForTest(
         JNIEnv *env, jclass clazz, jint error_number) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_read_close_errno, error_number > 0 ? error_number : 0,
@@ -475,22 +529,24 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetReadCloseErrnoForTest(
 }
 
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetFileSyncEintrCountForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetFileSyncEintrCountForTest(
         JNIEnv *env, jclass clazz, jint count) {
     (void) env; (void) clazz;
     atomic_store_explicit(&next_file_sync_eintr_count,
                           count > 0 ? count : 0, memory_order_release);
 }
+#endif
 
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
+    int result;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected_error = atomic_exchange_explicit(&next_file_sync_errno, 0, memory_order_acq_rel);
     if (injected_error != 0) return -injected_error;
     int simulated_eintr = atomic_exchange_explicit(
             &next_file_sync_eintr_count, 0, memory_order_acq_rel);
-    int result;
     do {
         if (simulated_eintr > 0) {
             simulated_eintr--;
@@ -500,6 +556,11 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
             result = fsync(file_fd);
         }
     } while (result < 0 && errno == EINTR);
+#else
+    do {
+        result = fsync(file_fd);
+    } while (result < 0 && errno == EINTR);
+#endif
     return result == 0 ? 0 : -errno;
 }
 
@@ -507,10 +568,13 @@ JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
-    int injected_error = atomic_exchange_explicit(&next_file_close_errno, 0, memory_order_acq_rel);
     int result = close(file_fd);
-    int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
+    int saved = result == 0 ? 0 : errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    int injected_error = atomic_exchange_explicit(&next_file_close_errno, 0, memory_order_acq_rel);
+    if (injected_error != 0) saved = injected_error;
     atomic_fetch_sub_explicit(&open_file_handles, 1, memory_order_relaxed);
+#endif
     return saved == 0 ? 0 : -saved;
 }
 
@@ -525,11 +589,13 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeUnlinkAt(
         (*env)->ReleaseStringUTFChars(env, java_name, name);
         return -EINVAL;
     }
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int injected_error = atomic_exchange_explicit(&next_unlink_errno, 0, memory_order_acq_rel);
     if (injected_error != 0) {
         (*env)->ReleaseStringUTFChars(env, java_name, name);
         return -injected_error;
     }
+#endif
     int result = unlinkat(dir_fd, name, 0);
     int saved = result == 0 ? 0 : errno;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
@@ -580,8 +646,12 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
         return NULL;
     }
     jsize length = (jsize) st.st_size;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int inject_byte_array_oom = atomic_exchange_explicit(
             &next_read_newbytearray_oom, 0, memory_order_acq_rel);
+#else
+    int inject_byte_array_oom = 0;
+#endif
     jbyteArray result = NULL;
     if (inject_byte_array_oom) {
         jclass oom = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
@@ -594,8 +664,12 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
         close_read_fd_preserving_exception(env, fd);
         return NULL;
     }
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
     int inject_malloc_oom = atomic_exchange_explicit(
             &next_read_malloc_oom, 0, memory_order_acq_rel);
+#else
+    int inject_malloc_oom = 0;
+#endif
     jbyte *buffer = length == 0 ? NULL
             : (inject_malloc_oom ? NULL : (jbyte *) malloc((size_t) length));
     if (length > 0 && buffer == NULL) {
@@ -649,16 +723,18 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
     return result;
 }
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
 JNIEXPORT void JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSetWriteChunkLimitForTest(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeSetWriteChunkLimitForTest(
         JNIEnv *env, jclass clazz, jint limit) {
     (void) env; (void) clazz;
     atomic_store_explicit(&write_chunk_limit, limit > 0 ? limit : 0, memory_order_relaxed);
 }
 
 JNIEXPORT jint JNICALL
-Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenFileHandleCount(
+Java_dz_mukhbiri_app_NativeDirectoryOpsTestHooks_nativeOpenFileHandleCount(
         JNIEnv *env, jclass clazz) {
     (void) env; (void) clazz;
     return atomic_load_explicit(&open_file_handles, memory_order_relaxed);
 }
+#endif

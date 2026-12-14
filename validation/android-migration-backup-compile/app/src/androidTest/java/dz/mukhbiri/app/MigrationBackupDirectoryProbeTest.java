@@ -65,18 +65,18 @@ public final class MigrationBackupDirectoryProbeTest {
 
     @Test
     public void directoryFsyncRetriesEintrAndReleasesHandle() throws Exception {
-        int baselineHandles = NativeDirectoryOps.openHandleCountForTest();
+        int baselineHandles = NativeDirectoryOpsTestHooks.openHandleCountForTest();
         try (NativeDirectoryOps.DirectoryHandle root =
                      NativeDirectoryOps.openTrustedDirectory(probeRoot.getAbsolutePath())) {
-            NativeDirectoryOps.setDirectorySyncEintrCountForTest(1);
+            NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(1);
             try {
                 root.sync();
             } finally {
-                NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
+                NativeDirectoryOpsTestHooks.setDirectorySyncEintrCountForTest(0);
             }
         }
         assertEquals("directory fsync EINTR retry must not leak its descriptor",
-                baselineHandles, NativeDirectoryOps.openHandleCountForTest());
+                baselineHandles, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         Log.i(TAG, "DIR_FSYNC_EINTR_PASS retry=pass descriptor_release=pass");
         probePassed = true;
     }
@@ -414,12 +414,12 @@ public final class MigrationBackupDirectoryProbeTest {
         writeAndFsync(regularFile, new byte[] { 9, 8, 7 });
 
         Log.i(TAG, "TEST_START childSymlinkAndRegularFileAreRejectedAndDirectoryHandlesCloseExactlyOnce");
-        int baseline = NativeDirectoryOps.openHandleCountForTest();
+        int baseline = NativeDirectoryOpsTestHooks.openHandleCountForTest();
         int kernelFdBaseline = countProcSelfFdEntries();
         NativeDirectoryOps.DirectoryHandle root =
                 NativeDirectoryOps.openTrustedDirectory(anchorRoot.getAbsolutePath());
         assertEquals("opening trusted root increments owned handle count",
-                baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+                baseline + 1, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("opening trusted root must add exactly one kernel fd",
                 kernelFdBaseline + 1, countProcSelfFdEntries());
         try {
@@ -430,13 +430,13 @@ public final class MigrationBackupDirectoryProbeTest {
 
             try (NativeDirectoryOps.DirectoryHandle child = root.openChild("real-child")) {
                 assertEquals("opening child increments owned handle count",
-                        baseline + 2, NativeDirectoryOps.openHandleCountForTest());
+                        baseline + 2, NativeDirectoryOpsTestHooks.openHandleCountForTest());
                 assertEquals("opening child must add exactly one kernel fd",
                         kernelFdBaseline + 2, countProcSelfFdEntries());
                 child.sync();
             }
             assertEquals("closing child returns handle count to root-only",
-                    baseline + 1, NativeDirectoryOps.openHandleCountForTest());
+                    baseline + 1, NativeDirectoryOpsTestHooks.openHandleCountForTest());
             assertEquals("closing child must release exactly one kernel fd",
                     kernelFdBaseline + 1, countProcSelfFdEntries());
         } finally {
@@ -444,12 +444,12 @@ public final class MigrationBackupDirectoryProbeTest {
         }
 
         assertEquals("closing root releases the final owned descriptor",
-                baseline, NativeDirectoryOps.openHandleCountForTest());
+                baseline, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("closing root must restore the kernel fd baseline",
                 kernelFdBaseline, countProcSelfFdEntries());
         root.close(); // idempotent close must not close or decrement twice
         assertEquals("repeated close must not change handle count",
-                baseline, NativeDirectoryOps.openHandleCountForTest());
+                baseline, NativeDirectoryOpsTestHooks.openHandleCountForTest());
         assertEquals("repeated close must not change kernel fd count",
                 kernelFdBaseline, countProcSelfFdEntries());
         try {

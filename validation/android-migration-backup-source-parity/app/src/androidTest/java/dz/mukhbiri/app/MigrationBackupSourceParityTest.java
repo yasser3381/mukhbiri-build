@@ -176,6 +176,40 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void descriptorRelativeReadbackRejectsSymlinkAndEnforcesBounds() throws Exception {
+        File dir = newDirectory();
+        int dirFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        assertTrue("open directory for descriptor-relative read", dirFd >= 0);
+        byte[] expected = new byte[] { 9, 8, 7, 6, 5 };
+        try {
+            assertEquals("create fixture", 0,
+                NoReplacePublicationProbe.createAndSync(dirFd, "payload.bin", expected));
+            assertArrayEquals("descriptor-relative read must return exact bytes", expected,
+                NoReplacePublicationProbe.readFileAt(dirFd, "payload.bin", expected.length));
+            try {
+                NoReplacePublicationProbe.readFileAt(dirFd, "payload.bin", expected.length - 1);
+                fail("read-back must reject files larger than the supplied bound");
+            } catch (java.io.IOException expectedTooLarge) {
+                assertTrue("size rejection must report EFBIG: " + expectedTooLarge.getMessage(),
+                    expectedTooLarge.getMessage().contains("errno=27"));
+            }
+            Os.symlink("payload.bin", new File(dir, "payload-link.bin").getAbsolutePath());
+            try {
+                NoReplacePublicationProbe.readFileAt(dirFd, "payload-link.bin", 1024);
+                fail("read-back must not follow a symbolic link");
+            } catch (java.io.IOException expectedSymlink) {
+                assertTrue("O_NOFOLLOW rejection must report ELOOP: " + expectedSymlink.getMessage(),
+                    expectedSymlink.getMessage().contains("errno=40"));
+            }
+            Log.i("MigrationBackupParity",
+                "RENAME_NOREPLACE_READBACK descriptor_relative=PASS bounded=PASS nofollow_symlink=PASS");
+        } finally {
+            NoReplacePublicationProbe.closeDirectory(dirFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void renameat2CandidatePublishesCompleteProtocolAndRejectsCollision() throws Exception {
         File dir = newDirectory();
         String operationId = "fedcba9876543210fedcba9876543210";

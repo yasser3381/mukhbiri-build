@@ -188,3 +188,31 @@
 - لم يتغير المستودع الخاص أو فرعه أو HEAD، ولم تتغير بيانات النسخ أو alias/Keystore أو إعدادات التوقيع.
 - لم يُشغّل CI جديد؛ لا حاجة لإعادة Run 49240709758 أو اختبارات 75 الناجحة على نفس commit.
 - أضيف هذا القسم إلى مذكرة الاستكمال لتثبيت نتائج المراجعة ومنع إعادة الفحص نفسه في جلسة لاحقة.
+
+## 79. تدقيق بوابة Gradle/CI — لا يوجد تحقق Release حالياً
+
+### 79.1 ما يبنيه workflow فعلياً
+- تمت قراءة `validation/android-migration-backup-compile/app/build.gradle`، blob SHA: `76cc5d1898963c7d62b11091e6ee6aa955d85118`.
+- تمت قراءة `.github/workflows/android-migration-backup-compile.yml`، blob SHA: `20b1dcb33731495df461fdbca8da565d451d2368`.
+- الـ workflow ينفذ `:app:externalNativeBuildDebug` و`:app:compileDebugJavaWithJavac` ثم `:app:assembleDebug` فقط، ويشغّل Instrumentation على Debug APK.
+- لم يظهر في هذا workflow بناء `assembleRelease` أو `externalNativeBuildRelease` أو فحص APK Release. كما لا يعرّف ملف Gradle حالياً سياسة فصل واضحة بين مصادر/مكتبات Debug وRelease.
+- لذلك لا توجد نتيجة CI سابقة تثبت أن Release يستبعد fault-injection JNI أو test wrappers.
+
+### 79.2 حدود فاحص APK الحالي
+- ملف `verify-apk-native-libraries.sh`، blob SHA: `82ed7d8c86acb43a414bb19a679498de5358eb86`، يقرأ المسار الثابت `app/build/outputs/apk/debug/app-debug.apk`.
+- يتحقق من ABI الأربعة وELF class/machine، ويفحص وجود ثلاثة JNI exports مطلوبة فقط.
+- لا يفحص APK Release، ولا يبحث عن رموز ممنوعة مثل `nativeSet*ForTest` أو fault-injection setters، ولا يثبت غيابها من جدول الرموز أو من محتوى المكتبة.
+- نتيجة Run 49240709758 تظل صحيحة ضمن نطاقها: Debug packaging + ELF + 75 instrumentation tests. لا يجوز توسيع تفسيرها إلى Release cleanliness.
+
+### 79.3 بوابة CI المطلوبة بعد إعادة الهيكلة
+1. إبقاء Debug/Instrumentation build الحالي لتغطية fault injection، مع تحديد source set أو target اختبار مستقل.
+2. إضافة Release native/APK build مستقل بعد فصل المصادر فعلياً.
+3. إضافة فاحص Release يقرأ APK Release نفسه، ويتحقق من ABI والـ ELF exports المطلوبة، ويرفض أي test-only JNI exports أو fault-injection symbols أو test class wrappers.
+4. إثبات أن مكتبة Release لا تحتوي setters ولا atomic fault-injection state، وأن مكتبة/مسار الاختبار وحده يحمل أدوات الحقن.
+5. لا تضف الفاحص الآن بوصفه نجاحاً شكلياً قبل فصل الكود؛ الفحص الحالي سيكشف وجود hooks لأن المصدر ما زال مختلطاً. أضف gate مع commit الفصل بحيث يكون الاختبار ذا معنى.
+6. احتفظ بفحص Debug الحالي ولا تعِد تشغيله على commit نفسه؛ شغّل CI بعد تغيير حقيقي في المصدر/Gradle/الفاحص.
+
+### 79.4 حالة التغيير
+- هذه مراجعة ملفات Gradle وworkflow وفاحص APK فقط؛ لم تتغير أي ملفات كود أو إعدادات بناء.
+- لا يوجد Release APK تم بناؤه أو فحصه حتى الآن.
+- لم يتغير المستودع الخاص أو فرع التطبيق أو توقيع/Keystore أو الإصدار المنشور.

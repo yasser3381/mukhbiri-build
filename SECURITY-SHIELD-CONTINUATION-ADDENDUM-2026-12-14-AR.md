@@ -796,3 +796,34 @@
 - الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث مثبت وجاهز للتثبيت.
 - لا تغيير في المستودع الخاص أو `main` أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو release workflow. لا دمج ولا نشر.
 
+## القسم 101 — نجاح Android Run 181 وإصلاح trigger لاختبار الدليل المستقل (14 ديسمبر 2026)
+
+### نتيجة Run 181
+
+- Run **49271530209**، رقم **181**، على commit `9fce7755fbf4c5b18464917bc55315903b930505`: **نجاح كامل**.
+- نجحت جميع الخطوات: Java/Gradle/Capacitor/Android API 35، تجميع Java وC، بناء Debug APK، فحص ELF والمكتبات الأصلية للـ ABIs الأربع، KVM، وتشغيل Android filesystem instrumentation.
+- الاختبارات: **73 بدأت و73 انتهت بنجاح**، ونتيجة Gradle النهائية `BUILD SUCCESSFUL`.
+- هذا يؤكد أن إزالة التصريحات JNI اليتيمة وحذف استدعاءي `TestFaults.clear()` أصلحا compile، وأن مجموعة Android instrumentation نجحت على commit 9fce775.
+- Run 180 وRun 41 مرتبطان بالـ commit الأسبق `d8cd17f`، أي قبل commit حذف استدعاءي TestFaults؛ وفشلهما في compile الاختبارات لا ينقض نجاح Run 181 على commit الأحدث.
+
+### إصلاح trigger لاختبار Directory Probe
+
+- مراجعة workflow `.github/workflows/android-migration-backup-directory-probe.yml` أظهرت أن `paths` لم تتضمن `MigrationBackupFaultInjectionTest.java`، مع أن Gradle يجمع ملفات androidTest المشتركة عند تنفيذ directory probe.
+- أضيف مسار ملف الاختبار المشترك إلى قائمة triggers كي يُعاد تشغيل probe عند أي تعديل عليه، ولا يتكرر فشل compile بسبب ملف اختبار مشترك غير محدث.
+- commit: `f6d641ef99b8afa3fb9a3504b04e2c0e2663df4e`.
+- أُعيد جلب workflow بعد الحفظ وتأكد وجود المسار الجديد.
+- التعديل أطلق تلقائياً Run **49273420386**، رقم **42**، لاختبار Directory filesystem probe على commit f6d641e.
+
+### الحالة عند كتابة هذا القسم
+
+- Run 181: نجاح نهائي موثق، 73/73.
+- Run 42: بدأ بعد تعديل trigger، ولم تظهر نتيجته النهائية بعد.
+- لا يُعاد Run 181 على commit نفسه، ولا تُعلن نتيجة Directory probe حتى ينتهي Run 42.
+
+### المتبقي حتى النشر
+
+- لا يزال يلزم نجاح Directory probe على أحدث التغييرات، ثم فصل test hooks من `NativeDirectoryOps` وPlugin وC إلى test-only sources/targets، وفصل CMake production/test targets.
+- بعد ذلك يلزم Release build وفحص DEX/ELF لإثبات غياب test hooks، ثم مطابقة التغييرات مع المستودع الخاص، واختبار تحديث فعلي انطلاقاً من 2.0.39، ثم تجهيز إصدار ونشر بموافقة صريحة.
+- الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث جاهز للتثبيت.
+- لا تعديل في المستودع الخاص أو `main` أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو release workflow. لا دمج ولا نشر.
+

@@ -604,3 +604,31 @@
 - ما زالت اختبارات النشر القديمة في FaultInjectionTest وطرق `writeExclusiveDurable` و`syncDirectory` وJNI `NativeRenameNoReplace` في main source set.
 - ما زالت hooks الاختبارية في `NativeDirectoryOps` وC ضمن المكتبة الحالية؛ فصل production/test-only وRelease scan لم ينفذا.
 - لم يتغير المستودع الخاص أو الإصدار أو Keystore أو manifest، ولا يوجد دمج أو نشر.
+
+
+## القسم 95 — اعتماد Run 174 وجرد الاعتماديات القديمة (14 ديسمبر 2026)
+
+### نتيجة التحقق
+- Run **49258737169**، رقم **174**، مرتبط مباشرةً بـ commit `81a44ae8bcffc1fe79c2ebed68e77ba280b476ca`.
+- أُعيد فحص Jobs بعد اكتمال التشغيل: Job `compile-android-plugin` انتهى `completed / success`.
+- نجحت جميع الخطوات، بما فيها Java/Gradle وAndroid API 35 وتجميع Java/native وDebug APK وفحص ELF والمعماريات الأربع وتهيئة KVM وAndroid filesystem instrumentation.
+- لا نعيد تشغيل هذا commit؛ نتيجة Run 174 تغطي تعديل نقل حقن read-close fault إلى NativeDirectoryOps.
+
+### الجرد الفعلي بعد نجاح التشغيل
+- في `MigrationBackupFaultInjectionTest` بقيت حالات النشر القديمة التالية مرتبطة بـ `MukhbiriMigrationBackupPlugin.writeExclusiveDurable` و`TestFaults`: حقن FILE_FSYNC وFILE_CLOSE وDIRECTORY_FSYNC، والكتابة الجزئية short-write، وzero-progress write، ورفض استبدال الهدف. حالات READ_BACK المنقولة في commit `81a44ae` تستخدم NativeDirectoryOps.
+- في `MigrationBackupFilesystemInstrumentedTest` بقيت اختبارات `syncDirectorySurfacesDirectoryFsyncFailure` و`syncDirectorySurfacesDirectoryCloseFailure` و`syncDirectoryKeepsFsyncFailurePrimaryWhenCloseAlsoFails` مرتبطة بالمسار القديم. كما بقيت نقاط حقن DIRECTORY_FSYNC داخل حالات ensureBackupDirectory.
+- واجهة `NativeDirectoryOps` في main source ما زالت تعرض دوال اختبارية مثل `setReadCloseErrnoForTest` و`setFileFaultsForTest` و`setDirectoryFaultsForTest` وعدادات handles؛ هذه ليست معزولة عن Release بعد.
+- `MukhbiriMigrationBackupPlugin` ما زال يحتوي `TestFaults` و`writeExclusiveDurable` و`syncDirectory` path-based، إضافة إلى hook تبديل مسار المجلد. لا يجوز حذفها قبل نقل كل الاختبارات والمراجع.
+- `NativeRenameNoReplace.java` وJNI exports الخاصة به ما زالت موجودة في main/C، رغم أن `MigrationBackupDirectoryProbeTest` لم يعد يعتمد عليها. يجب حذفها فقط بعد إثبات انعدام المراجع المتبقية.
+- `CMakeLists.txt` ما زال يبني `renameat2_probe.c` كـ shared library واحدة؛ لم يتم بعد فصل رموز الإنتاج عن test hooks.
+
+### قرار الخطوة التالية
+1. استكمال نقل اختبارات النشر القديمة إلى `writeExclusiveDurableAndReadBack` مع حقن أعطال descriptor-relative صريح، أو حذف اختبار قديم فقط إذا ثبت أنه مكرر ومغطى باختبار أقوى.
+2. نقل اختبارات directory-fsync/close وensureBackupDirectory إلى DirectoryHandle مع المحافظة على اختبار primary/suppressed failure وعدّادات إغلاق handles.
+3. إعادة جرد كل المراجع بعد النقل، ثم فصل Java test bridge وC test symbols عن production Release target.
+4. إضافة Release build وفحص DEX/ELF للتأكد من غياب الجسر القديم ورموز fault injection من المنتج النهائي.
+
+### الحدود
+- هذا القسم يوثق نتيجة Run 174 والجرد فقط؛ لم تُعدّل ملفات Java أو C أو CMake في هذه الخطوة.
+- التغيير محصور في فرع التحقق العام `validation/daily-report-ledger-2026-12-11`.
+- لا تغيير في المستودع الخاص أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو مسار النشر. لا دمج ولا إصدار ولا نشر.

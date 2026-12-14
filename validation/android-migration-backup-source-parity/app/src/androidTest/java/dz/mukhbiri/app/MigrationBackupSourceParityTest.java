@@ -541,4 +541,58 @@ public final class MigrationBackupSourceParityTest {
             removeTree(dir);
         }
     }
+
+    @Test
+    public void candidateDistinguishesVerifiedPublicationFromDirectoryCloseFailure() throws Exception {
+        File dir = newDirectory();
+        String operationId = "60000000000000000000000000000001";
+        byte[] payload = new byte[] { 41, 42, 43, 44, 45 };
+        try {
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                    dir, operationId, payload,
+                    Renameat2DurablePublisherCandidate::readFile,
+                    directoryFd -> {
+                        int actualClose = NoReplacePublicationProbe.closeDirectory(directoryFd);
+                        assertEquals("test closer must actually release the descriptor", 0, actualClose);
+                        return 5;
+                    });
+                fail("injected directory close failure must be reported");
+            } catch (Renameat2DurablePublisherCandidate.PublishedAndVerifiedCloseFailureException state) {
+                assertTrue("exception must explicitly identify the published target", state.target().isFile());
+                assertArrayEquals("target must contain the verified complete payload", payload, readBytes(state.target()));
+                assertTrue("close failure must be retained as cause",
+                    state.getCause() != null && state.getCause().getMessage().contains("errno=5"));
+            }
+            File target = new File(dir, "daily-report-migration-" + operationId + ".mgbak");
+            File[] remaining = dir.listFiles();
+            assertTrue("verified publication must remain singular with no temp artifacts",
+                remaining != null && remaining.length == 1 && target.equals(remaining[0]));
+
+            String secondId = "60000000000000000000000000000002";
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                    dir, secondId, payload,
+                    file -> { throw new java.io.IOException("injected read-back EIO"); },
+                    directoryFd -> {
+                        int actualClose = NoReplacePublicationProbe.closeDirectory(directoryFd);
+                        assertEquals("secondary test closer must actually release the descriptor", 0, actualClose);
+                        return 5;
+                    });
+                fail("primary read-back error must be retained");
+            } catch (Renameat2DurablePublisherCandidate.PublishedButUnconfirmedException state) {
+                assertTrue("read-back error remains the primary cause",
+                    state.getCause() != null && state.getCause().getMessage().contains("injected read-back EIO"));
+                assertEquals("close failure must be suppressed behind primary read-back failure", 1,
+                    state.getSuppressed().length);
+                assertTrue("suppressed failure must identify descriptor close",
+                    state.getSuppressed()[0].getMessage().contains("close directory descriptor errno=5"));
+                assertTrue("second target remains published", state.target().isFile());
+            }
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE close_failure=EXPLICIT published_verified=PASS primary_error_preserved=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
+
 }

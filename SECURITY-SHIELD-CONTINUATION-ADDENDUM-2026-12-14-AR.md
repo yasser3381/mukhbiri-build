@@ -950,12 +950,12 @@ Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation�
 
 - بعد فحص AGP **8.6.1** وGradle **8.7** وCMake **3.22.1**، أُجريت تجربة محدودة في harness فقط، دون تعديل المستودع الخاص.
 - أُضيف إعداد صريح في `app/build.gradle`:
-  - Debug يمرر `MIGRATION_BACKUP_TEST_HOOKS=ON).
-  - Release يمرر `MIGRATION_BACKUP_TEST_HOOKS=OFF).
+  - Debug يمرر `MIGRATION_BACKUP_TEST_HOOKS=ON`.
+  - Release يمرر `MIGRATION_BACKUP_TEST_HOOKS=OFF`.
 - أُضيفت حواجز configure في CMake ترفض غياب المتغير أو عدم تطابقه مع `CMAKE_BUILD_TYPE`، وتطبع نوع البناء وقيمة المتغير. الغرض اختبار أن AGP يمرر إعداداً مختلفاً فعلياً لكل variant قبل نقل أي JNI أو Java hooks.
 - أُضيفت خطوة `assembleRelease` إلى workflow الحالي قبل تشغيل Directory Probe، حتى نتحقق من مسار Release إلى جانب اختبار Debug الحالي.
 - حُفظت التغييرات في commit **`8bd2f6a9509bedaa163ccc908264af977d661077`** على فرع `validation/daily-report-ledger-2026-12-11`.
-- عند التحقق الأول بعد الدفع، لم تُرجع GitHub Actions أي workflow run لهذا commit؛ لذلك لا توجد نتيجة CI بعد، ولا أعتبر تجربة تمرير إعداد variant ناجحة حتى يظهر سجل CMake ويثبت `Release/OFF` مع نجاح assembleRelease، ثم تشغيل Debug probe.
+- بعد تأخر قصير في ظهور النتائج، بدأت GitHub Actions تشغيلين على commit نفسه: Run **49275886217** (Directory Probe) وRun **49275886291** (Native compile/instrumentation). كلاهما كان قيد التنفيذ عند آخر فحص؛ في Run 49275886217 اكتملت خطوات الإعداد وبدأ تثبيت Android API 35، وفي Run 49275886291 اكتملت checkout وJava وGradle وكان تثبيت Capacitor جارياً. لم تظهر بعد نتيجة CMake أو assembleRelease.
 - لم تتغير ملفات Java أو C أو JNI في هذه التجربة، ولم تُنقل hooks بعد. كما أن وجود إعداد ON/OFF وحده لا يثبت أن Release خالٍ من test symbols؛ هذا يتطلب خطوة فصل مشروطة في المصدر ثم فحص ELF وDEX.
 - لم يتم تعديل `main` أو المستودع الخاص أو Keystore أو manifest أو release workflow، ولم يحدث دمج أو نشر.
 
@@ -968,6 +968,6 @@ Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation�
 
 ### المتبقي حتى النشر
 
-- نتيجة تجربة variant الحالية غير محسومة حتى الآن لعدم ظهور Run مرتبط بالـ commit.
+- نتيجة تجربة variant الحالية غير محسومة؛ التشغيلان **49275886217** و**49275886291** ما زالا قيد التنفيذ عند آخر فحص.
 - بعد حسمها: فصل hooks، إعادة الاختبارات المتأثرة، Release build وفحص DEX/ELF، ثم مطابقة المصدر الخاص واختبار التحديث من 2.0.39.
 - لا يوجد إصدار أحدث جاهز، ولا موعد نشر مثبت. لا دمج أو نشر دون موافقة صريحة.

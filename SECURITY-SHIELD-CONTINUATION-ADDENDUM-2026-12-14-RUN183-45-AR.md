@@ -824,3 +824,11 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 149.1 المتبقي حتى النشر
 
 لا يوجد إصدار إنتاجي جاهز. أولاً يجب إكمال Run37 والتأكد من اختبار close semantics؛ ويظل exact-source Os.link EACCES حاجزاً مستقلاً أمام اعتماد مسار plugin الأصلي. بعده لا تزال مطلوبة مقارنة دلالية نهائية وتوافق أجهزة Android، ثم OS lock عابر للعمليات مع fencing، وإعادة قراءة live state/generation، وتأكيد المستخدم، وربط PluginCall/bridge واختبارات الانقطاع والتنافس والاستعادة. لم يتغير المستودع الخاص ولم تُفعّل integrationEnabled أو عملية الترحيل. وبعد إغلاق تلك البوابات فقط يأتي build/sign واختبار التحديث من 2.0.39 وموافقة النشر. لا يوجد موعد نشر يمكن إثباته الآن.
+
+
+### 149.2 تصحيح مرجع قارئ الاختبار قبل اعتماد التشغيل
+
+- عند مراجعة test source بعد الإضافة، ظهر أن method reference كان يشير إلى readFile الخاص private method داخل candidate، وبالتالي لا يمكن لفئة الاختبار استدعاؤه مباشرة.
+- تم تصحيح الاختبار لاستخدام helper readBytes الموجود في فئة الاختبار نفسها، دون تغيير مسار candidate الإنتاجي أو semantics.
+- إصلاح compile-only للاختبار commit: 8e1bb974a5f7452c97fd52baae8450d5140716e2.
+- لا نعتمد Run 37 لاختبار close الجديد إن انتهى بعد هذا الإصلاح؛ المرجع النهائي يجب أن يكون Actions على commit الإصلاح الأحدث. لا نعيد أي اختبار ناجح على commit قديم.

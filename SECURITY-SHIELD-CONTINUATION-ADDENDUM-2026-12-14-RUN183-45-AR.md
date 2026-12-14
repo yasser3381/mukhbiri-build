@@ -583,3 +583,23 @@
 - إصلاح candidate error preservation وحد القراءة وحدود الحجم وعقد حالة “نُشر لكن التحقق/المزامنة فشل”، ثم fault-injection والـ unsupported errno واختبارات التوافق الواقعية.
 - بعدها OS lock عابر للعمليات وfencing/generation وlive-state revalidation وتأكيد المستخدم الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
 - لا APK إنتاجي جديد ولا موعد نشر موثوق؛ بوابة الترحيل تظل مغلقة حتى إغلاق هذه المتطلبات وموافقة صريحة.
+
+## 137. Run 18 — تشديد حدود candidate ومعالجة أخطاء الإغلاق
+
+- Commit الكود: `2cdb60f8b3969af4d86312f6e52939d74b06be76`.
+- أُصلحت نقطتان في `Renameat2DurablePublisherCandidate` ضمن harness العام فقط:
+  1. أصبح فشل إغلاق directory descriptor خطأً مضافاً عبر `addSuppressed` إذا كان هناك استثناء أصلي، بدلاً من استبدال السبب الأساسي؛ وإذا لم يوجد خطأ سابق يظهر close failure كخطأ مستقل.
+  2. أصبحت قراءة read-back تتحقق من نوع الملف/عدم كونه symlink، وتفرض سقف `MAX_STORED_BYTES = 27 MiB + 1024`، وتتحقق من أن عدد البايتات المقروءة وطول الملف لم يتغيرا أثناء القراءة.
+- أضيف اختبار instrumentation يمرر payload أكبر ببايت واحد من حد العقد، ويتحقق من رفضه قبل إنشاء أي temp أو target file.
+- لم نعد تشغيل Run 17 أو أي اختبارات ناجحة على commit سابق.
+- بدأ GitHub Actions Run 18: **49347586945**، Job **151859604960**، على commit أعلاه. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49347586945 . عند آخر تحقق: checkout وJava وGradle اكتملت؛ تثبيت Capacitor Android جارٍ. لم يصل التشغيل بعد إلى source parity أو build أو instrumentation، لذلك لا توجد نتيجة نجاح أو فشل للكود الجديد حتى الآن.
+- لا يزال هناك تدقيق إضافي مطلوب: عند فشل `createAndSync`، ينفذ JNI محاولة حذف temp داخلياً ويتجاهل فشل الحذف؛ candidate لا يعيّن حالياً `tempMayExist` إلا بعد نجاح create. ينبغي تعديل ذلك بحيث يجري candidate محاولة cleanup مستقلة حتى عند فشل create، ثم اختبار ENOENT وcleanup failure. لم يُعدّل هذا المسار بعد.
+- لم يتغير exact-source snapshot أو التطبيق الخاص أو `integrationEnabled=false` أو مسار الترحيل. لا merge أو نشر.
+
+### 137.1 المتبقي حتى النشر
+
+- انتظار Run 18 والتحقق من build وinstrumentation الجديدين؛ نتيجة التشغيل غير محسومة حالياً.
+- إصلاح وإثبات cleanup عند فشل create/write/fsync، ثم fault-injection على المراحل الفعلية، وحالات ENOSYS/EINVAL/EOPNOTSUPP دون fallback إلى rename قابل للاستبدال.
+- حسم exact-source `Os.link` EACCES بمراجعة تصميم no-replace مكافئ، ثم توافق أجهزة/filesystems/ABI.
+- بعد ذلك OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
+- لا APK إنتاجي جديد ولا موعد نشر موثوق. بوابة الترحيل مغلقة حتى إغلاق المتطلبات وموافقة صريحة.

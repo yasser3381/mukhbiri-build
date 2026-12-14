@@ -64,6 +64,12 @@ jobs:
             sleep 30
             attempt=$((attempt + 1))
           done
+      - name: Assemble debug APK with native library
+        working-directory: validation/android-migration-backup-compile
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify packaged native libraries and ELF architecture for all ABIs
+        working-directory: validation/android-migration-backup-compile
+        run: bash verify-apk-native-libraries.sh
       - name: Enable KVM for Android emulator
         shell: bash
         run: |

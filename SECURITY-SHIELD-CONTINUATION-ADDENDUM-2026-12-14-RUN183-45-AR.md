@@ -889,3 +889,18 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 - Run 39 exact-source suite: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376947354 — job `151964810149`، انتهى إعداد Android API 35 والتحقق من source snapshots، وكان بناء Debug/Release جارياً. هذا التشغيل يضم الاختبار الجديد في مجموعة API35 ولا يعاد على نفس SHA.
 - API 28 compatibility Run 1: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376976037 — job `151964916780`، اكتمل checkout وJava وGradle وتثبيت Capacitor، وكان تثبيت Android toolchain جارياً. لم يبدأ اختبار kernel بعد.
 - لا توجد نتيجة نجاح/فشل جديدة حتى هذه القراءة؛ التشغيلان ما زالا in_progress. رابط API28 هو المرجع الوحيد لإثبات syscall على Android 9/API28.
+
+## 153. نتائج تشغيل API 28 ومجموعة exact-source — 14 ديسمبر 2026
+
+- بعد انتهاء التشغيلين، جرى فحص job logs مباشرة، ولم يُعاد أي اختبار على commit سابق.
+- **API 28 compatibility Run 1**: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376976037 — job `151964916780`، head workflow commit `ddaa63656012086bf18e43326270a761d24d324e`، النتيجة `failure`. سبب الفشل ليس رفض syscall ولا نتيجة اختبار: محاكي Android لم يظهر في ADB (`device 'emulator-5554' not found`) طوال فترة الانتظار، ثم انتهى job بـ `Timeout waiting for emulator to boot`. لم يبدأ instrumentation، ولذلك تظل نتيجة دعم `renameat2` على API 28 **غير محسومة**. لا نسجلها نجاحاً أو فشلاً وظيفياً.
+- **Exact-source suite Run 39**: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376947354 — job `151964810149`، head commit `017aea6a6d125621b835873aad6940a5b93f8371`، النتيجة `failure`. بناء Debug وRelease نجحا، وفحص عزل native fault hooks نجح. بدأ Android 15 instrumentation بعدد 17 اختباراً، واكتملت الاختبارات مع فشل واحد فقط في `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link` مع `EACCES (Permission denied)`.
+- علامات المرشح `renameat2` نجحت في التشغيل نفسه: complete protocol، collision `EEXIST`، حفظ target الأصلي، race بفائز واحد، directory fsync/read-back، read-back failure recovery، published-unconfirmed، close failure semantics، fail-closed عند `ENOSYS/EINVAL/EOPNOTSUPP`، وحد الحجم والتنظيف. لا تزيل هذه النجاحات فشل المصدر الأصلي.
+- **الاستنتاج**: لا توجد بعد نتيجة API28. على API35 المرشح البديل يعمل ضمن harness، بينما المصدر الأصلي ما زال يفشل في hard-link. لا تُنقل آلية المرشح إلى التطبيق الخاص قبل تحويلها من probe إلى native production API ومراجعة ABI/build integration.
+- الخطوة التالية المحددة: مراجعة workflow API28 وإعداد المحاكي/الصورة والـ runner، ثم تعديل سبب boot instability فقط وإطلاق اختبار API28 جديد على commit جديد. بالتوازي يبقى مسار exact-source blocker بحاجة إلى candidate patch يعالج النشر دون hard-link، مع الحفاظ على اختبار المصدر الأصلي وعدم تعطيله.
+- لا تعديل للمستودع الخاص `yasser3381/mukhbiri`، ولا تغيير `integrationEnabled=false`، ولا تنفيذ migration أو نشر.
+
+### 153.1 المتبقي حتى النشر
+
+لا يوجد إصدار إنتاجي جاهز ولا موعد نشر مثبت. ما زال يلزم: حسم توافق API28/إصدارات Android المستهدفة؛ حل `Os.link EACCES` في مصدر الإضافة نفسه واختبار المصدر المعدل؛ نقل native directory operations من probe إلى API إنتاجية لكل ABI؛ strict JSON/UTF-8 في المصدر الخاص؛ OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم؛ ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة؛ ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. جميع الأعمال الحالية في فرع التحقق العام فقط.
+

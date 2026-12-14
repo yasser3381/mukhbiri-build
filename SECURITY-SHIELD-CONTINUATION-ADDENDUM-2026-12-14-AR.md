@@ -235,3 +235,37 @@
 - تمت قراءة الملف فقط؛ لم يُحذف أو يُنقل ولم يتغير CMake أو Java أو الاختبارات.
 - لا يُعد وجود هذه الفئة دليلاً على عيب في التطبيق الخاص؛ إنها في harness العام، لكن يجب ألا تنتقل إلى إنتاج التطبيق.
 - أضيف هذا القسم لتثبيت نطاق الفصل ومنع إسقاط واجهة المسارات المطلقة عند إعادة الهيكلة.
+
+
+## القسم 81 — تثبيت حدّ الفصل بين كود الإنتاج وأدوات الاختبار (14 ديسمبر 2026)
+
+### فحص إضافي مباشر
+- أُعيد جلب شجرة Git الكاملة للفرع `validation/daily-report-ledger-2026-12-11`، وأكدت أن شجرة harness تتضمن:
+  - `app/src/main/java/dz/mukhbiri/app/NativeDirectoryOps.java`
+  - `app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java`
+  - `app/src/main/cpp/renameat2_probe.c`
+  - `app/src/main/cpp/CMakeLists.txt`
+  - اختبارات Android ضمن `app/src/androidTest/java/dz/mukhbiri/app/`.
+- CMake الحالي يبني هدفاً واحداً فقط باسم `migration_noreplace_probe` من ملف C واحد، ولا يوجد فصل بين مكتبة التشغيل وكود الاختبار.
+- `NativeRenameNoReplace.java` ما زال في source set الخاص بـ `main`، ويحمّل المكتبة المشتركة نفسها، ويعرض واجهة JNI لمسارات مطلقة إضافة إلى fault injection.
+- `NativeDirectoryOps.java` أيضاً في `main` ويحتوي واجهات fault injection الخاصة بالاختبارات. لذلك لا يكفي نقل ملف `NativeRenameNoReplace.java` وحده؛ ستبقى واجهات الاختبار ومتحولات fault injection مضمّنة في المكتبة.
+- Gradle يربط CMake على مستوى التطبيق دون إعداد target منفصل للاختبارات. بناء Release الحالي غير مثبت، ولا توجد بعد نتيجة APK Release مع فحص رموز JNI للتأكد من غياب واجهات الاختبار.
+
+### قرار التنفيذ الآمن
+- لم تُجرَ أي كتابة على ملفات الكود في هذا القسم؛ تجنبت تغييراً جزئياً قد ينقل wrapper دون عزل رموز JNI ومتحولات fault injection، أو يكسر اختبارات instrumentation.
+- الخطوة البرمجية التالية يجب أن تكون فصلاً متكاملاً في commit واحد قابل للمراجعة:
+  1. مكتبة Native إنتاجية مستقلة لا تتضمن fault injection أو absolute-path legacy bridge.
+  2. مكتبة Native اختبارية مستقلة تُحمّل حصراً من `androidTest` وتحتوي hooks المطلوبة للاختبارات.
+  3. إبقاء واجهات الإنتاج فقط في source set الإنتاج، ونقل bridge والواجهات الاختبارية إلى source set الاختبار.
+  4. تحديث CMake/Gradle واسماء JNI بصورة متطابقة، مع عدم تغيير عقد التخزين أو مفاتيح التشفير أو أسماء الملفات.
+  5. إضافة بناء Debug للاختبارات وبناء Release مستقل، ثم فحص APK Release للتأكد من عدم وجود رموز fault injection أو absolute-path legacy JNI.
+- لا يُعدّ نجاح Debug السابق دليلاً على سلامة Release. ولا يُعاد تشغيل CI السابق على نفس commit؛ التشغيل التالي يكون بعد تنفيذ الفصل ويجب أن يشمل Debug instrumentation وRelease APK scan.
+
+### الحالة بعد القسم 81
+- المستودع العام فقط: `yasser3381/mukhbiri-build`.
+- الفرع: `validation/daily-report-ledger-2026-12-11`.
+- لا تغيير في مصدر التطبيق الخاص أو فروعه.
+- لا تغيير في workflow النشر أو manifest أو إصدار التطبيق.
+- لا اختبارات أو CI جديدة في هذا القسم.
+- لا نشر ولا دمج.
+

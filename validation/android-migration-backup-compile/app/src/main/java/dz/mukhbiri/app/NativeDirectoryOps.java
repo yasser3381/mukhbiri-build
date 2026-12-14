@@ -79,19 +79,19 @@ final class NativeDirectoryOps {
         synchronized void unlinkFile(String name) throws IOException {
             ensureOpen();
             int errno = nativeUnlinkAt(fd, name);
-            if (errno != 0) throw error("unlinkat", errno);
+            if (errno < 0) throw error("unlinkat", -errno);
         }
 
         synchronized void mkdir(String name, int mode) throws IOException {
             ensureOpen();
             int errno = nativeMkdirAt(fd, name, mode);
-            if (errno != 0) throw error("mkdirat", errno);
+            if (errno < 0) throw error("mkdirat", -errno);
         }
 
         synchronized void renameNoReplace(String source, String target) throws IOException {
             ensureOpen();
             int errno = nativeRenameNoReplaceAt(fd, source, target);
-            if (errno != 0) throw error("renameat2(RENAME_NOREPLACE)", errno);
+            if (errno < 0) throw error("renameat2(RENAME_NOREPLACE)", -errno);
         }
 
         synchronized boolean entryExists(String name) throws IOException {
@@ -104,7 +104,7 @@ final class NativeDirectoryOps {
         synchronized void sync() throws IOException {
             ensureOpen();
             int errno = nativeFsyncDirectory(fd);
-            if (errno != 0) throw error("fsync directory", errno);
+            if (errno < 0) throw error("fsync directory", -errno);
         }
 
         private void ensureOpen() throws IOException {
@@ -117,7 +117,7 @@ final class NativeDirectoryOps {
             int closing = fd;
             fd = -1;
             int errno = nativeCloseDirectory(closing);
-            if (errno != 0) throw error("close directory", errno);
+            if (errno < 0) throw error("close directory", -errno);
         }
     }
 
@@ -128,13 +128,13 @@ final class NativeDirectoryOps {
         synchronized void writeFully(byte[] bytes) throws IOException {
             ensureOpen();
             int errno = nativeWriteFully(fd, bytes);
-            if (errno != 0) throw error("write", errno);
+            if (errno < 0) throw error("write", -errno);
         }
 
         synchronized void sync() throws IOException {
             ensureOpen();
             int errno = nativeSyncFile(fd);
-            if (errno != 0) throw error("fsync file", errno);
+            if (errno < 0) throw error("fsync file", -errno);
         }
 
         private void ensureOpen() throws IOException {
@@ -146,7 +146,7 @@ final class NativeDirectoryOps {
             int closing = fd;
             fd = -1;
             int errno = nativeCloseFile(closing);
-            if (errno != 0) throw error("close file", errno);
+            if (errno < 0) throw error("close file", -errno);
         }
     }
 
@@ -169,7 +169,7 @@ final class NativeDirectoryOps {
     }
 
     private static IOException error(String operation, int errno) {
-        return new IOException(operation + " failed; errno=" + errno);
+        return new NativeErrnoException(operation, errno);
     }
 
     private static native int nativeCreateFileAt(int parentFd, String name, int mode);

@@ -167,15 +167,15 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeMkdirAt(
     (void) clazz;
     const char *name = NULL;
     int conversion_error = java_string_to_utf(env, java_name, &name);
-    if (conversion_error != 0) return conversion_error;
+    if (conversion_error != 0) return -conversion_error;
     if (!valid_single_component(name) || mode < 0 || (mode & ~0777) != 0) {
         (*env)->ReleaseStringUTFChars(env, java_name, name);
-        return EINVAL;
+        return -EINVAL;
     }
     int result = mkdirat(parent_fd, name, (mode_t) mode);
     int saved = result == 0 ? 0 : errno;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 JNIEXPORT jint JNICALL
@@ -185,7 +185,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
     const char *source = NULL;
     const char *target = NULL;
     int conversion_error = java_string_to_utf(env, java_source, &source);
-    if (conversion_error != 0) return conversion_error;
+    if (conversion_error != 0) return -conversion_error;
     conversion_error = java_string_to_utf(env, java_target, &target);
     if (conversion_error != 0) {
         (*env)->ReleaseStringUTFChars(env, java_source, source);
@@ -201,7 +201,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
     int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     (*env)->ReleaseStringUTFChars(env, java_target, target);
     (*env)->ReleaseStringUTFChars(env, java_source, source);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 JNIEXPORT jint JNICALL
@@ -247,7 +247,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
     (void) env;
     (void) clazz;
     int injected_error = atomic_exchange_explicit(&next_directory_sync_errno, 0, memory_order_acq_rel);
-    if (injected_error != 0) return injected_error;
+    if (injected_error != 0) return -injected_error;
     int simulated_eintr = atomic_exchange_explicit(
             &next_directory_sync_eintr_count, 0, memory_order_acq_rel);
     int result;
@@ -260,7 +260,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeFsyncDirectory(
             result = fsync(dir_fd);
         }
     } while (result < 0 && errno == EINTR);
-    return result == 0 ? 0 : errno;
+    return result == 0 ? 0 : -errno;
 }
 
 JNIEXPORT jint JNICALL
@@ -272,7 +272,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseDirectory(
     int result = close(dir_fd);
     int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     atomic_fetch_sub_explicit(&open_directory_handles, 1, memory_order_relaxed);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 JNIEXPORT jint JNICALL
@@ -457,10 +457,10 @@ JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
         JNIEnv *env, jclass clazz, jint file_fd, jbyteArray data) {
     (void) clazz;
-    if (data == NULL) return EINVAL;
+    if (data == NULL) return -EINVAL;
     jsize length = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (bytes == NULL) return ENOMEM;
+    if (bytes == NULL) return -ENOMEM;
     int simulated_eintr = atomic_exchange_explicit(
             &next_write_eintr_count, 0, memory_order_acq_rel);
     jsize offset = 0;
@@ -492,7 +492,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeWriteFully(
         offset += (jsize) written;
     }
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 
@@ -535,7 +535,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
         JNIEnv *env, jclass clazz, jint file_fd) {
     (void) env; (void) clazz;
     int injected_error = atomic_exchange_explicit(&next_file_sync_errno, 0, memory_order_acq_rel);
-    if (injected_error != 0) return injected_error;
+    if (injected_error != 0) return -injected_error;
     int simulated_eintr = atomic_exchange_explicit(
             &next_file_sync_eintr_count, 0, memory_order_acq_rel);
     int result;
@@ -548,7 +548,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeSyncFile(
             result = fsync(file_fd);
         }
     } while (result < 0 && errno == EINTR);
-    return result == 0 ? 0 : errno;
+    return result == 0 ? 0 : -errno;
 }
 
 JNIEXPORT jint JNICALL
@@ -559,7 +559,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeCloseFile(
     int result = close(file_fd);
     int saved = injected_error != 0 ? injected_error : (result == 0 ? 0 : errno);
     atomic_fetch_sub_explicit(&open_file_handles, 1, memory_order_relaxed);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 JNIEXPORT jint JNICALL
@@ -568,20 +568,20 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeUnlinkAt(
     (void) clazz;
     const char *name = NULL;
     int conversion_error = java_string_to_utf(env, java_name, &name);
-    if (conversion_error != 0) return conversion_error;
+    if (conversion_error != 0) return -conversion_error;
     if (!valid_single_component(name)) {
         (*env)->ReleaseStringUTFChars(env, java_name, name);
-        return EINVAL;
+        return -EINVAL;
     }
     int injected_error = atomic_exchange_explicit(&next_unlink_errno, 0, memory_order_acq_rel);
     if (injected_error != 0) {
         (*env)->ReleaseStringUTFChars(env, java_name, name);
-        return injected_error;
+        return -injected_error;
     }
     int result = unlinkat(dir_fd, name, 0);
     int saved = result == 0 ? 0 : errno;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
-    return saved;
+    return saved == 0 ? 0 : -saved;
 }
 
 JNIEXPORT jbyteArray JNICALL

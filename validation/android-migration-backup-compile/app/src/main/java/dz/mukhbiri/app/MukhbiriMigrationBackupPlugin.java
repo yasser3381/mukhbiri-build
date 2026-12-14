@@ -515,92 +515,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
      * Production sources are not modified. Descriptor counters let instrumentation
      * assert that every descriptor opened by the publication path is closed.
      */
-    static final class TestFaults {
-        enum Point { FILE_FSYNC, FILE_CLOSE, DIRECTORY_FSYNC, READ_BACK }
-
-        private static final java.util.concurrent.atomic.AtomicReference<Point> NEXT =
-            new java.util.concurrent.atomic.AtomicReference<>();
-        private static final java.util.concurrent.atomic.AtomicInteger OPENED =
-            new java.util.concurrent.atomic.AtomicInteger();
-        private static final java.util.concurrent.atomic.AtomicInteger CLOSED =
-            new java.util.concurrent.atomic.AtomicInteger();
-        private static final java.util.concurrent.atomic.AtomicInteger WRITE_CHUNK_LIMIT =
-            new java.util.concurrent.atomic.AtomicInteger();
-        private static final java.util.concurrent.atomic.AtomicInteger WRITE_CALLS =
-            new java.util.concurrent.atomic.AtomicInteger();
-        private static final java.util.concurrent.atomic.AtomicBoolean ZERO_NEXT_WRITE =
-            new java.util.concurrent.atomic.AtomicBoolean();
-        private static final java.util.concurrent.atomic.AtomicBoolean FAIL_NEXT_DIRECTORY_CLOSE =
-            new java.util.concurrent.atomic.AtomicBoolean();
-
-        static void failNext(Point point) { NEXT.set(point); }
-        static void failNextDirectoryClose() { FAIL_NEXT_DIRECTORY_CLOSE.set(true); }
-        static void setWriteChunkLimit(int limit) { WRITE_CHUNK_LIMIT.set(Math.max(0, limit)); }
-        static void failNextWriteWithZero() { ZERO_NEXT_WRITE.set(true); }
-        static int writeCalls() { return WRITE_CALLS.get(); }
-        static void clear() {
-            NEXT.set(null);
-            WRITE_CHUNK_LIMIT.set(0);
-            ZERO_NEXT_WRITE.set(false);
-            FAIL_NEXT_DIRECTORY_CLOSE.set(false);
-            WRITE_CALLS.set(0);
-        }
-        static int openedCount() { return OPENED.get(); }
-        static int closedCount() { return CLOSED.get(); }
-
-        private static void maybeFail(Point point) throws java.io.IOException {
-            if (NEXT.compareAndSet(point, null)) {
-                throw new java.io.IOException("injected migration backup failure: " + point);
-            }
-        }
-
-        static FileDescriptor open(String path, int flags, int mode) throws Exception {
-            FileDescriptor descriptor = Os.open(path, flags, mode);
-            OPENED.incrementAndGet();
-            return descriptor;
-        }
-
-        static void close(FileDescriptor descriptor) throws Exception {
-            Os.close(descriptor);
-            CLOSED.incrementAndGet();
-        }
-
-        static void closeDirectory(FileDescriptor descriptor) throws Exception {
-            close(descriptor);
-            if (FAIL_NEXT_DIRECTORY_CLOSE.compareAndSet(true, false)) {
-                throw new java.io.IOException("injected migration backup failure: DIRECTORY_CLOSE");
-            }
-        }
-
-        static int write(FileDescriptor descriptor, byte[] bytes, int offset, int length) throws Exception {
-            WRITE_CALLS.incrementAndGet();
-            if (ZERO_NEXT_WRITE.compareAndSet(true, false)) return 0;
-            int limit = WRITE_CHUNK_LIMIT.get();
-            int requested = limit > 0 ? Math.min(length, limit) : length;
-            return Os.write(descriptor, bytes, offset, requested);
-        }
-
-        static void fsyncFile(FileDescriptor descriptor) throws Exception {
-            maybeFail(Point.FILE_FSYNC);
-            Os.fsync(descriptor);
-        }
-
-        static void closeFile(FileDescriptor descriptor) throws Exception {
-            // Inject before close; the outer failure path must still close the live FD.
-            maybeFail(Point.FILE_CLOSE);
-            close(descriptor);
-        }
-
-        static void fsyncDirectory(FileDescriptor descriptor) throws Exception {
-            maybeFail(Point.DIRECTORY_FSYNC);
-            Os.fsync(descriptor);
-        }
-
-        static void beforeReadBack() throws Exception {
-            maybeFail(Point.READ_BACK);
-        }
-    }
-
     static final class PublicationResult {
         final File target;
         final byte[] readBack;
@@ -650,8 +564,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             directory.renameNoReplace(temporaryName, targetName);
             published = true;
             directory.sync();
-            TestFaults.beforeReadBack();
-            readBack = directory.readFile(targetName, MAX_STORED_BYTES);
+readBack = directory.readFile(targetName, MAX_STORED_BYTES);
             if (readBack == null || !MessageDigest.isEqual(bytes, readBack)) {
                 throw new IllegalStateException("descriptor-relative backup read-back mismatch");
             }
@@ -682,58 +595,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                     throw closeError;
                 }
             }
-        }
-    }
-
-    static File writeExclusiveDurable(File dir, String operationId, byte[] bytes) throws Exception {
-        if (!validOperationId(operationId) || bytes == null || bytes.length < 1 || bytes.length > MAX_STORED_BYTES) {
-            throw new IllegalArgumentException("invalid exclusive backup write");
-        }
-        if (isSymbolicLink(dir) || !dir.isDirectory()) throw new IllegalStateException("unsafe backup directory");
-        File target = new File(dir, fileName(operationId));
-        File temporary = new File(dir, "." + fileName(operationId) + "." + UUID.randomUUID() + ".tmp");
-        FileDescriptor fd = null;
-        boolean published = false;
-        try {
-            fd = TestFaults.open(temporary.getAbsolutePath(),
-                OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL, 0600);
-            int offset = 0;
-            while (offset < bytes.length) {
-                int count = TestFaults.write(fd, bytes, offset, bytes.length - offset);
-                if (count <= 0) throw new IllegalStateException("short native backup write");
-                offset += count;
-            }
-            TestFaults.fsyncFile(fd);
-            TestFaults.closeFile(fd);
-            fd = null;
-
-            // RENAME_NOREPLACE performs the no-replace check atomically in the kernel.
-            // Do not fall back to link() or rename(): Android SELinux may deny hard links,
-            // while ordinary rename() is allowed to replace an existing target.
-            int publishErrno = NativeRenameNoReplace.renameNoReplace(
-                temporary.getAbsolutePath(), target.getAbsolutePath());
-            if (publishErrno != 0) {
-                throw new ErrnoException("renameat2(RENAME_NOREPLACE)", publishErrno);
-            }
-            published = true;
-            syncDirectory(dir);
-
-            TestFaults.beforeReadBack();
-            byte[] readBack = readStoredFile(target);
-            try {
-                if (!MessageDigest.isEqual(bytes, readBack)) throw new IllegalStateException("native backup read-back mismatch");
-            } finally {
-                Arrays.fill(readBack, (byte) 0);
-            }
-            return target;
-        } catch (Exception error) {
-            if (fd != null) {
-                try { TestFaults.close(fd); } catch (Exception ignored) {}
-            }
-            if (!published) {
-                try { Os.remove(temporary.getAbsolutePath()); } catch (Exception ignored) {}
-            }
-            throw error;
         }
     }
 

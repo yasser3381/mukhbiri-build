@@ -40,7 +40,6 @@ public final class MigrationBackupFilesystemInstrumentedTest {
 
     @Before
     public void setUp() {
-        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
         NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -55,7 +54,6 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                 deleteTree(directory);
             }
         } finally {
-            MukhbiriMigrationBackupPlugin.TestFaults.clear();
             NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
             NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
         }

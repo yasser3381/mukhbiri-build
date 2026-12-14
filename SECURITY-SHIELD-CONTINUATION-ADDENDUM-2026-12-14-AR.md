@@ -554,3 +554,28 @@
 - لم تتغير ملفات التطبيق الخاص، ولا Keystore أو alias أو تنسيق النسخ الاحتياطية أو manifest أو مسار النشر.
 - لم يُحذف الجسر القديم أو رموز fault injection.
 - لا دمج ولا إصدار ولا نشر.
+
+
+## القسم 93 — تصحيح نوع استثناء سباق النشر وإعادة التحقق (14 ديسمبر 2026)
+
+### نتيجة Run 172
+- Run **49253573358** على commit `6144b743246312d54aac84b522a329e707ea7a81` انتهى بالفشل في Android Instrumentation فقط.
+- نجحت قبله خطوات تجميع Java/native، وإنشاء Debug APK، وفحص المكتبات الأصلية ومعماريات ABI الأربع، وتهيئة المحاكي.
+- سجل الاختبار أظهر فشل `concurrentFullPublicationForSameOperationHasOneWinner` بسبب `NativeErrnoException` مع `errno=17` (EEXIST). هذا هو رفض التصادم المتوقع من renameat2، لكن فرعي الاختبار كانا لا يزالان يمسكان `android.system.ErrnoException` القديمة؛ لذلك سُجل التصادم المتوقع كخطأ غير متوقع.
+- لا يوجد في هذا السجل دليل على أن عملية النشر استبدلت الملف أو أن syscall أعادت errno غير متوقع.
+
+### الإصلاح
+- commit: `d1efab8030b762f95f7485477d4e7bb3d288d370`.
+- في كلا المتنافسين داخل الاختبار، استُبدل catch القديم بـ `NativeErrnoException`، وأصبح فحص `EEXIST` عبر `errno()`.
+- لم تتغير آلية النشر أو كود الإنتاج أو شروط السباق؛ التعديل يطابق نوع الاستثناء الفعلي للواجهة descriptor-relative.
+
+### التحقق الجديد
+- Run **49257262576**، رقم **173**، مرتبط مباشرةً بـ commit `d1efab8`.
+- عند تدوين هذا القسم كان Job `compile-android-plugin` لا يزال `in_progress` في إعداد Gradle؛ لم تبدأ بعد خطوات التجميع أو Instrumentation.
+- النتيجة النهائية غير متاحة بعد، ولا يجوز اعتبار تصحيح الاختبار ناجحاً قبل اكتمال Android Instrumentation.
+
+### العمل المتبقي
+- لم يتم بعد نقل اختبارات FaultInjection التي تعتمد على `MukhbiriMigrationBackupPlugin.TestFaults` و`writeExclusiveDurable` القديمة.
+- لا تزال واجهات JNI القديمة وhooks الاختبار في main source set، ولم يحدث فصل CMake/Java إلى production وtest-only.
+- لا Release build ولا DEX/ELF scan خاص بـ Release حتى الآن.
+- لا تعديل للمصدر الخاص أو مفاتيح Keystore أو manifest أو إصدار التطبيق، ولا دمج أو نشر.

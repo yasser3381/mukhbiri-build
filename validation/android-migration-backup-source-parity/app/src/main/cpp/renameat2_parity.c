@@ -16,6 +16,7 @@
 
 #ifdef MIGRATION_BACKUP_TEST_HOOKS
 static int migration_backup_fault_mask;
+static int migration_backup_rename_errno;
 
 static int consume_fault(int bit) {
     int previous = __atomic_fetch_and(&migration_backup_fault_mask, ~bit, __ATOMIC_SEQ_CST);
@@ -26,6 +27,12 @@ JNIEXPORT void JNICALL Java_dz_mukhbiri_app_MigrationBackupSourceParityTest_setN
         JNIEnv *env, jclass clazz, jint mask) {
     (void) env; (void) clazz;
     __atomic_store_n(&migration_backup_fault_mask, mask, __ATOMIC_SEQ_CST);
+}
+
+JNIEXPORT void JNICALL Java_dz_mukhbiri_app_MigrationBackupSourceParityTest_setNativeRenameErrno(
+        JNIEnv *env, jclass clazz, jint error_number) {
+    (void) env; (void) clazz;
+    __atomic_store_n(&migration_backup_rename_errno, error_number, __ATOMIC_SEQ_CST);
 }
 #endif
 
@@ -95,8 +102,16 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_renameNoRe
             || strcmp(target, ".") == 0 || strcmp(target, "..") == 0) {
         saved = EINVAL;
     } else {
-        long result = syscall(__NR_renameat2, dirfd, source, dirfd, target, RENAME_NOREPLACE);
-        saved = result == 0 ? 0 : errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+        int injected_errno = __atomic_exchange_n(&migration_backup_rename_errno, 0, __ATOMIC_SEQ_CST);
+        if (injected_errno != 0) {
+            saved = injected_errno;
+        } else
+#endif
+        {
+            long result = syscall(__NR_renameat2, dirfd, source, dirfd, target, RENAME_NOREPLACE);
+            saved = result == 0 ? 0 : errno;
+        }
     }
     (*env)->ReleaseStringUTFChars(env, target_value, target);
     (*env)->ReleaseStringUTFChars(env, source_value, source);

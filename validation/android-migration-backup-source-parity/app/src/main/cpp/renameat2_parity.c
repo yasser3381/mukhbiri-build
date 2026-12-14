@@ -64,9 +64,6 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
     if (saved == 0 && bytes == NULL) saved = ENOMEM;
     jsize offset = 0;
     while (saved == 0 && offset < length) {
-#ifdef MIGRATION_BACKUP_TEST_HOOKS
-        if (consume_fault(1)) { saved = EIO; break; }
-#endif
         ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) { saved = errno; break; }
@@ -164,6 +161,9 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
     if (bytes == NULL) saved = ENOMEM;
     jsize offset = 0;
     while (saved == 0 && offset < length) {
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+        if (consume_fault(1)) { saved = EIO; break; }
+#endif
         ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) { saved = errno; break; }

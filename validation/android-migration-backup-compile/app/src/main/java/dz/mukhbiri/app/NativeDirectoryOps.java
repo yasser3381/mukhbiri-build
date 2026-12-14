@@ -65,7 +65,9 @@ final class NativeDirectoryOps {
             } catch (IOException error) {
                 // Only openat(2)'s ENOENT means this named backup is absent.
                 // Do not convert read/fstat/permission/symlink/other failures to "missing".
-                if ("openat read failed; errno=2".equals(error.getMessage())) {
+                if (error instanceof NativeErrnoException
+                        && "openat read".equals(((NativeErrnoException) error).operation())
+                        && ((NativeErrnoException) error).errno() == 2) {
                     FileNotFoundException missing = new FileNotFoundException("backup file not found");
                     missing.initCause(error);
                     throw missing;

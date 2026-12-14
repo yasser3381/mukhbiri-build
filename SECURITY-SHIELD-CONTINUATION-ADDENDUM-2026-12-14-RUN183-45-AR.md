@@ -1114,3 +1114,20 @@ The next safe unit of work is a separately named production-native publisher des
 ### 166.1. Current gate
 
 Wait for Runs 50 and 51, inspect their job logs once complete, and fix only failures introduced by this prototype. If its tests pass, next add focused tests for native close-error precedence and syscall-unavailable behavior, then separately validate runtime behavior on supported ABI/device targets. Keep the exact-source hard-link failure visible until the proposed source migration is actually reviewed.
+
+## 167. Run 50/51 outcome and native create/close error contract correction
+
+- Runs 50 and 51 completed with failure: [Run 50](https://github.com/yasser3381/mukhbiri-build/actions/runs/49413118546), [Run 51](https://github.com/yasser3381/mukhbiri-build/actions/runs/49413124954).
+- Both built Debug and Release successfully, compiled the new JNI library for all four configured Android ABIs, and ran 20 instrumentation tests. 19/20 passed in each run. The single failure remains the exact-source test `exactSourcePluginPublishesExclusivelyAndNeverReplaces`, failing at the original plugin's `Os.link` with `EACCES`. This is the known original-source incompatibility and is not a failure of the new `renameat2` publisher.
+- Device log markers in both runs confirmed the new production-shaped publisher passed publication, EEXIST collision, original-target preservation and reconciliation; descriptor-relative bounded no-follow read-back also passed. Existing candidate protocol, race, unsupported-syscall fail-closed and fault-state tests passed.
+- Method review confirmed the new JNI create method had an error-reporting weakness: a close failure after a write/fsync error was lost, and the Java layer could not distinguish open failure from a failure after temp-file creation. Corrected on the validation branch in commit `a8b4b13808543f3df2d4944d19a6f8ec15e6f243`.
+- The JNI create method now returns a three-field status tuple `{primary_errno, close_errno, created_flag}`. Java translates it so a primary write/fsync error remains primary and a close error is attached as suppressed; close-only errors remain visible; open failures explicitly report that no temp file was created. Added instrumentation coverage for these translation semantics.
+- New validation runs for commit `a8b4b13808543f3df2d4944d19a6f8ec15e6f243`:
+  - Private-source parity Run 52: https://github.com/yasser3381/mukhbiri-build/actions/runs/49416851569 — job `152106565364`, in progress at this record.
+  - API28 renameat2 compatibility Run 18: https://github.com/yasser3381/mukhbiri-build/actions/runs/49416851577 — job `152106565568`, in progress at this record.
+- Do not call this new revision passed until these runs complete and logs confirm the new create/close semantics test. The original-source EACCES remains an explicit unresolved compatibility finding; do not remove or skip its test.
+- No private application repository changes, migration enablement, production signing changes, merge, or release occurred.
+
+### 167.1. Next gate
+
+Wait for Runs 52 and 18. If compilation or the new error-contract test fails, fix only that defect. If they pass, add a native-level test seam for close failure only in the validation Debug build, verify Release contains no such seam, and test the publisher on the API28 and API35 emulator targets. Physical-device runtime and production app integration remain later gates.

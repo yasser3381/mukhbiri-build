@@ -44,9 +44,22 @@ jobs:
       - name: Verify exact private source snapshots
         working-directory: validation/android-migration-backup-source-parity
         run: bash verify-source-parity.sh
+      - name: Configure Google-hosted Maven Central mirror for project buildscript classpaths
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/central-mirror.init.gradle" <<'EOF'
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+              project.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+          }
+          EOF
       - name: Compile exact private plugin in Debug and Release
         working-directory: validation/android-migration-backup-source-parity
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
+        run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Enable KVM when available or select supported TCG fallback
         shell: bash
         run: |
@@ -68,4 +81,4 @@ jobs:
           arch: x86_64
           target: google_apis
           emulator-boot-timeout: 1800
-          script: cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --no-daemon :app:connectedDebugAndroidTest
+          script: cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest

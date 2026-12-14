@@ -1025,3 +1025,26 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 161.2 المتبقي حتى النشر
 
 لا يوجد إصدار جاهز للنشر ولا موعد مثبت. المتبقي: حسم exact-source `Os.link EACCES` دون تعطيل الاختبار، إنهاء native production API descriptor-relative مع read-back آمن وتغطية ABI، إثبات strict JSON وUTF-8 في المصدر الخاص، OS lock مع fencing وإعادة قراءة live generation وتأكيد المستخدم، ربط bridge/PluginCall، واختبارات التزامن والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. لا تعديل للمستودع الخاص، لا تفعيل للترحيل، ولا دمج أو نشر.
+
+
+## 162. Run 49403936087 — descriptor-relative read-back passes; exact-source hard-link remains the sole failure
+
+- Tested HEAD: `9addffbc0e504b4e146f756d45a05c81e3ba00e7`. Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49403936087 — job `152060907660`, conclusion `failure`.
+- Exact private-source snapshot verification passed. Debug and Release compile/package passed: `BUILD SUCCESSFUL`. Debug-only native fault hooks present and Release absence check passed.
+- Android API35 instrumentation started and finished 18 tests. There was exactly one failure: `exactSourcePluginPublishesExclusivelyAndNeverReplaces`, with `android.system.ErrnoException: link failed: EACCES (Permission denied)`. This is the already-known hard-link limitation of the exact source plugin in this emulator sandbox, not a regression in descriptor read-back.
+- New descriptor-relative read-back test passed with log `RENAME_NOREPLACE_READBACK descriptor_relative=PASS bounded=PASS nofollow_symlink=PASS`. It verifies reading via `openat(dirfd, name, O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)`, regular-file validation using `fstat`, bounded length, full read, extra-byte check, and metadata stability across the read. Candidate's normal read-back now uses this JNI path rather than a path-based FileInputStream.
+- The other candidate protocol tests also passed in this run: full publish/fsync/readback/no-replace, collision EEXIST, concurrent exactly-one-winner, fault injection, cleanup error preservation, published-unconfirmed recovery, verified-close failure semantics, unsupported syscall fail-closed, size bounds.
+
+## 162.1. API28 compatibility workflow on the same HEAD — PASS
+
+- Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49403936208 — job `152060907738`, conclusion `success`, same tested HEAD `9addffbc0e504b4e146f756d45a05c81e3ba00e7`.
+- Focused build succeeded. Both app and instrumentation APKs installed successfully through direct ADB. Instrumentation reported `OK (1 test)` for `Renameat2KernelCompatibilityTest`.
+- This confirms `renameat2(RENAME_NOREPLACE)` publication and EEXIST non-replacement behavior on the API28 x86_64 emulator only.
+
+## 162.2. Current status and remaining release gates
+
+- The new JNI read-back code is still validation-harness code. It is not integrated into the private app or a production JNI library, and this does not make the migration feature release-ready.
+- Exact-source plugin test remains failing at `Os.link` with EACCES; keep the test visible and failing until the source implementation is changed and proven. Do not mask or skip it.
+- Next code work: review JNI error handling and API compatibility for the new read-back helper, add explicit tests for mutation/short-read and directory-entry replacement cases where practical, then complete the standalone production native API and ABI build integration. Preserve descriptor ownership and primary/suppressed close errors.
+- Separate gates remain: strict JSON/UTF-8 parity in private source, Android OS-level lock plus fencing and live-generation revalidation, explicit user confirmation, bridge/PluginCall integration, crash/concurrency/recovery tests, signed upgrade validation from app 2.0.39, and explicit approval before merge/release.
+- No private app repository changes, no migration enablement, no stable/main branch change, no merge, and no release.

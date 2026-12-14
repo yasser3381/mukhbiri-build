@@ -282,3 +282,23 @@
 - Run 5 لا يزال غير ناجح حتى يكتمل build ثم instrumentation؛ لا توجد نتيجة اختبار Android بعد.
 - لم يتغير مصدر التطبيق الخاص أو Keystore أو مسار الإنتاج؛ integrationEnabled=false والترحيل غير مفعّل.
 - المتبقي حتى النشر: إثبات بناء واختبار exact private plugin، مراجعة الفروقات الأمنية، تصميم OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح، restore/recovery والتنافس والانقطاع، ثم توقيع وبناء إصدار جديد واختبار التحديث من 2.0.39 بعد موافقة صريحة. لا يوجد موعد نشر موثوق.
+
+
+
+## 121. Run 5 exact-source instrumentation — فشل hard-link مع تصحيح fixture
+
+- اكتملت إعادة محاولة Run 5 / ID 49295390266، job 151675742659، على commit `b28dad4795033f07f82860840b24f56f8b92eedf`.
+- تحقق بصمات المصدر الخاص نجح: plugin SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683` وowner-session SHA `ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2`.
+- بناء Debug وRelease نجح. المحاكي Android API 35 أقلع، وبدأ الاختباران فعلياً.
+- انتهى الاختبار `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بفشل عند `Os.link`: `android.system.ErrnoException: link failed: EACCES (Permission denied)`. اختبار dangling symlink اكتمل ضمن العدد الإجمالي 2، لكن Gradle task انتهى failure. لا نصنف هذا نجاحاً ولا ننسبه مباشرة إلى خطأ plugin قبل عزل سبب رفض hard-link.
+- راجعت موضع الكتابة: الإنتاج ينشئ مجلد النسخ تحت `getFilesDir()/mukhbiri-migration-backups`، بينما fixture السابقة كانت تنشئ مجلد الاختبار تحت `getCacheDir()`. هذا عدم تطابق في بيئة الاختبار مع مسار التخزين الفعلي.
+- صححت fixture فقط لتنشئ مجلدها المؤقت تحت `getFilesDir()`، مع بقاء plugin الخاص المنسوخ حرفياً دون أي تعديل. التغيير محفوظ في commit `ec0ddd0b742d67dc38bac77f9d94f10e24099329`.
+- أطلق التغيير Run 6 / ID `49298315455`، job `151683567903`. عند كتابة هذا القسم: checkout وJava setup اكتملتا، وGradle setup قيد التنفيذ؛ لم يبدأ بعد source verification أو build أو instrumentation.
+- تفسير EACCES على أنه مجرد فرق cache/files غير مثبت حتى الآن؛ Run 6 هو الاختبار الفاصل. إذا استمر الفشل، نضيف تشخيصاً منفصلاً لملكية الدليل وصلاحياته ونتيجة hard-link البسيطة، ولا نغيّر طريقة النشر في المصدر الخاص ولا نتجاوز الاختبار.
+- لم يتغير المستودع الخاص أو Keystore أو release workflow. بقي `integrationEnabled=false` والترحيل غير مفعّل.
+
+### 121.1 المتبقي حتى النشر
+- إكمال Run 6 بنجاح لاختبارات المصدر الخاص؛ ثم مقارنة method-by-method للفجوات الأمنية بين هذا المصدر ونسخة hardening.
+- تصميم وإثبات OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح قبل أي call site؛ ثم restore/recovery واختبارات التنافس والانقطاع.
+- مراجعة توقيع Release دون المساس بالمفتاح، ثم بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` بعد موافقة صريحة.
+- لا يوجد APK إنتاجي جديد أو موعد نشر موثوق. لا merge أو تفعيل migration أو نشر.

@@ -1,0 +1,57 @@
+name: Validate Sync v2 source contract (test only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-v2-source-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out public build workflow repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out the reviewed private source branch
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/sync-v2-schema-printable-tests-2026-12-09
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify source checkout and required files
+        working-directory: source
+        run: |
+          test -f sync-v2-contract.test.cjs
+          test -f docs/superpowers/schemas/sync-operation-v2.schema.json
+          test -f docs/superpowers/schemas/sync-envelope-v2.schema.json
+          test -f docs/superpowers/schemas/fixtures/sync-v2-valid-envelope.json
+          test -f docs/superpowers/schemas/fixtures/sync-v2-invalid-envelope.json
+          node --version
+
+      - name: Validate positive envelope fixture with Ajv Draft 2020-12
+        working-directory: source
+        run: npx --yes --package=ajv-cli@5 --package=ajv-formats ajv test -s docs/superpowers/schemas/sync-envelope-v2.schema.json -d docs/superpowers/schemas/fixtures/sync-v2-valid-envelope.json --valid --spec=draft2020 --strict=false -c ajv-formats
+
+      - name: Reject negative envelope fixture with Ajv Draft 2020-12
+        working-directory: source
+        run: npx --yes --package=ajv-cli@5 --package=ajv-formats ajv test -s docs/superpowers/schemas/sync-envelope-v2.schema.json -d docs/superpowers/schemas/fixtures/sync-v2-invalid-envelope.json --invalid --spec=draft2020 --strict=false -c ajv-formats
+
+      - name: Run isolated synthetic Sync v2 tests
+        working-directory: source
+        run: node --test sync-v2-contract.test.cjs

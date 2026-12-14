@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dz.mukhbiri.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dz.mukhbiri.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=none'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DMIGRATION_BACKUP_VARIANT=DEBUG',
+                              '-DMIGRATION_BACKUP_TEST_HOOKS=ON'
+                }
+            }
+        }
+        release {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DMIGRATION_BACKUP_VARIANT=RELEASE',
+                              '-DMIGRATION_BACKUP_TEST_HOOKS=OFF'
+                }
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

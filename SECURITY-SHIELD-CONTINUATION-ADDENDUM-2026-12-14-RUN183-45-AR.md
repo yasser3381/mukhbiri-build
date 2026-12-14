@@ -832,3 +832,10 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 - تم تصحيح الاختبار لاستخدام helper readBytes الموجود في فئة الاختبار نفسها، دون تغيير مسار candidate الإنتاجي أو semantics.
 - إصلاح compile-only للاختبار commit: 8e1bb974a5f7452c97fd52baae8450d5140716e2.
 - لا نعتمد Run 37 لاختبار close الجديد إن انتهى بعد هذا الإصلاح؛ المرجع النهائي يجب أن يكون Actions على commit الإصلاح الأحدث. لا نعيد أي اختبار ناجح على commit قديم.
+
+
+### 149.3 التشغيل المرجعي بعد تصحيح الاختبار
+
+- بعد commit التصحيح 8e1bb974a5f7452c97fd52baae8450d5140716e2، أطلق GitHub Actions Run **38**: https://github.com/yasser3381/mukhbiri-build/actions/runs/49375475028
+- head SHA مطابق لالتزام التصحيح. عند هذا التحديث، الوظيفة 151959479213 ما زالت in_progress؛ انتهى checkout وJava، وكان إعداد Gradle جارياً. لم يبدأ compile أو instrumentation بعد.
+- Run 38 هو المرجع الوحيد لاعتماد اختبار close-failure على أحدث SHA. Run 36 و37 سبقا تصحيح مرجع الاختبار، فلا نستخدمهما لإثبات نجاح الاختبار النهائي.

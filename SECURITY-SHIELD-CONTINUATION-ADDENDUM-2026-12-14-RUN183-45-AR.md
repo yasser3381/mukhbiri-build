@@ -758,3 +758,24 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 144.1 المتبقي حتى النشر
 
 انتظار Run 32 وقراءة نتيجة اختبار published-but-unconfirmed تحديداً. بعد ذلك تبقى مراجعة semantics المصالحة عند read-back failure، ومقارنة candidate method-by-method مع plugin الخاص واختيار no-replace مدعوم على أجهزة Android المستهدفة، ثم سد فجوة OS lock/fencing وإعادة قراءة generation وتأكيد المستخدم وربط PluginCall/bridge. لا تفعّل `integrationEnabled` ولا الترحيل. وبعد إغلاق ذلك فقط: بناء وتوقيع إصدار الإنتاج واختبار التحديث من `2.0.39` وموافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 145. نتائج Run 32 — اختبار حالة النشر غير المؤكد
+
+- Run **32** / `49370339641`، job `151941119019`، على commit الاختبار `e5ee693e41008b229ebbdd9928a359242e89fc4e`.
+- رابط Actions: https://github.com/yasser3381/mukhbiri-build/actions/runs/49370339641
+- نجح: التحقق من snapshots للمصدر الخاص، بناء Debug وRelease، فاحص عزل native test hooks، وإقلاع Android 15 emulator.
+- بدأت 14 اختبارات instrumentation. نجح الاختبار الجديد وسجل `published_unconfirmed=EXPLICIT recovery_fsync=PASS readback=PASS no_replace=PASS`: حُقن فشل directory fsync بعد renameat2، وتم إثبات أن target موجود ويحمل payload كاملاً، ثم نجحت المصالحة بإعادة fsync وقراءة البايتات دون إنشاء/استبدال target.
+- نجحت كذلك علامات الاختبارات السابقة: `RENAME_NOREPLACE_UNSUPPORTED` للأخطاء ENOSYS/EINVAL/EOPNOTSUPP، complete protocol، collision EEXIST، سباق فائز واحد، حدود الحجم، tracked create، fault cleanup، والحفاظ على الخطأ الأصلي.
+- فشل instrumentation واحد فقط: `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link` -> `EACCES (Permission denied)`. التشخيص يؤكد directory/file كلاهما UID 10209، directory mode 40700، source mode 100600؛ مع ذلك kernel/emulator يمنع hard link. هذا يمنع نجاح workflow الإجمالي لكنه لا يلغي نجاح candidate protocol tests.
+- النتيجة الإجمالية Run32 = failure بسبب اختبار hard-link exact-source. لا تعاد هذه الاختبارات على commit نفسه.
+
+## 146. مراجعة تالية لازمة قبل نقل candidate
+
+- مراجعة `Renameat2DurablePublisherCandidate` بعد Run32: حالة published-but-unconfirmed نجحت عند فشل fsync بعد النشر.
+- الاختبار الحالي لا يغطي بعد فشل read-back بعد نجاح renameat2، ولا يميز حالة فشل إغلاق directory descriptor بعد اكتمال fsync/read-back عن فشل durability. يلزم اختبار read-back failure injected، ومراجعة semantics close failure كي لا يعاد وصف نشر تم التحقق منه على أنه غير مؤكد.
+- يجب إبقاء كل ذلك في مستودع التحقق العام. لا يُنقل candidate للمصدر الخاص ولا يُغيّر plugin الخاص بسبب هذه النتائج وحدها.
+
+### 146.1 المتبقي حتى النشر
+
+إغلاق اختبارات read-back failure وclose failure semantics، ثم حل بديل no-replace للمصدر الخاص بدليل على أجهزة Android المستهدفة (العائق الحالي Os.link EACCES)، وبعدها إغلاق OS lock/fencing وإعادة قراءة generation وتأكيد المستخدم وربط bridge/PluginCall واختبارات الانقطاع/التزامن/الاستعادة. لا تفعيل للترحيل ولا تعديل للمستودع الإنتاجي في هذه المرحلة. بعد ذلك فقط يمكن الانتقال لبناء وتوقيع واختبار تحديث الإنتاج من 2.0.39 ومراجعة النشر.

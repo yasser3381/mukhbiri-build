@@ -26,8 +26,6 @@ static atomic_int next_create_close_errno = ATOMIC_VAR_INIT(0);
 static atomic_int next_create_non_regular = ATOMIC_VAR_INIT(0);
 static atomic_int next_renameat_errno = ATOMIC_VAR_INIT(0);
 
-JNIEXPORT void JNICALL
-JNIEXPORT jint JNICALL
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>

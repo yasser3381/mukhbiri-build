@@ -81,4 +81,10 @@ jobs:
           arch: x86_64
           target: google_apis
           emulator-boot-timeout: 1800
-          script: cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
+            set +e
+            gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest
+            test_status=$?
+            adb logcat -d -s MigrationBackupParity:I
+            exit "$test_status"

@@ -509,3 +509,27 @@
 - هذه مراجعة اعتماديات وتصميم نقل فقط؛ لم تتغير ملفات Java/C/CMake/Gradle أو سلوك التخزين في هذا القسم.
 - لا تغيير في المصدر الخاص أو Keystore أو alias أو تنسيق النسخ الاحتياطي أو manifest أو مسار النشر.
 - لا حذف للجسر القديم، ولا دمج، ولا نشر.
+
+
+## القسم 91 — نقل أول اختبارات rename إلى dirfd (14 ديسمبر 2026)
+
+### التغييرات
+- commit `8828999008e86c66f027a23a8359ad2f5cfd02d9`: حُوّلت حالات الاختبار الأربع في `MigrationBackupDirectoryProbeTest` من `NativeRenameNoReplace` ذي المسارات المطلقة إلى `NativeDirectoryOps.DirectoryHandle.renameNoReplace`.
+- أضيف helper يفتح trusted directory handle جديداً لكل عملية rename، ويحوّل `NativeErrnoException` إلى errno موجب لأغراض Assertions القديمة.
+- في اختبار السباق، كل متنافس يفتح handle مستقلاً؛ وهذا يحافظ على تزامن syscall ولا يضع المتنافسين خلف synchronized lock واحد.
+- commit `b3e4ea3dceec25d005eee3b91362a43d7a8163ce`: حُوّل اختبار حقن EIO في `MigrationBackupFaultInjectionTest` إلى `setDirectoryFaultsForTest` ثم استدعاء `writeExclusiveDurableAndReadBack`. ويتحقق الاختبار من حفظ errno، تنظيف الملف المؤقت، ثم نجاح عملية نشر تالية بعد استهلاك الحقن لمرة واحدة.
+
+### فحص الاعتماديات بعد النقل
+- لم تعد `MigrationBackupDirectoryProbeTest` تحتوي أي مرجع إلى `NativeRenameNoReplace`.
+- لم يعد اختبار حقن rename المحدد في `MigrationBackupFaultInjectionTest` يستخدم الجسر القديم.
+- لا يزال الجسر القديم موجوداً عمداً في main source set وC، ولا يزال `MigrationBackupFaultInjectionTest` و`MigrationBackupFilesystemInstrumentedTest` يحتويان حالات أخرى تعتمد على `writeExclusiveDurable` القديمة و`TestFaults`. لذلك لم يحن وقت حذف الجسر أو hooks.
+
+### CI
+- أحدث تشغيل على commit الاختبارين: Run **49253224106**، workflow Android migration backup native compile and instrumentation، run number **171**.
+- Job **151528279022** كان جارياً عند توثيق هذا القسم؛ خطوة تثبيت Android API 35 قيد التنفيذ، ولم تكن نتيجة تجميع/Instrumentation النهائية متاحة بعد.
+- لا نعتبر هذا التغيير ناجحاً حتى تنتهي خطوات assembleDebug وELF verification وAndroid Instrumentation بنجاح.
+
+### الحدود
+- التغيير على فرع التحقق العام فقط.
+- لا تغيير في التطبيق الخاص أو Keystore أو تنسيق/مفاتيح النسخ الاحتياطية أو مسار الإصدار أو manifest.
+- لا حذف للجسر القديم، ولا دمج، ولا نشر.

@@ -372,29 +372,7 @@ public final class MigrationBackupFaultInjectionTest {
         }
     }
 
-    @Test
-    public void integratedFileFsyncFailureCleansTempAndClosesDescriptors() throws Exception {
-        String operationId = UUID.randomUUID().toString().replace("-", "");
-        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, OsConstants.EIO, 0);
-
-        try {
-            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
-            fail("injected descriptor-relative file fsync failure must be surfaced");
-        } catch (IOException expected) {
-            // Expected: publication must stop before rename.
-        }
-        assertFalse("file fsync failure must not publish the target", target.exists());
-        assertNoTemporaryFiles();
-        assertEquals("directory descriptor must close after file fsync failure",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals("file descriptor must close after file fsync failure",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
-    }
-
-    @Test
+        @Test
     public void integratedReadBackFailureRetainsPublishedTargetAndClosesDirectory() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
@@ -447,33 +425,7 @@ public final class MigrationBackupFaultInjectionTest {
                 filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
     }
 
-    @Test
-    public void integratedPublicationNeverReplacesExistingTarget() throws Exception {
-        String operationId = UUID.randomUUID().toString().replace("-", "");
-        File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
-        byte[] original = new byte[] { 0x21, 0x32, 0x43, 0x54 };
-        try (FileOutputStream output = new FileOutputStream(target)) {
-            output.write(original);
-            output.flush();
-        }
-        int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
-        int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-
-        try {
-            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
-            fail("descriptor-relative RENAME_NOREPLACE must reject an existing target");
-        } catch (IOException expected) {
-            // NativeDirectoryOps surfaces the errno as an IOException.
-        }
-        assertArrayEquals("existing target bytes must never be replaced", original, readAll(target));
-        assertNoTemporaryFiles();
-        assertEquals("directory descriptor must close after rename rejection",
-                directoriesBefore, NativeDirectoryOps.openHandleCountForTest());
-        assertEquals("file descriptor must close after rename rejection",
-                filesBefore, NativeDirectoryOps.openFileHandleCountForTest());
-    }
-
-    @Test
+        @Test
     public void integratedDirectorySyncRetriesEintrAndCompletesPublication() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");

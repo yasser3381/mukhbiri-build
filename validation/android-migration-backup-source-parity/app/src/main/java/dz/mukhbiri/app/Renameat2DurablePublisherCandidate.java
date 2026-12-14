@@ -13,6 +13,54 @@ final class Renameat2DurablePublisherCandidate {
 
     private Renameat2DurablePublisherCandidate() {}
 
+    static final class PublishedButUnconfirmedException extends java.io.IOException {
+        private final File target;
+        PublishedButUnconfirmedException(File target, Exception cause) {
+            super("backup was published but durability/read-back confirmation failed: " + cause.getMessage());
+            this.target = target;
+            initCause(cause);
+        }
+        File target() { return target; }
+    }
+
+    /** Reconcile a prior published-but-unconfirmed result without creating or replacing a file. */
+    static File confirmPublishedTarget(File directory, String operationId, byte[] expectedBytes) throws Exception {
+        if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
+                || expectedBytes == null || expectedBytes.length == 0
+                || expectedBytes.length > MAX_STORED_BYTES
+                || !directory.isDirectory() || MukhbiriMigrationBackupPlugin.isSymbolicLink(directory)) {
+            throw new IllegalArgumentException("invalid candidate confirmation input");
+        }
+        File target = new File(directory, "daily-report-migration-" + operationId + ".mgbak");
+        int directoryFd = NoReplacePublicationProbe.openDirectory(directory.getAbsolutePath());
+        if (directoryFd < 0) throw new java.io.IOException("open directory for confirmation errno=" + (-directoryFd));
+        Exception primaryError = null;
+        try {
+            int syncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
+            if (syncError != 0) throw new java.io.IOException("directory fsync during confirmation errno=" + syncError);
+            byte[] readBack = readFile(target);
+            try {
+                if (!MessageDigest.isEqual(expectedBytes, readBack)) {
+                    throw new java.io.IOException("published target does not match expected operation bytes");
+                }
+            } finally {
+                Arrays.fill(readBack, (byte) 0);
+            }
+            return target;
+        } catch (Exception error) {
+            primaryError = error;
+            throw error;
+        } finally {
+            int closeError = NoReplacePublicationProbe.closeDirectory(directoryFd);
+            if (closeError != 0) {
+                java.io.IOException closeFailure =
+                    new java.io.IOException("close confirmation directory descriptor errno=" + closeError);
+                if (primaryError != null) primaryError.addSuppressed(closeFailure);
+                else throw closeFailure;
+            }
+        }
+    }
+
     private static byte[] readFile(File file) throws Exception {
         if (file == null || MukhbiriMigrationBackupPlugin.isSymbolicLink(file)
                 || !file.isFile() || file.length() < 1 || file.length() > MAX_STORED_BYTES) {
@@ -82,6 +130,11 @@ final class Renameat2DurablePublisherCandidate {
             }
             return target;
         } catch (Exception error) {
+            if (published) {
+                PublishedButUnconfirmedException state = new PublishedButUnconfirmedException(target, error);
+                primaryError = state;
+                throw state;
+            }
             primaryError = error;
             if (tempMayExist) {
                 int unlinkError = NoReplacePublicationProbe.unlinkAt(directoryFd, temporaryName);

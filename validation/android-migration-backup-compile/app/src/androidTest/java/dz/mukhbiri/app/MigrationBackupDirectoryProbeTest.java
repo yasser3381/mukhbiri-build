@@ -285,8 +285,7 @@ public final class MigrationBackupDirectoryProbeTest {
         writeAndFsync(existing, original);
         writeAndFsync(incoming, attempted);
 
-        int existingErrno = NativeRenameNoReplace.renameNoReplace(
-                incoming.getAbsolutePath(), existing.getAbsolutePath());
+        int existingErrno = renameNoReplaceAt(record, "incoming.tmp", "existing.bin");
         assertEquals("renameat2(RENAME_NOREPLACE) must reject existing target with EEXIST",
                 OsConstants.EEXIST, existingErrno);
         assertArrayEquals("existing target bytes must remain unchanged",
@@ -300,8 +299,7 @@ public final class MigrationBackupDirectoryProbeTest {
         File target = new File(record, "published.bin");
         byte[] publishBytes = new byte[] { 0x21, 0x31, 0x41, 0x51 };
         writeAndFsync(source, publishBytes);
-        int publishErrno = NativeRenameNoReplace.renameNoReplace(
-                source.getAbsolutePath(), target.getAbsolutePath());
+        int publishErrno = renameNoReplaceAt(record, "publish.tmp", "published.bin");
         assertEquals("renameat2(RENAME_NOREPLACE) must publish when target is absent",
                 0, publishErrno);
         assertFalse("successful atomic rename must consume source name", source.exists());
@@ -331,8 +329,7 @@ public final class MigrationBackupDirectoryProbeTest {
                     if (!start.await(10, TimeUnit.SECONDS)) {
                         throw new AssertionError("renameat2 race start barrier timed out");
                     }
-                    int errno = NativeRenameNoReplace.renameNoReplace(
-                            raceSourceA.getAbsolutePath(), raceTarget.getAbsolutePath());
+                    int errno = renameNoReplaceAt(record, "race-a.tmp", "race-final.bin");
                     if (errno == 0) {
                         winner.set("A");
                         successes.incrementAndGet();
@@ -354,8 +351,7 @@ public final class MigrationBackupDirectoryProbeTest {
                     if (!start.await(10, TimeUnit.SECONDS)) {
                         throw new AssertionError("renameat2 race start barrier timed out");
                     }
-                    int errno = NativeRenameNoReplace.renameNoReplace(
-                            raceSourceB.getAbsolutePath(), raceTarget.getAbsolutePath());
+                    int errno = renameNoReplaceAt(record, "race-b.tmp", "race-final.bin");
                     if (errno == 0) {
                         winner.set("B");
                         successes.incrementAndGet();
@@ -588,6 +584,22 @@ public final class MigrationBackupDirectoryProbeTest {
             Os.fsync(descriptor);
         } finally {
             Os.close(descriptor);
+        }
+    }
+
+    /**
+     * Runs each rename through an independently pinned directory descriptor.
+     * Opening a fresh handle per call preserves true concurrent syscall races;
+     * sharing one DirectoryHandle would serialize calls on its synchronized API.
+     */
+    private static int renameNoReplaceAt(File parent, String source, String target)
+            throws Exception {
+        try (NativeDirectoryOps.DirectoryHandle directory =
+                     NativeDirectoryOps.openTrustedDirectory(parent.getAbsolutePath())) {
+            directory.renameNoReplace(source, target);
+            return 0;
+        } catch (NativeErrnoException error) {
+            return error.errno();
         }
     }
 

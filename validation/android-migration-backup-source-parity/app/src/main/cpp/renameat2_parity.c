@@ -14,6 +14,21 @@
 #error "renameat2 syscall number unavailable for this Android ABI"
 #endif
 
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+static int migration_backup_fault_mask;
+
+static int consume_fault(int bit) {
+    int previous = __atomic_fetch_and(&migration_backup_fault_mask, ~bit, __ATOMIC_SEQ_CST);
+    return (previous & bit) != 0;
+}
+
+JNIEXPORT void JNICALL Java_dz_mukhbiri_app_MigrationBackupSourceParityTest_setNativeFaults(
+        JNIEnv *env, jclass clazz, jint mask) {
+    (void) env; (void) clazz;
+    __atomic_store_n(&migration_backup_fault_mask, mask, __ATOMIC_SEQ_CST);
+}
+#endif
+
 static int sync_retry(int fd) {
     int result;
     do { result = fsync(fd); } while (result < 0 && errno == EINTR);
@@ -49,6 +64,9 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
     if (saved == 0 && bytes == NULL) saved = ENOMEM;
     jsize offset = 0;
     while (saved == 0 && offset < length) {
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+        if (consume_fault(1)) { saved = EIO; break; }
+#endif
         ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) { saved = errno; break; }
@@ -91,6 +109,9 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_renameNoRe
 JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_syncDirectory(
         JNIEnv *env, jclass clazz, jint dirfd) {
     (void) env; (void) clazz;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    if (consume_fault(16)) return EIO;
+#endif
     return sync_retry(dirfd);
 }
 
@@ -100,6 +121,12 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_unlinkAt(
     if (name_value == NULL) return EINVAL;
     const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
     if (name == NULL) return ENOMEM;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    if (consume_fault(8)) {
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        return EACCES;
+    }
+#endif
     int result = unlinkat(dirfd, name, 0);
     int saved = result == 0 ? 0 : errno;
     (*env)->ReleaseStringUTFChars(env, name_value, name);
@@ -144,8 +171,16 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
         offset += (jsize) count;
     }
     if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    if (saved == 0) saved = consume_fault(2) ? EIO : sync_retry(fd);
+#else
     if (saved == 0) saved = sync_retry(fd);
-    if (close(fd) < 0 && saved == 0) saved = errno;
+#endif
+    int close_result = close(fd);
+    if (close_result < 0 && saved == 0) saved = errno;
+#ifdef MIGRATION_BACKUP_TEST_HOOKS
+    else if (saved == 0 && consume_fault(4)) saved = EIO;
+#endif
     (*env)->ReleaseStringUTFChars(env, name_value, name);
     return saved;
 }

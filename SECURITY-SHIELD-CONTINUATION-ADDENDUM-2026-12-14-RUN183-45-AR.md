@@ -981,3 +981,16 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 158.2 المتبقي حتى النشر
 
 تظل جميع بوابات النشر مفتوحة: نتيجة API28 فعلية، حل exact-source `Os.link EACCES`، native production API descriptor-relative مع read-back عبر `openat/O_NOFOLLOW/fstat` وتغطية ABI، strict JSON/UTF-8 في المصدر الخاص، OS lock/fencing وlive-generation revalidation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات الانقطاع والتزامن والاستعادة، ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة. لا تغيير للمستودع الخاص أو تفعيل الترحيل.
+
+
+## 159. API28 Run 5 — المحاكي أقلع لكن shell أوقف التنفيذ؛ إصلاح قابلية shell
+
+- فُحص Run 5: https://github.com/yasser3381/mukhbiri-build/actions/runs/49391391657 — job `152016280751`، head commit `c07cd52d565e2c8ecda519b3799ae530daaa8c1e`، والنتيجة `failure`.
+- نجحت خطوات الإعداد، تثبيت Android toolchain، إعداد Maven mirror، وتجميع focused compatibility test. كما أقلع محاكي Android API28 بنجاح.
+- فشل تنفيذ script قبل أوامر `adb install` وقبل instrumentation بسبب تشغيل `set -euo pipefail` تحت `/usr/bin/sh`: الرسالة الحرفية `set: Illegal option -o pipefail`. لذلك لم يتم تثبيت APK ولم يبدأ الاختبار، ولا توجد نتيجة عن دعم `renameat2` على API28.
+- أصلحت workflow وحده بحذف خيار `pipefail` من script الخاص بالمحاكي والاكتفاء بـ `set -eu`؛ لا تغيير للاختبار أو native code. commit الإصلاح: `1ed4ff545c7f9586fd7c8ebadf2ab6972ebe2145`.
+- بعد الإصلاح، تم الاستعلام عن runs المرتبطة بالـ commit على push event ولم يظهر run جديد في نتيجة الاستعلام؛ لذلك لا أقول إن التشغيل بدأ. نحتاج متابعة ظهور run على SHA الجديد قبل أي حكم. صفحة workflow: https://github.com/yasser3381/mukhbiri-build/actions/workflows/android-migration-backup-renameat2-compat.yml
+
+### 159.1 المتبقي حتى النشر
+
+لا يوجد إصدار جاهز للنشر ولا موعد مثبت. ما زال يلزم الحصول على نتيجة API28 فعلية، حل فشل `Os.link EACCES` في exact-source test دون تعطيله، إكمال native production API descriptor-relative وقراءة read-back عبر `openat/O_NOFOLLOW/fstat`، نقل/إثبات strict JSON وUTF-8 في المصدر الخاص، تنفيذ OS lock مع fencing وإعادة فحص live generation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. هذا التعديل في مستودع التحقق العام فقط؛ لم يُعدّل المستودع الخاص ولم يُفعّل الترحيل.

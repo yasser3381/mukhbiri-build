@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - "validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupDirectoryProbeTest.java"
+      - "validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFaultInjectionTest.java"
       - "validation/android-migration-backup-compile/app/src/main/cpp/renameat2_probe.c"
       - "validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/NativeDirectoryOps.java"
       - "validation/android-migration-backup-compile/run-directory-probe.sh"

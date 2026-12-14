@@ -723,7 +723,7 @@ public final class MigrationBackupSourceParityTest {
         String name = "precreate-failure.tmp";
         try {
             int[] result = NativeRenameNoReplace.createAndSyncTracked(-1, name, new byte[] { 1, 2, 3 });
-            assertNotNull("native create must return a status tuple", result);
+            assertTrue("native create must return a status tuple", result != null);
             assertEquals("invalid directory descriptor must report EBADF", 9, result[0]);
             assertEquals("open failure has no close error", 0, result[1]);
             assertEquals("open failure must report no created file", 0, result[2]);

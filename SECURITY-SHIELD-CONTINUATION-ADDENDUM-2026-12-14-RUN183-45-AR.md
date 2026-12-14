@@ -934,3 +934,17 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 
 ما زال النشر غير جاهز. يجب إكمال API28 run، معالجة `Os.link EACCES` في المصدر الأصلي، بناء native production API descriptor-relative مع تغطية ABI والأجهزة المستهدفة، إغلاق strict JSON/UTF-8، OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم، ربط bridge/PluginCall، واختبارات التنافس والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. العمل الحالي محصور في مستودع التحقق العام.
 
+
+
+## 156. نتيجة API 28 بعد إصلاح TCG — فشل تثبيت APK قبل بدء الاختبار
+
+- تم فحص GitHub Actions Run **49383999579** بعد اكتماله: https://github.com/yasser3381/mukhbiri-build/actions/runs/49383999579 — job `151989990789`، head commit `e16ae7fa5f0efb3bf62098741a6661fc48502fb7`.
+- نجحت خطوات checkout وJava وGradle وCapacitor وتثبيت Android API 35/NDK/CMake وإعداد Maven mirror، كما نجح compile للـ focused compatibility test.
+- تجاوز المحاكي مشكلة TCG السابقة وبدأت مهمة `:app:connectedDebugAndroidTest`، لكن UTP لم يتمكن من تثبيت APK على emulator-5554. سجل التشغيل: `Failed to install split APK(s)` ثم `ShellCommandUnresponsiveException` أثناء تثبيت الحزمة؛ انتهى التشغيل بـ `BUILD FAILED` و`Finished 0 tests`.
+- التصنيف الصحيح: **تعثر بيئي في تثبيت APK على محاكي API28؛ لا توجد نتيجة syscall**. لا نعدّه فشل renameat2 ولا نجاحاً، ولا نستنتج عدم توافق API28. كما لا نكرر هذا التشغيل على SHA نفسه؛ الإصلاح التالي يجب أن يعالج تثبيت APK/استجابة المحاكي أو يخفف تركيب APK/تهيئة UTP، ثم يكون التشغيل الجديد على commit جديد.
+- رابط السجل المباشر: https://github.com/yasser3381/mukhbiri-build/actions/runs/49383999579
+- لم تُجر اختبارات جديدة على source-parity suite ولم يُعاد أي اختبار ناجح على commit سابق.
+
+### 156.1 المتبقي حتى النشر
+
+لا يوجد إصدار إنتاجي جاهز أو موعد نشر مثبت. ما زالت البنود الحرجة: حسم توافق API28 عبر تشغيل فعلي؛ معالجة `Os.link EACCES` في exact source دون تعطيل الاختبار؛ تحويل candidate إلى native production API descriptor-relative مع read-back آمن عبر `openat/O_NOFOLLOW/fstat` وتغطية ABI؛ strict JSON/UTF-8 في المصدر الخاص؛ OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم؛ ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة؛ ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة. جميع الأعمال ما زالت في `yasser3381/mukhbiri-build`، فرع التحقق العام؛ لم يُعدّل المستودع الخاص ولم يُفعّل الترحيل.

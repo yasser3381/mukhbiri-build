@@ -137,3 +137,35 @@
 
 ### 112.5 المتبقي حتى النشر
 إغلاق Run 185 وRun 48، ومعالجة أي compile/test/verifier failures دون خفض التغطية، ثم مراجعة DEX/ELF الناتجة والتأكد من عدم وجود hooks في Release. بعد ذلك تبقى مطابقة harness مع المصدر الخاص واختبارات PluginCall وتكامل النسخ الاحتياطي، ثم بناء/توقيع الإصدار واختبار التحديث من `2.0.39`، وموافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 113. حسم فصل hooks الاختبارية في Debug/Release — CI مكتمل
+
+### 113.1 نتائج Debug على commit الفصل
+- Run **185** / `49285448856`، job `151638791564`، على commit `70b3e6eaba1d80c3a3bb94c307bf0481814866fc` اكتمل بنجاح.
+- سجل الوظيفة يؤكد Java/native compile وDebug APK وELF/ABI verification بنجاح، ثم Android instrumentation: `Starting 73 tests` و`Finished 73 tests` و`BUILD SUCCESSFUL`.
+- لا حاجة لإعادة Run 185 على commit نفسه.
+
+### 113.2 نتائج Release وفحص artifact الفعلي
+- Run **48** / `49285448884`، إعادة المحاولة الثانية، job `151649116048`، اكتملت على commit الفصل نفسه بنجاح.
+- المحاولة الأولى انتهت بعد أربع محاولات بسبب HTTP 429 من مستودع الاعتماديات. أُعيد تشغيل الوظيفة وحدها؛ في المحاولة الثانية اكتمل Release build دون تعديل الكود.
+- سجل البناء يؤكد `BUILD SUCCESSFUL`.
+- خطوة `Verify Release APK excludes test-only Java and native hooks` نجحت، وسجلت حرفياً: `Release APK contains no test-only Java bridge, JNI setters, or native fault state.` هذا إثبات من APK Release الناتج، لا استنتاج من إعداد CMake فقط.
+
+### 113.3 Directory Probe
+- في الوظيفة نفسها اكتملت خطوة Directory Probe بنجاح.
+- السجل يؤكد `Starting 6 tests` و`Finished 6 tests` و`BUILD SUCCESSFUL`.
+- ظهرت العلامات `PROBE_PASS` و`PROBE_EXTENDED_PASS` و`DIR_FSYNC_EINTR_PASS`، بما يشمل حالات إنشاء الدليل والتسابق والنشر ومزامنة المجلد وإعادة محاولة EINTR وتحرير descriptor.
+- الخلاصة: فصل hooks حسب build variant اجتاز Debug instrumentation وRelease APK exclusion verifier وDirectory Probe على commit `70b3e6e`.
+
+### 113.4 ما لم يُحسم بعد
+- نجاح harness العام لا يثبت بعد أن المصدر الخاص `yasser3381/mukhbiri` يحتوي النسخة المطابقة من التغيير أو أن PluginCall/bridge مربوط فعلياً بمسار الترحيل.
+- لا يوجد تفعيل للترحيل ولا تغيير بيانات ولا تعديل في المستودع الخاص نتيجة هذه الخطوة.
+- لا يوجد APK إنتاجي موقع جديد، ولا نشر أو دمج.
+
+### 113.5 المتبقي حتى النشر
+1. مطابقة تنفيذ فصل hooks مع المصدر الخاص والفرع `feature/daily-report-backup-gate-contract-2026-12-13`، مع مراجعة الفروقات قبل أي نقل أو تغيير.
+2. التحقق من PluginCall/bridge ومن أن إنشاء النسخة الاحتياطية يحدث قبل أول تغيير لبيانات الترحيل؛ لا تفعيل للترحيل أثناء الاختبار.
+3. مراجعة release workflow والتوقيع دون المساس بمفتاح Keystore أو بياناته.
+4. بعد الموافقة الصريحة فقط: بناء إصدار إنتاجي وتوقيعه، ثم اختبار التحديث من `2.0.39`، وبعدها قرار النشر.
+- لا يوجد حتى الآن APK إنتاجي جديد أو موعد نشر موثوق. لا يُعد نجاح CI العام إذناً بالدمج أو النشر.

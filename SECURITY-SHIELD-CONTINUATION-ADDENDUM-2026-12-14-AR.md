@@ -149,3 +149,42 @@
 
 ### 77.5 قرار التنفيذ
 هذه المراجعة تكشف أن نسخ C/Java من harness مباشرةً سيجلب أدوات اختبار ويترك اختلافات عقد الأخطاء. لذلك لم يتم نسخها أو تعديل Plugin/post-sync/Gradle في هذه الخطوة. الخطوة الآمنة التالية هي إعداد طبقة native إنتاجية منفصلة عن fault injection، وواجهة errno/exception موحدة، ثم ربطها باختبارات PluginCall. لم يتغير المصدر الخاص أو بياناته أو مفاتيح Keystore أو مسار الإصدار.
+
+## 78. مراجعة مباشرة لمصدر JNI وطبقة Java في harness — نتائج إضافية قبل الفصل
+
+### 78.1 إثبات اختلاط كود الإنتاج والاختبار في البناء الحالي
+- تمت قراءة الملف الكامل `validation/android-migration-backup-compile/app/src/main/cpp/renameat2_probe.c`، blob SHA: `b47291c492192024652db6632cb42bfe07612bbb`.
+- يضم الملف نفسه عمليات JNI الفعلية وحقن الأعطال. من أمثلة الحالة الاختبارية: `next_write_errno` و`next_file_sync_errno` و`next_read_malloc_oom` و`next_create_fstat_errno` و`next_renameat_errno`، إضافةً إلى دوال JNI المسماة `*ForTest`.
+- ملف CMake الحالي، blob SHA: `080c53de8ac51b27b36f08ab063f9fbfa51cad53`، ينشئ هدفاً واحداً فقط: `migration_noreplace_probe` من الملف المختلط. لا توجد حالياً مكتبة production منفصلة عن probe.
+- فئة `NativeDirectoryOps.java` موجودة تحت `app/src/main/java` لا تحت source set اختباري، وتحمل `System.loadLibrary("migration_noreplace_probe")` وتعلن واجهات التحكم الاختبارية. كون بعض wrappers package-private لا يخرجها من APK ولا يحقق فصل Release.
+- النتيجة: نجاح APK/ELF السابق يثبت بناء مكتبة المختبر المختلطة، ولا يثبت وجود artifact إنتاجي نظيف من fault injection.
+
+### 78.2 مصفوفة عدم اتساق أخطاء JNI المرصودة
+- `nativeOpenTrustedDirectory` و`nativeOpenChild` يعيدان descriptor عند النجاح و`-errno` عند الفشل.
+- `nativeMkdirAt` و`nativeRenameNoReplaceAt` و`nativeFsyncDirectory` و`nativeCloseDirectory` تعيد errno موجباً.
+- `nativeEntryExistsAt` يعيد 1/0 للوجود/الغياب و`-errno` للأخطاء.
+- `nativeCreateFileAt` يعيد descriptor أو قيمة سالبة في بعض الأخطاء، لكنه يرمي IOException مباشرة في مسار فشل fstat/النوع بعد الإنشاء.
+- `nativeReadFileAt` يرمي IOException، ويضمّن errno في نص الرسالة؛ وتحوّل Java ENOENT إلى FileNotFoundException عبر مقارنة النص حرفياً.
+- هذا التباين يجعل استدعاء JNI سهلاً للخطأ عند الدمج، ويمنع التعامل مع errno بوصفه عقداً typed موحداً. يلزم تصميم نتائج موحدة قبل نقل أي ملف.
+
+### 78.3 ملاحظات تدفق إضافية يجب عدم إغفالها
+- فشل تحويل Java String إلى UTF في بعض الدوال يعيد errno، وفي دوال أخرى يرمي IOException؛ يجب الحفاظ على أي pending JNI exception وعدم الكتابة فوقه.
+- `nativeReadFileAt` يفتح مع `O_NONBLOCK|O_NOFOLLOW` ثم يتحقق من regular file وحد الحجم عبر fstat، وهي خاصية حماية مهمة يجب الحفاظ عليها.
+- `nativeCreateFileAt` يستخدم `O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC` ويتحقق من regular file بعد الإنشاء، ويحاول إغلاق fd ثم إزالة الاسم عند فشل التحقق؛ ينبغي تحويل هذا السلوك إلى primitive إنتاجي مع عقد cleanup واضح، لا نسخه مع حقن الأعطال.
+- `nativeWriteFully` يعالج EINTR والكتابة الجزئية والصفرية، و`nativeReadFileAt` يعالج EINTR ويجري قراءة إضافية لكشف تجاوز الحجم أثناء القراءة. يجب الحفاظ على هذه الخصائص في إعادة الهيكلة.
+- عدادات descriptors وعدادات المحاكاة الحالية جزء من instrumentation وليست واجهة تشغيل إنتاجية؛ لا ينبغي تصديرها أو الاعتماد عليها في Release.
+
+### 78.4 خطة الفصل المحددة — دون تنفيذ نقل حتى الآن
+1. استخراج primitives الأصلية إلى ملف/مكتبة production لا يحتوي أي atomic fault state أو setter أو فرع حقن أو JNI test export.
+2. وضع fault injection في طبقة اختبار مستقلة، مع ضمان أن Gradle Release لا يربطها ولا يضمّنها في APK النهائي. يجب أن يبقى اختبار Debug/Instrumentation قادراً على تشغيل الحالات الحتمية دون كشف hooks في Release.
+3. نقل `NativeDirectoryOps` وواجهات setters/عدادات الاختبار إلى test source set أو استبدالها بواجهة اختبار مستقلة؛ لا تترك test methods في `src/main/java`.
+4. اعتماد عقد موحد: إما نتيجة JNI ثابتة مع errno منفصل، أو استثناء Java مخصص يحمل operation وerrno؛ لا تمزج descriptor السالب وerrno الموجب والنصوص كقنوات متوازية.
+5. جعل ENOENT typed ومحصوراً في open للملف المطلوب، مع اختبارات تثبت أن EACCES/ELOOP/EIO/close failures لا تتحول إلى BACKUP_NOT_FOUND.
+6. إضافة فحوص build صريحة تثبت غياب أسماء ودوال fault injection من مكتبة Release ومن APK Release، مع استمرار اختبارات fault injection في Debug/test.
+7. بعد نجاح فصل harness، يُراجع التصميم مرة أخرى قبل أي نقل إلى المستودع الخاص؛ لا تعديل حالياً على التطبيق أو post-sync أو Gradle الخاص.
+
+### 78.5 حالة التغيير
+- هذه خطوة قراءة وتحليل وتوثيق فقط. لم يتغير كود C أو Java أو CMake أو الاختبارات.
+- لم يتغير المستودع الخاص أو فرعه أو HEAD، ولم تتغير بيانات النسخ أو alias/Keystore أو إعدادات التوقيع.
+- لم يُشغّل CI جديد؛ لا حاجة لإعادة Run 49240709758 أو اختبارات 75 الناجحة على نفس commit.
+- أضيف هذا القسم إلى مذكرة الاستكمال لتثبيت نتائج المراجعة ومنع إعادة الفحص نفسه في جلسة لاحقة.

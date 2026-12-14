@@ -703,3 +703,47 @@
 - أُعيد جلب ملف الاختبار من الفرع وتأكد وجود تعريف واحد فقط لكل من الدالتين المكررتين، مع بقاء تحقق `EEXIST` الصريح.
 - القسم 97 يصف الحالة السابقة لظهور Run 178؛ هذا القسم هو التحديث الزمني الأحدث. لا يُعلن نجاح الإصلاح حتى يكتمل Run 178، وبالأخص Android filesystem instrumentation.
 - المتبقي حتى النشر لم يتغير: لا تزال مطابقة المصدر الخاص، Release build، فحوص المنتج النهائي، اختبار التحديث من 2.0.39، ومراحل الإصدار والنشر غير منجزة. لا دمج أو نشر.
+
+
+## القسم 99 — نجاح Run 178 وإزالة مسار النشر القديم (14 ديسمبر 2026)
+
+### نتيجة Run 178
+- Run **49265762012**، رقم **178**، على commit `329511765b3a35af2fd9ae85edd05905e06f89a0`: **نجاح كامل**.
+- نجح تجميع Java/native، و`assembleDebug`، وفحص المكتبات الأصلية وELF للمعماريات الأربع:
+  - arm64-v8a / AArch64
+  - armeabi-v7a / ARM
+  - x86
+  - x86_64
+- Android filesystem instrumentation: **73 اختباراً بدأت وانتهت بنجاح**، ثم `BUILD SUCCESSFUL`.
+- هذا يثبت إصلاح تكرار الاختبارات على commit 3295117 في Debug harness؛ ولا يثبت بعد فصل رموز الاختبار من Release.
+
+### جرد المراجع وإزالة القديم
+- فُحصت ملفات Plugin وNativeDirectoryOps وNativeRenameNoReplace وC وCMake وملفات Android instrumentation المعنية على فرع التحقق.
+- تبيّن أن `writeExclusiveDurable(File,...)` القديمة لا يستدعيها مسار النشر الحالي أو الاختبارات بعد النقل؛ كانت محصورة في تعريفها الداخلي.
+- تبيّن أن `NativeRenameNoReplace` وJNI exports التابعة له لم تعد لها مستهلكات بعد اعتماد `NativeDirectoryOps.DirectoryHandle.renameNoReplace`.
+- تبيّن أن `TestFaults` القديمة لم تعد مستخدمة في الاختبارات إلا عبر clear قديم في setup/teardown، وأن مسار القراءة الجديد يحقن فشل read-close عبر NativeDirectoryOps.
+- في commit واحد على فرع التحقق فقط، أزيل:
+  - صنف `TestFaults` القديم ونداء `beforeReadBack` المرتبط به.
+  - المسار القديم `writeExclusiveDurable` path-based.
+  - ملف `NativeRenameNoReplace.java`.
+  - JNI exports path-based القديمة وatomic state الخاص بها من C.
+  - استدعاءات `TestFaults.clear()` المتبقية من اختبار filesystem.
+- commit: `72944507cd457d38e798e785b12a9273136b6eb8`.
+- أُعيد جلب الملفات بعد الحفظ وتأكد غياب المراجع القديمة من Plugin وC واختبار filesystem، وتأكد أن ملف NativeRenameNoReplace غير موجود.
+
+### CI بعد التغيير
+- Run **49270086770**، رقم **179**: Android native compile/instrumentation، قيد التنفيذ عند التوثيق.
+- Run **49270086778**، رقم **40**: directory filesystem probe، قيد التنفيذ عند التوثيق.
+- لم تُعلن إزالة المسار القديم مقبولة بعد؛ يجب انتظار نجاح التشغيلين، وخاصة Instrumentation وdirectory probe.
+
+### ما لا يزال قائماً
+- `NativeDirectoryOps` ما زال يحتوي test hooks وJNI setters في main source.
+- `directoryOpenedHookForTest` ما زال في Plugin main source.
+- `CMakeLists.txt` ما زال يبني C source واحداً في shared library واحدة، ولم يُفصل production عن test-only target.
+- لم يُبنَ Release بعد، ولم يُفحص DEX/ELF لغياب test hooks.
+- لم تبدأ مطابقة source الخاص أو إعداد إصدار إنتاجي.
+
+### المتبقي حتى النشر
+- الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث جاهز للتثبيت.
+- ما زالت خطوات عزل test hooks، فصل CMake targets، Release build وفحص DEX/ELF، مطابقة المصدر الخاص، اختبار التحديث، ثم تجهيز الإصدار والنشر غير منجزة.
+- لا تعديل في المستودع الخاص أو `main` أو Keystore/alias أو format أو manifest أو release workflow. لا دمج ولا نشر.

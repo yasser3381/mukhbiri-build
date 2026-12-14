@@ -29,6 +29,10 @@ public final class MigrationBackupSourceParityTest {
     private static final int FAULT_UNLINK = 8;
     private static final int FAULT_DIRECTORY_FSYNC = 16;
 
+    static {
+        System.loadLibrary("migration_noreplace_parity");
+    }
+
     private static native void setNativeFaults(int mask);
 
     private void assertPostCreateFault(File dir, String operationId, int faultMask) throws Exception {

@@ -440,3 +440,20 @@
 - بدأ GitHub Actions Run 11، ID **49308351096**، على commit الكود **53ddec51ddd9cac7e8e0f4ec9eb4109019148173**، job **151718829732**.
 - آخر فحص للخطوات: checkout وJava وGradle اكتملت بنجاح؛ تثبيت Capacitor Android 6.1.2 جارٍ. لم يصل التشغيل بعد إلى تثبيت NDK/CMake أو بناء المكتبة أو emulator instrumentation، لذلك لا توجد نتيجة عن `renameat2` حتى الآن.
 - لا تُعاد Run 10 أو الاختبارات السابقة. هذه أول محاولة لتجربة `renameat2` داخل app sandbox الخاص بمشروع exact-source parity.
+
+
+## 129. تشخيص فشل Run 11 وإصلاح compile-only ثم Run 12
+
+- اكتمل Run 11، ID **49308351096**، على commit **53ddec51ddd9cac7e8e0f4ec9eb4109019148173**. تحقق تطابق private source snapshots ونجح بناء Debug وRelease، بما في ذلك إعداد مشروع CMake. لكن instrumentation توقفت قبل تشغيل أي اختبار بسبب 12 أخطاء Java من النوع `cannot find symbol: method assertEquals` داخل `MigrationBackupSourceParityTest.java`.
+- السبب المحدد: الاختبارات الجديدة استعملت JUnit `assertEquals` دون static import. هذا خطأ compile في test source، وليس فشلاً في `renameat2` ولا دليلاً على عدم دعم syscall. لذلك لا نسجل أي نتيجة وظيفية لعملية النشر أو سباق التنافس من Run 11.
+- أصلحت الاستيراد وحده بإضافة `import static org.junit.Assert.assertEquals;`، دون تغيير منطق الاختبارات أو كود plugin الخاص. Commit الإصلاح: **35fb63a1ef12f52a2eb2e5db957fcc4c85949ac5**.
+- بدأ Run 12 تلقائياً على commit الإصلاح، GitHub Actions ID **49309939609**، job **151724441139**. رابط المتابعة: https://github.com/yasser3381/mukhbiri-build/actions/runs/49309939609 . حالته عند كتابة هذا القسم: **in_progress**؛ لا توجد نتيجة نهائية بعد.
+- لا نعيد Run 10 أو أي اختبار ناجح سابق على نفس commit. المطلوب من Run 12 تحديداً: نجاح compile لاختبارات Android أولاً، ثم تشغيل اختبارات exact-source الحالية واختباري `renameat2` (النشر المتين مع EEXIST، وسباق فائز واحد). يجب أيضاً تسجيل نتيجة اختبار `Os.link` بشكل مستقل وعدم إخفاء EACCES السابق.
+- لا تغيير في private repository أو التطبيق أو Keystore أو مسار migration، وما زال `integrationEnabled=false` وبوابة الترحيل مغلقة.
+
+### 129.1 المتبقي حتى النشر
+
+- انتظار Run 12 وتحليل سجل instrumentation ونتائج `RENAME_NOREPLACE_DIAG`؛ لا نستنتج دعم syscall قبل نتيجة فعلية.
+- إذا نجحت primitive: اختبار بروتوكول النشر الكامل في exact-source validation copy، بما يشمل كتابة temp وfsync وrenameat2 وfsync للدليل وread-back والتنظيف ومعالجة unsupported errno دون fallback قابل للاستبدال.
+- بعد ذلك: مراجعة توافق Android/ABI/filesystem، وإغلاق source parity security review، ثم تصميم وإثبات OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس.
+- فقط بعد إغلاق هذه البوابات: build/sign/upgrade verification للإصدار الإنتاجي وموافقة صريحة قبل النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق حالياً.

@@ -268,3 +268,17 @@
 - لا نعيد Run 3 أو Run 4. ننتظر Run 5 لإثبات أن اختبار Android يُترجم ثم ينفذ فعلياً.
 - نطاق العمل ما زال validation harness العام فقط. لم يتغير المستودع الخاص، ولم يتغير Keystore أو release workflow، وما زال integrationEnabled=false والترحيل غير مفعّل.
 - المتبقي حتى النشر: نجاح اختبار المصدر الخاص على Android، ثم مراجعة الفروقات method-by-method، تصميم وإثبات OS lock مع generation/fencing وإعادة التحقق والتأكيد الصريح، ثم restore/recovery واختبارات التنافس والانقطاع، وبعدها مراجعة التوقيع وبناء إصدار جديد واختبار التحديث من 2.0.39 بموافقة صريحة. لا يوجد موعد نشر موثوق حالياً.
+
+
+## 120. Run 5: تشخيص HTTP 429 وإعادة المحاولة المحدودة
+
+- Run 5 / ID 49295390266، job 151673289248، على commit b28dad4795033f07f82860840b24f56f8b92eedf:
+  - تثبيت Gradle وCapacitor Android وAndroid API 35 نجح.
+  - تحقق exact private source snapshots نجح.
+  - توقف بناء Debug/Release أثناء حل الاعتماديات؛ سجل Gradle HTTP 429 Too Many Requests من repo.maven.apache.org لعشرات الحزم، منها Kotlin وGson وASM وJDOM وcommons-codec.
+  - لا توجد رسالة Java compiler أو خطأ source؛ لم يصل التنفيذ إلى build completion ولا إلى emulator/instrumentation. لا نصنف ذلك فشل كود.
+- settings.gradle يحتوي Google-hosted Maven Central mirror قبل mavenCentral()، ومع ذلك رجع Gradle إلى Maven Central لبعض الاعتماديات. لم أضف mirror عشوائياً أو أغير نسخ الاعتماديات قبل فهم سجل repositories؛ تجنباً لتغيير provenance أو إدخال مصدر غير موثوق.
+- أعدت تشغيل الوظيفة الفاشلة فقط عبر GitHub Actions job rerun، دون إعادة أي job ناجح أو تعديل ملفات المشروع. ننتظر هل 429 مؤقتة مع الاستفادة من cache.
+- Run 5 لا يزال غير ناجح حتى يكتمل build ثم instrumentation؛ لا توجد نتيجة اختبار Android بعد.
+- لم يتغير مصدر التطبيق الخاص أو Keystore أو مسار الإنتاج؛ integrationEnabled=false والترحيل غير مفعّل.
+- المتبقي حتى النشر: إثبات بناء واختبار exact private plugin، مراجعة الفروقات الأمنية، تصميم OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح، restore/recovery والتنافس والانقطاع، ثم توقيع وبناء إصدار جديد واختبار التحديث من 2.0.39 بعد موافقة صريحة. لا يوجد موعد نشر موثوق.

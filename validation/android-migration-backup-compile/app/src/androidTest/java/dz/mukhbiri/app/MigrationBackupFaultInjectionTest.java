@@ -44,7 +44,6 @@ public final class MigrationBackupFaultInjectionTest {
 
     @Before
     public void setUp() throws Exception {
-        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
         NativeDirectoryOps.setWriteChunkLimitForTest(0);
         NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
@@ -60,7 +59,6 @@ public final class MigrationBackupFaultInjectionTest {
 
     @After
     public void tearDown() {
-        MukhbiriMigrationBackupPlugin.TestFaults.clear();
         NativeDirectoryOps.setFileFaultsForTest(0, 0, 0, 0, 0);
         NativeDirectoryOps.setWriteChunkLimitForTest(0);
         NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);

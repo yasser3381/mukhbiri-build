@@ -691,4 +691,30 @@ public final class MigrationBackupSourceParityTest {
         }
     }
 
+    @Test
+    public void productionShapedCreateStatusPreservesPrimaryAndCloseFailures() {
+        java.io.IOException combined = NativeRenameNoReplacePublisher.createFailureFromResult(
+            new int[] { 5, 9, 1 });
+        assertTrue("primary write/fsync error must be retained",
+            combined != null && combined.getMessage().contains("errno=5"));
+        assertEquals("close failure must be suppressed, not substituted", 1, combined.getSuppressed().length);
+        assertTrue("suppressed error must identify close errno",
+            combined.getSuppressed()[0].getMessage().contains("errno=9"));
+
+        java.io.IOException closeOnly = NativeRenameNoReplacePublisher.createFailureFromResult(
+            new int[] { 0, 9, 1 });
+        assertTrue("close-only failure must be visible",
+            closeOnly != null && closeOnly.getMessage().contains("errno=9"));
+
+        java.io.IOException openOnly = NativeRenameNoReplacePublisher.createFailureFromResult(
+            new int[] { 13, 0, 0 });
+        assertTrue("open failure must report no created temporary file",
+            openOnly != null && openOnly.getMessage().contains("errno=13"));
+        assertEquals("open failure has no suppressed close failure", 0, openOnly.getSuppressed().length);
+
+        assertEquals("clean create has no error", null,
+            NativeRenameNoReplacePublisher.createFailureFromResult(new int[] { 0, 0, 1 }));
+        Log.i("MigrationBackupParity", "PRODUCTION_SHAPED_CREATE_ERRORS primary=preserved close=suppressed open=distinguished PASS");
+    }
+
 }

@@ -76,41 +76,49 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectory(
     return fd < 0 ? -saved : fd;
 }
 
-JNIEXPORT jint JNICALL
+static jintArray create_status(JNIEnv *env, jint primary_error, jint close_error, jint created) {
+    jint values[3] = { primary_error, close_error, created };
+    jintArray result = (*env)->NewIntArray(env, 3);
+    if (result != NULL) (*env)->SetIntArrayRegion(env, result, 0, 3, values);
+    return result;
+}
+
+JNIEXPORT jintArray JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeCreateAndSyncTracked(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jbyteArray bytes_value) {
     (void) clazz;
-    if (name_value == NULL || bytes_value == NULL) return -EINVAL;
+    if (name_value == NULL || bytes_value == NULL) return create_status(env, EINVAL, 0, 0);
     const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
-    if (name == NULL) return -ENOMEM;
+    if (name == NULL) return NULL;
     if (!valid_component(name)) {
         (*env)->ReleaseStringUTFChars(env, name_value, name);
-        return -EINVAL;
+        return create_status(env, EINVAL, 0, 0);
     }
     int fd = openat_retry(dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) {
         int saved = errno;
         (*env)->ReleaseStringUTFChars(env, name_value, name);
-        return -saved;
+        return create_status(env, saved, 0, 0);
     }
 
-    int saved = 0;
+    int primary_error = 0;
+    int close_error = 0;
     jsize length = (*env)->GetArrayLength(env, bytes_value);
     jbyte *bytes = (*env)->GetByteArrayElements(env, bytes_value, NULL);
-    if (bytes == NULL) saved = ENOMEM;
+    if (bytes == NULL) primary_error = ENOMEM;
     jsize offset = 0;
-    while (saved == 0 && offset < length) {
+    while (primary_error == 0 && offset < length) {
         ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
         if (count < 0 && errno == EINTR) continue;
-        if (count < 0) { saved = errno; break; }
-        if (count == 0) { saved = EIO; break; }
+        if (count < 0) { primary_error = errno; break; }
+        if (count == 0) { primary_error = EIO; break; }
         offset += (jsize) count;
     }
     if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
-    if (saved == 0) saved = fsync_retry(fd);
-    if (close(fd) < 0 && saved == 0) saved = errno;
+    if (primary_error == 0) primary_error = fsync_retry(fd);
+    if (close(fd) < 0) close_error = errno;
     (*env)->ReleaseStringUTFChars(env, name_value, name);
-    return saved;
+    return create_status(env, primary_error, close_error, 1);
 }
 
 JNIEXPORT jint JNICALL

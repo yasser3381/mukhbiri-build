@@ -19,7 +19,7 @@ final class NativeRenameNoReplace {
         return nativeOpenDirectory(directory.getAbsolutePath());
     }
 
-    static int createAndSyncTracked(int directoryFd, String name, byte[] bytes) {
+    static int[] createAndSyncTracked(int directoryFd, String name, byte[] bytes) {
         return nativeCreateAndSyncTracked(directoryFd, name, bytes);
     }
 
@@ -44,7 +44,7 @@ final class NativeRenameNoReplace {
     }
 
     private static native int nativeOpenDirectory(String absolutePath);
-    private static native int nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
+    private static native int[] nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
     private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
     private static native int nativeSyncDirectory(int directoryFd);
     private static native int nativeUnlinkAt(int directoryFd, String name);

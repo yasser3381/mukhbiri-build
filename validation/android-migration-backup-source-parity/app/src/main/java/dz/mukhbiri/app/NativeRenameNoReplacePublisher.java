@@ -55,11 +55,13 @@ final class NativeRenameNoReplacePublisher {
         boolean readBackVerified = false;
         Exception primaryError = null;
         try {
-            int createResult = NativeRenameNoReplace.createAndSyncTracked(directoryFd, temporaryName, bytes);
-            if (createResult != 0) {
-                tempMayExist = createResult > 0;
-                throw errno("create/write/fsync temporary backup", Math.abs(createResult));
+            int[] createResult = NativeRenameNoReplace.createAndSyncTracked(directoryFd, temporaryName, bytes);
+            if (createResult == null || createResult.length != 3) {
+                throw new IOException("native create returned an invalid status tuple");
             }
+            tempMayExist = createResult[2] != 0;
+            IOException createFailure = createFailureFromResult(createResult);
+            if (createFailure != null) throw createFailure;
             tempMayExist = true;
 
             int publishError = NativeRenameNoReplace.renameNoReplace(directoryFd, temporaryName, targetName);
@@ -147,6 +149,23 @@ final class NativeRenameNoReplacePublisher {
                 else throw closeFailure;
             }
         }
+    }
+
+
+    /** Converts {primary errno, close errno, created flag} without hiding either failure. */
+    static IOException createFailureFromResult(int[] result) {
+        if (result == null || result.length != 3 || result[0] < 0 || result[1] < 0
+                || (result[2] != 0 && result[2] != 1)) {
+            return new IOException("native create returned an invalid status tuple");
+        }
+        if (result[0] == 0 && result[1] == 0) return null;
+        IOException failure = errno(
+                result[0] != 0 ? "create/write/fsync temporary backup" : "close temporary backup",
+                result[0] != 0 ? result[0] : result[1]);
+        if (result[0] != 0 && result[1] != 0) {
+            failure.addSuppressed(errno("close temporary backup", result[1]));
+        }
+        return failure;
     }
 
     private static IOException errno(String operation, int value) {

@@ -189,12 +189,12 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeRenameNoReplaceAt(
     conversion_error = java_string_to_utf(env, java_target, &target);
     if (conversion_error != 0) {
         (*env)->ReleaseStringUTFChars(env, java_source, source);
-        return conversion_error;
+        return -conversion_error;
     }
     if (!valid_single_component(source) || !valid_single_component(target)) {
         (*env)->ReleaseStringUTFChars(env, java_target, target);
         (*env)->ReleaseStringUTFChars(env, java_source, source);
-        return EINVAL;
+        return -EINVAL;
     }
     int injected_error = atomic_exchange_explicit(&next_renameat_errno, 0, memory_order_acq_rel);
     long result = injected_error != 0 ? -1 : syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE);

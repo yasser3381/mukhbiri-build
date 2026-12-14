@@ -738,20 +738,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     static void syncDirectory(File dir) throws Exception {
-        FileDescriptor directory = TestFaults.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
-        Exception primary = null;
-        try {
-            TestFaults.fsyncDirectory(directory);
-        } catch (Exception error) {
-            primary = error;
+        // Pin the directory once; fsync and close operate on the same descriptor.
+        // try-with-resources preserves a sync failure and suppresses a later close failure.
+        try (NativeDirectoryOps.DirectoryHandle directory =
+                     NativeDirectoryOps.openTrustedDirectory(dir.getAbsolutePath())) {
+            directory.sync();
         }
-        try {
-            TestFaults.closeDirectory(directory);
-        } catch (Exception closeError) {
-            if (primary == null) primary = closeError;
-            else primary.addSuppressed(closeError);
-        }
-        if (primary != null) throw primary;
     }
 
     private static byte[] readStoredFile(File file) throws Exception {

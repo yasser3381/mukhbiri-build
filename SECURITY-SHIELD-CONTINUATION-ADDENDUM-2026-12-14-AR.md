@@ -747,3 +747,52 @@
 - الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث جاهز للتثبيت.
 - ما زالت خطوات عزل test hooks، فصل CMake targets، Release build وفحص DEX/ELF، مطابقة المصدر الخاص، اختبار التحديث، ثم تجهيز الإصدار والنشر غير منجزة.
 - لا تعديل في المستودع الخاص أو `main` أو Keystore/alias أو format أو manifest أو release workflow. لا دمج ولا نشر.
+
+## القسم 100 — تصحيح بقايا التنظيف والتحقق بعد فشل Run 179 وRun 40 (14 ديسمبر 2026)
+
+### نتائج التشغيلين على commit 72944507
+
+- Run **49270086770**، رقم **179**، فشل قبل بناء APK أو تشغيل Android instrumentation.
+- سبب الفشل مثبت في سجل Clang: الملف `renameat2_probe.c` احتوى بعد حذف JNI القديم على سطرين يتيمين `JNIEXPORT void JNICALL` و`JNIEXPORT jint JNICALL` بلا تعريف دالة، ما أدى إلى أخطاء C عند السطر 30.
+- Run **49270086778**، رقم **40**، وصل إلى compile لاختبارات Android ثم فشل في `MigrationBackupFaultInjectionTest.java` بسبب استدعاءين متبقيين لـ `MukhbiriMigrationBackupPlugin.TestFaults.clear()` في setup وteardown بعد حذف الصنف.
+- لذلك لا يُصنف الفشلان كخلل في منطق النسخ الاحتياطي أو كفشل assertions؛ هما بقايا compile-time نتجت عن إزالة المسار القديم دون تنظيف كل المراجع.
+
+### الإصلاحات المحفوظة
+
+1. commit `d8cd17fefb49aef2f14c30a74a70fbadba37bc4e`:
+   - أزيلت فقط بقايا التصريحات JNI اليتيمة من C، مع الإبقاء على الدوال الأصلية التابعة لـ `NativeDirectoryOps`.
+   - commit هذا التغيير أطلق تلقائياً Run **49271520738** رقم **180** وRun **49271520591** رقم **41**.
+2. commit `9fce7755fbf4c5b18464917bc55315903b930505`:
+   - أزيل استدعاءا `TestFaults.clear()` من `MigrationBackupFaultInjectionTest`؛ تبقى إعادة ضبط جميع hooks الفعلية الموجودة في `NativeDirectoryOps`.
+   - هذا commit أطلق Run **49271530209** رقم **181**.
+
+### جرد المراجع بعد الإصلاح
+
+- أُعيد جلب شجرة commit `9fce7755` وفُحصت الملفات المصدرية الـ12 ضمن harness الخاص بـ Android migration backup (Java وC وملفات البناء).
+- لم تظهر أي مراجع متبقية إلى:
+  - `TestFaults`
+  - `NativeRenameNoReplace`
+  - `writeExclusiveDurable(` القديمة
+  - `beforeReadBack`
+- ما زال `directoryOpenedHookForTest` موجوداً في Plugin main source، وما زالت test hooks وJNI setters في `NativeDirectoryOps` وC ضمن main source؛ هذه ليست بقايا المسار القديم، بل فجوة العزل التالية التي لم تُعالج بعد.
+
+### حالة CI عند آخر فحص
+
+- Run **49271520738** رقم **180**: compile Android قيد التنفيذ.
+- Run **49271520591** رقم **41**: directory filesystem probe قيد التنفيذ.
+- Run **49271530209** رقم **181**: compile Android قيد التنفيذ على commit الأحدث `9fce7755`.
+- لم تُسجل نتيجة نهائية لأي من هذه التشغيلات عند آخر فحص؛ لا يُعلن نجاح التنظيف ولا تُكرر الاختبارات على commit نفسه. يلزم انتظار Run 180 و41 للتحقق من تعديل C، وRun 181 للتحقق من إزالة مراجع الاختبار.
+
+### الخطوة التالية
+
+1. متابعة Runs 180 و41 و181 حتى نتائجها النهائية.
+2. عند أي فشل، قراءة سجل الخطوة الفاشلة وتحديد السبب قبل تعديل أي ملف؛ لا إعادة تشغيل عمياء.
+3. بعد نجاحها، بدء عزل hooks في test-only source/target، بما يشمل `directoryOpenedHookForTest`، ثم فصل CMake production/test targets.
+4. بناء Release وفحص DEX/ELF لإثبات غياب test hooks من المنتج النهائي.
+
+### المتبقي حتى النشر
+
+- لا يزال العمل في التحقق المعزول العام. لم تبدأ مطابقة التغييرات مع المستودع الخاص، ولم يُبنَ Release، ولم يُجرَ فحص DEX/ELF النهائي، ولم يُختبر التحديث من 2.0.39، ولم يُجهز إصدار أو نشر.
+- الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث مثبت وجاهز للتثبيت.
+- لا تغيير في المستودع الخاص أو `main` أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو release workflow. لا دمج ولا نشر.
+

@@ -663,3 +663,31 @@
 
 ### 139.4 المتبقي حتى النشر
 ما زال النشر غير جاهز ولا يوجد APK إنتاجي جديد. المتبقي: تحقق إصلاح JNI في Actions، fault injection والتنظيف، حسم EACCES في المصدر المطابق أو إثبات بديل no-replace، unsupported syscall errno دون fallback قابل للاستبدال، توافق الأجهزة/filesystems، OS lock وfencing وإعادة قراءة live state والتأكيد الصريح، اختبارات PluginCall والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة. لا يوجد موعد نشر موثوق؛ بوابة الترحيل مغلقة.
+
+## 140. Run 20 — إصلاح JNI نجح، وبقي عائق Os.link المستقل
+
+### 140.1 النتيجة النهائية
+- GitHub Actions Run 20: **49351085198**، Job **151872252459**، على commit الكود `7f5961ab1088e363963bf2872939e088734783a2`.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49351085198
+- النتيجة النهائية: **completed / failure**. نجح التحقق من snapshots المصدر الخاص، وبناء Debug وRelease، وإعداد محاكي Android 15 / API 35 وتجميع المكتبات الأصلية لكل ABIs.
+- بدأ Android instrumentation بـ **9 اختبارات**. فشل اختبار واحد فقط: `exactSourcePluginPublishesExclusivelyAndNeverReplaces` عند `Os.link` برسالة `EACCES (Permission denied)`. إذن 8 اختبارات اجتازت، والوظيفة فشلت بسبب الاختبار المطابق للمصدر الخاص وحده.
+- سجل logcat أكد مجدداً `dirUid=10209` و`sourceUid=10209` مع `errno=13`. هذا يثبت تكرار الرفض في محاكي Android 15 نفسه، ولا يثبت أن جميع أجهزة Android أو أنظمة الملفات ترفض hard links.
+
+### 140.2 ما تم حسمه في هذا التشغيل
+- اختفى `UnsatisfiedLinkError`: JNI implementation لـ `createAndSyncTracked()` أصبحت مرتبطة وقابلة للاستدعاء.
+- `tracked_create=PASS precreate_errno=EBADF no_file=PASS`: فشل `openat` قبل إنشاء الاسم أعاد errno سالباً، ولم يُنشأ ملف.
+- `size_limit=PASS no_files_created=PASS`: حد الحجم يُرفض قبل إنشاء أي ملف.
+- primitive `renameat2(RENAME_NOREPLACE)` اجتاز النشر وfile fsync وdirectory fsync وread-back وno-replace.
+- primitive race اجتاز بوجود فائز واحد و`EEXIST` للطرف الآخر مع بايتات نهائية كاملة.
+- candidate الكامل اجتاز النشر والتصادم وحفظ الهدف والتنظيف؛ كما اجتاز سباق candidate بفائز واحد و`EEXIST` للطرف الآخر دون temp artifacts.
+- لم يُختبر بعد فشل write/fsync/close بعد نجاح `openat`، ولا فشل unlinkat أو fsync أثناء التنظيف. لا نعتبر tracked-create test وحده دليلاً على سلامة cleanup بعد إنشاء الملف.
+
+### 140.3 القرار والخطوة التالية
+1. لا نعيد Run 20 أو الاختبارات التي نجحت على commit نفسه.
+2. الخطوة التالية هي إضافة fault injection مضبوط في **validation harness فقط**، مع حصر hooks في Debug وإثبات غيابها من Release. يجب أن تغطي حالات ما بعد openat: write failure، file fsync failure، close failure، ثم cleanup unlinkat failure وdirectory fsync failure؛ ويجب أن يحافظ Java على الخطأ الأصلي ويضيف فشل التنظيف كـ suppressed، وألا يحذف اسماً لم تنشئه العملية.
+3. بعد ذلك تختبر حالات unsupported syscall مثل `ENOSYS` و`EINVAL` و`EOPNOTSUPP` دون fallback إلى `rename()` قابل للاستبدال.
+4. يظل `Os.link EACCES` مانعاً في exact-source parity. لا نتجاوزه ولا نغيّر snapshot؛ يلزم تصميم بديل no-replace ومقارنة دلالية كاملة قبل أي نقل للمصدر الخاص.
+5. لا يتم نقل candidate إلى المستودع الخاص ولا تفعيل `integrationEnabled` أو كشف/استدعاء migration API. متطلبات OS lock وfencing وإعادة قراءة generation/live state والتأكيد الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة ما زالت قائمة.
+
+### 140.4 المتبقي حتى النشر
+لا يوجد APK إنتاجي جديد أو إصدار جاهز للنشر. المتبقي: fault injection وتنظيف post-open، إثبات عزل hooks عن Release، unsupported syscall behavior، حسم exact-source `Os.link EACCES` بتصميم no-replace مثبت، توافق الأجهزة/filesystems، OS lock وfencing وإعادة التحقق والتأكيد الصريح، تكامل PluginCall واختبارات الاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة على النشر. لا يوجد موعد نشر موثوق حالياً، وبوابة الترحيل تظل مغلقة.

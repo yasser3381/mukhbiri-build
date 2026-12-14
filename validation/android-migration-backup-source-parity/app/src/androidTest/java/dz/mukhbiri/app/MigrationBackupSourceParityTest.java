@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.system.Os;
+import android.system.ErrnoException;
+import android.util.Log;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -68,6 +70,42 @@ public final class MigrationBackupSourceParityTest {
             assertTrue("only the original published file should remain",
                 remaining != null && remaining.length == 1 && target.equals(remaining[0]));
         } finally {
+            removeTree(dir);
+        }
+    }
+
+
+    @Test
+    public void diagnoseAppPrivateHardLinkCapability() throws Exception {
+        File dir = newDirectory();
+        File source = new File(dir, "hard-link-source");
+        File target = new File(dir, "hard-link-target");
+        try {
+            try (java.io.FileOutputStream output = new java.io.FileOutputStream(source)) {
+                output.write(new byte[] { 0x41, 0x42, 0x43 });
+                output.getFD().sync();
+            }
+            android.system.StructStat directoryStat = Os.stat(dir.getAbsolutePath());
+            android.system.StructStat sourceStat = Os.stat(source.getAbsolutePath());
+            Log.i("MigrationBackupParity", "HARDLINK_DIAG dirUid=" + directoryStat.st_uid
+                + " dirMode=" + Integer.toOctalString(directoryStat.st_mode)
+                + " sourceUid=" + sourceStat.st_uid
+                + " sourceMode=" + Integer.toOctalString(sourceStat.st_mode)
+                + " sourceDev=" + sourceStat.st_dev);
+            try {
+                Os.link(source.getAbsolutePath(), target.getAbsolutePath());
+                android.system.StructStat targetStat = Os.stat(target.getAbsolutePath());
+                Log.i("MigrationBackupParity", "HARDLINK_DIAG result=PASS sameInode="
+                    + (sourceStat.st_dev == targetStat.st_dev && sourceStat.st_ino == targetStat.st_ino));
+                assertTrue("hard link must reference the same inode",
+                    sourceStat.st_dev == targetStat.st_dev && sourceStat.st_ino == targetStat.st_ino);
+            } catch (ErrnoException error) {
+                Log.i("MigrationBackupParity", "HARDLINK_DIAG result=FAIL errno=" + error.errno
+                    + " message=" + error.getMessage());
+                assertTrue("diagnostic must report a real errno", error.errno > 0);
+            }
+        } finally {
+            target.delete();
             removeTree(dir);
         }
     }

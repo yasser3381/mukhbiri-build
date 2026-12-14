@@ -551,7 +551,7 @@ public final class MigrationBackupSourceParityTest {
             try {
                 Renameat2DurablePublisherCandidate.writeExclusiveDurable(
                     dir, operationId, payload,
-                    Renameat2DurablePublisherCandidate::readFile,
+                    file -> readBytes(file),
                     directoryFd -> {
                         int actualClose = NoReplacePublicationProbe.closeDirectory(directoryFd);
                         assertEquals("test closer must actually release the descriptor", 0, actualClose);

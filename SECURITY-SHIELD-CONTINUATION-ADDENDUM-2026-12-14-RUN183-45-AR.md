@@ -339,3 +339,25 @@
 - حسم فجوات المصدر الخاص مقارنةً بـ hardening harness، ثم تصميم وإثبات OS lock وgeneration/fencing وإعادة القراءة والتأكيد الصريح قبل ربط migration.
 - اختبار restore/recovery والتنافس والانقطاع، ومراجعة release signing دون تغيير Keystore.
 - بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` ثم الحصول على موافقة صريحة للنشر. لا APK إنتاجي جديد ولا موعد نشر موثوق حتى الآن.
+
+
+## 124. Run 8: البناء تجاوز 429، لكن hard-link بقي فاشلاً
+
+- Run 8 / ID `49303376956`، job `151701324547`، على commit `ef30d9fe744c5bc884d4ecc22936fbf33522a028`:
+  - setup وAndroid API 35 والتحقق من source parity نجحت.
+  - إعداد Gradle init script نجح.
+  - بناء exact private plugin في Debug وRelease اكتمل بنجاح؛ لم تعد 429 عائقاً في هذا التشغيل.
+  - أقلع emulator Android 15 وبدأت 3 اختبارات instrumentation.
+  - `exactSourcePluginPublishesExclusivelyAndNeverReplaces` فشل مجدداً عند `Os.link` مع `EACCES (Permission denied)`.
+  - انتهى العدد: 3 اختبارات، مع فشل اختبار النشر الحصري. لذلك Run 8 ليس نجاحاً كاملاً.
+- اختبار `diagnoseAppPrivateHardLinkCapability` موجود ضمن الاختبارات الثلاثة، لكنه يسجل نتيجة `Os.link` في Android logcat، والـ workflow لم يكن يطبع هذا logcat ضمن مخرجات الوظيفة. لذلك لا أستنتج من نجاح الاختبار التشخيصي وحده أن hard-link نجح؛ الاختبار الحالي يعتبر أي errno حقيقي نتيجة تشخيصية ناجحة.
+- أضفت في commit `86f0f6857b94feee9b198aa0c1f7b02baa3b08b9` خطوة تطبع `adb logcat -d -s MigrationBackupParity:I` بعد instrumentation حتى عند فشل Gradle، مع الحفاظ على exit code الأصلي. الهدف قراءة uid/mode/device ونتيجة hard-link المستقل دون تغيير plugin الخاص.
+- آخر تحقق من Actions لهذا commit لم يعرض run بعد؛ ننتظر تسجيله وتشغيله. لم يبدأ أي تعديل في مصدر التطبيق الخاص.
+- نتيجة البناء الإيجابية تخص ترجمة exact source في harness فقط، ولا تعني أن Android instrumentation أو التكامل الإنتاجي ناجحان.
+- ما زال `integrationEnabled=false` والترحيل غير مفعّل.
+
+### 124.1 المتبقي حتى النشر
+- قراءة تشخيص hard-link المستقل من logcat بعد workflow الذي يطبع السجل؛ ثم تقرير هل البيئة تمنع hard-link أم أن الفشل خاص بمسار plugin.
+- حسم اختبار المصدر الخاص ومقارنة method-by-method للفجوات الأمنية مع hardening harness.
+- تصميم وإثبات OS lock وgeneration/fencing وإعادة القراءة والتأكيد الصريح قبل أي ربط migration، ثم اختبارات restore/recovery والتنافس والانقطاع.
+- مراجعة release signing دون تغيير Keystore، وبناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` بعد موافقة صريحة. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

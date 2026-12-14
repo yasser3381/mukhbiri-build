@@ -302,3 +302,22 @@
 - تصميم وإثبات OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح قبل أي call site؛ ثم restore/recovery واختبارات التنافس والانقطاع.
 - مراجعة توقيع Release دون المساس بالمفتاح، ثم بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` بعد موافقة صريحة.
 - لا يوجد APK إنتاجي جديد أو موعد نشر موثوق. لا merge أو تفعيل migration أو نشر.
+
+
+## 122. Run 6: عزل سبب EACCES في hard-link
+
+- Run 6 / ID `49298315455`، job `151683567903`، على commit `ec0ddd0b742d67dc38bac77f9d94f10e24099329` اكتمل بالفشل.
+- تحقق بصمات المصدر الخاص نجح، وبناء Debug وRelease نجح، والمحاكي Android API 35 أقلع، وبدأ اختبارا instrumentation.
+- اختبار `exactSourcePluginPublishesExclusivelyAndNeverReplaces` فشل مرة أخرى عند `Os.link(temporary, target)` مع `EACCES (Permission denied)`. اختبار dangling symlink اكتمل. لذلك تغيير fixture من cacheDir إلى filesDir لم يعالج الرفض، ولا نعتبر اختبار النشر الحصري ناجحاً.
+- مراجعة المصدر المطابق أظهرت أن `writeExclusiveDurable` ينشئ temporary file وtarget داخل المجلد نفسه تحت app files dir، ثم يستخدم hard-link كعملية no-replace. لا توجد في الاختبار الحالي أدلة كافية لتحديد هل EACCES من سياسة/نظام ملفات المحاكي أو من خصائص الدليل أو من عملية plugin.
+- أضفت اختبار تشخيص منفصل `diagnoseAppPrivateHardLinkCapability` في harness فقط: ينشئ ملفاً عادياً داخل مجلد app-private نفسه، يسجل uid/mode/device للدليل والملف، ثم يجرب hard-link مستقلاً ويسجل errno أو تطابق inode. هذا يميز قدرة النظام الأساسية عن فشل مسار plugin.
+- Commit التشخيص: `4d0eb02244b15f50add7e97a1a02c76078b417c2`.
+- Run 7 / ID `49299586758`، job `151688036127` بدأ لهذا commit. عند تحديث هذه المذكرة كان job قيد التنفيذ في مرحلة الإعداد؛ لم تصل بعد نتائج build أو instrumentation.
+- لا نبدل hard-link إلى rename أو API آخر بناءً على التخمين؛ يجب أولاً معرفة نتيجة اختبار القدرة المستقل. إن نجح hard-link المستقل وفشل مسار plugin، نفحص file/directory ownership/mode والمسارات الدقيقة. وإن فشل المستقل أيضاً، نوثق قيد بيئة المحاكي ونبحث عن بيئة Android أخرى/اختبار جهاز قبل استنتاج خلل في المصدر.
+- لم يتغير المستودع الخاص أو Keystore أو release workflow، وما زال `integrationEnabled=false` والترحيل غير مفعّل.
+
+### 122.1 المتبقي حتى النشر
+- حسم تشخيص hard-link في Run 7 وإكمال اختبار المصدر الخاص دون تجاوز الفشل.
+- مقارنة method-by-method لفجوات envelope/UTF-8/filesystem، ثم تصميم OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح قبل أي ربط.
+- اختبار restore/recovery والتنافس والانقطاع، ومراجعة release signing دون المساس بالمفتاح.
+- بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` ثم موافقة صريحة للنشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

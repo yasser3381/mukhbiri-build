@@ -49,6 +49,103 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void renameat2NoReplacePublishesDurablyAndPreservesExistingTarget() throws Exception {
+        File dir = newDirectory();
+        byte[] original = new byte[192];
+        byte[] replacement = new byte[192];
+        Arrays.fill(original, (byte) 0x31);
+        Arrays.fill(replacement, (byte) 0x52);
+        int dirFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        assertTrue("open app-private directory failed errno=" + (-dirFd), dirFd >= 0);
+        try {
+            assertEquals("create+write+fsync temp", 0,
+                NoReplacePublicationProbe.createAndSync(dirFd, "first.tmp", original));
+            assertEquals("renameat2 publication", 0,
+                NoReplacePublicationProbe.renameNoReplace(dirFd, "first.tmp", "final.bin"));
+            assertEquals("directory fsync after publish", 0,
+                NoReplacePublicationProbe.syncDirectory(dirFd));
+            assertArrayEquals("published bytes must match", original, readBytes(new File(dir, "final.bin")));
+
+            assertEquals("create competing temp", 0,
+                NoReplacePublicationProbe.createAndSync(dirFd, "second.tmp", replacement));
+            int collision = NoReplacePublicationProbe.renameNoReplace(dirFd, "second.tmp", "final.bin");
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_DIAG existing_target_errno=" + collision);
+            assertEquals("existing target must return EEXIST without replacement", 17, collision);
+            assertTrue("losing temp must remain available for explicit cleanup", new File(dir, "second.tmp").isFile());
+            assertArrayEquals("existing target bytes must remain unchanged", original,
+                readBytes(new File(dir, "final.bin")));
+            assertEquals("cleanup losing temp", 0, NoReplacePublicationProbe.unlinkAt(dirFd, "second.tmp"));
+            assertEquals("directory fsync after cleanup", 0, NoReplacePublicationProbe.syncDirectory(dirFd));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_DIAG publish=PASS file_fsync=PASS dir_fsync=PASS readback=PASS no_replace=PASS");
+        } finally {
+            NoReplacePublicationProbe.closeDirectory(dirFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void renameat2NoReplaceConcurrentPublicationHasExactlyOneWinner() throws Exception {
+        File dir = newDirectory();
+        byte[] a = new byte[256];
+        byte[] b = new byte[256];
+        Arrays.fill(a, (byte) 0x61);
+        Arrays.fill(b, (byte) 0x62);
+        int dirFdA = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        int dirFdB = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        assertTrue("open first directory descriptor", dirFdA >= 0);
+        assertTrue("open second directory descriptor", dirFdB >= 0);
+        try {
+            assertEquals(0, NoReplacePublicationProbe.createAndSync(dirFdA, "race-a.tmp", a));
+            assertEquals(0, NoReplacePublicationProbe.createAndSync(dirFdB, "race-b.tmp", b));
+            final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+            final java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicInteger successes = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicInteger collisions = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<Throwable> unexpected = new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable first = () -> {
+                ready.countDown();
+                try {
+                    if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("race start timeout");
+                    int errno = NoReplacePublicationProbe.renameNoReplace(dirFdA, "race-a.tmp", "race-final.bin");
+                    if (errno == 0) successes.incrementAndGet();
+                    else if (errno == 17) collisions.incrementAndGet();
+                    else throw new AssertionError("first renameat2 errno=" + errno);
+                } catch (Throwable error) { unexpected.compareAndSet(null, error); }
+            };
+            Runnable second = () -> {
+                ready.countDown();
+                try {
+                    if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("race start timeout");
+                    int errno = NoReplacePublicationProbe.renameNoReplace(dirFdB, "race-b.tmp", "race-final.bin");
+                    if (errno == 0) successes.incrementAndGet();
+                    else if (errno == 17) collisions.incrementAndGet();
+                    else throw new AssertionError("second renameat2 errno=" + errno);
+                } catch (Throwable error) { unexpected.compareAndSet(null, error); }
+            };
+            Thread t1 = new Thread(first, "parity-renameat2-a");
+            Thread t2 = new Thread(second, "parity-renameat2-b");
+            t1.start(); t2.start();
+            assertTrue("both contenders ready", ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            t1.join(10000); t2.join(10000);
+            assertFalse("first contender must finish", t1.isAlive());
+            assertFalse("second contender must finish", t2.isAlive());
+            if (unexpected.get() != null) throw new AssertionError("unexpected concurrent publication error", unexpected.get());
+            assertEquals("exactly one winner", 1, successes.get());
+            assertEquals("exactly one EEXIST loser", 1, collisions.get());
+            assertEquals("directory fsync after race", 0, NoReplacePublicationProbe.syncDirectory(dirFdA));
+            byte[] finalBytes = readBytes(new File(dir, "race-final.bin"));
+            assertTrue("winner bytes must be one complete contender payload",
+                Arrays.equals(a, finalBytes) || Arrays.equals(b, finalBytes));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_DIAG race=PASS one_success_one_EEXIST final_bytes=PASS");
+        } finally {
+            NoReplacePublicationProbe.closeDirectory(dirFdA);
+            NoReplacePublicationProbe.closeDirectory(dirFdB);
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
         File dir = newDirectory();
         String operationId = "0123456789abcdef0123456789abcdef";

@@ -1,0 +1,114 @@
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <jni.h>
+#include <sys/syscall.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string.h>
+
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1U << 0)
+#endif
+#ifndef __NR_renameat2
+#error "renameat2 syscall number unavailable for this Android ABI"
+#endif
+
+static int sync_retry(int fd) {
+    int result;
+    do { result = fsync(fd); } while (result < 0 && errno == EINTR);
+    return result == 0 ? 0 : errno;
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_openDirectory(
+        JNIEnv *env, jclass clazz, jstring path_value) {
+    (void) clazz;
+    if (path_value == NULL) return -EINVAL;
+    const char *path = (*env)->GetStringUTFChars(env, path_value, NULL);
+    if (path == NULL) return -ENOMEM;
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int saved = fd < 0 ? errno : 0;
+    (*env)->ReleaseStringUTFChars(env, path_value, path);
+    return fd < 0 ? -saved : fd;
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndSync(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jbyteArray bytes_value) {
+    (void) clazz;
+    if (name_value == NULL || bytes_value == NULL) return EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return ENOMEM;
+    if (name[0] == '\0' || strchr(name, '/') != NULL || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        return EINVAL;
+    }
+    int fd = openat(dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int saved = fd < 0 ? errno : 0;
+    jsize length = (*env)->GetArrayLength(env, bytes_value);
+    jbyte *bytes = saved == 0 ? (*env)->GetByteArrayElements(env, bytes_value, NULL) : NULL;
+    if (saved == 0 && bytes == NULL) saved = ENOMEM;
+    jsize offset = 0;
+    while (saved == 0 && offset < length) {
+        ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) { saved = errno; break; }
+        if (count == 0) { saved = EIO; break; }
+        offset += (jsize)count;
+    }
+    if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
+    if (saved == 0) saved = sync_retry(fd);
+    if (fd >= 0) {
+        int close_result = close(fd);
+        if (saved == 0 && close_result < 0) saved = errno;
+    }
+    if (saved != 0) (void)unlinkat(dirfd, name, 0);
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_renameNoReplace(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring source_value, jstring target_value) {
+    (void) clazz;
+    if (source_value == NULL || target_value == NULL) return EINVAL;
+    const char *source = (*env)->GetStringUTFChars(env, source_value, NULL);
+    if (source == NULL) return ENOMEM;
+    const char *target = (*env)->GetStringUTFChars(env, target_value, NULL);
+    if (target == NULL) { (*env)->ReleaseStringUTFChars(env, source_value, source); return ENOMEM; }
+    int saved;
+    if (source[0] == '\0' || target[0] == '\0' || strchr(source, '/') != NULL || strchr(target, '/') != NULL
+            || strcmp(source, ".") == 0 || strcmp(source, "..") == 0
+            || strcmp(target, ".") == 0 || strcmp(target, "..") == 0) {
+        saved = EINVAL;
+    } else {
+        long result = syscall(__NR_renameat2, dirfd, source, dirfd, target, RENAME_NOREPLACE);
+        saved = result == 0 ? 0 : errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, target_value, target);
+    (*env)->ReleaseStringUTFChars(env, source_value, source);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_syncDirectory(
+        JNIEnv *env, jclass clazz, jint dirfd) {
+    (void) env; (void) clazz;
+    return sync_retry(dirfd);
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_unlinkAt(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value) {
+    (void) clazz;
+    if (name_value == NULL) return EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return ENOMEM;
+    int result = unlinkat(dirfd, name, 0);
+    int saved = result == 0 ? 0 : errno;
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    return saved;
+}
+
+JNIEXPORT jint JNICALL Java_dz_mukhiri_app_NoReplacePublicationProbe_closeDirectory(
+        JNIEnv *env, jclass clazz, jint dirfd) {
+    (void) env; (void) clazz;
+    int result = close(dirfd);
+    return result == 0 ? 0 : errno;
+}

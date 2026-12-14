@@ -418,3 +418,19 @@
 - إثبات أن `renameat2(RENAME_NOREPLACE)` يعمل داخل exact-source parity app sandbox، ثم اختبار بروتوكول النشر الكامل مع fsync والقراءة والتنظيف والتنافس، ومعالجة `ENOSYS`/`EINVAL`/`EOPNOTSUPP` دون fallback قابل للاستبدال.
 - إغلاق source parity security review، ثم بوابة التكامل (OS lock، fencing/generation، إعادة قراءة live state، تأكيد صريح قبل commit، واختبارات interruption/recovery/concurrency).
 - بعد ذلك فقط: build/sign/upgrade verification للإصدار الإنتاجي ومراجعة التوقيع والنشر بموافقة صريحة. لا يوجد APK إنتاجي جديد أو تاريخ نشر موثوق حتى الآن.
+
+
+## 128. تنفيذ اختبار renameat2 داخل exact-source parity harness
+
+- أضفت إلى مشروع `validation/android-migration-backup-source-parity` مكتبة JNI صغيرة مستقلة `migration_noreplace_parity`، لا تغيّر plugin المصدر الخاص ولا تحل محل اختباره.
+- الاختبار يستخدم app-private `filesDir` نفسه: يفتح الدليل مع `O_DIRECTORY|O_NOFOLLOW`، ينشئ temp حصرياً بـ `openat(O_CREAT|O_EXCL|O_NOFOLLOW)`، يكتب كل bytes مع معالجة `EINTR` و`EIO` عند zero-progress، يعمل `fsync(file)` ثم `renameat2(RENAME_NOREPLACE)` بالنسبة إلى descriptor الدليل، ثم `fsync(directory)` ويقرأ النتيجة للتحقق من byte-match.
+- أضفت اختباراً مستقلاً لهدف موجود يفرض `EEXIST` ويتحقق من بقاء bytes الهدف الأصلية وبقاء temp الخاسر قبل تنظيفه ومزامنة الدليل. وأضفت سباقاً بين descriptorين/خيطين لاسم هدف واحد، ويشترط فائزاً واحداً و`EEXIST` واحداً وملفاً نهائياً يطابق إحدى حمولتي المتنافسين بالكامل.
+- أبقيت اختبار `Os.link` exact-source كما هو؛ لن يتحول فشله إلى skip أو نجاح. بذلك ستظهر نتيجتا العمليتين جنباً إلى جنب دون إخفاء عدم دعم hard-link.
+- أضفت NDK 27.2.12479018 وCMake 3.22.1 إلى متطلبات workflow الخاص بهذا harness. هذه التغييرات في مشروع التحقق العام فقط، ولم تُمس ملفات التطبيق الخاص أو Keystore أو `integrationEnabled`.
+- لم أعتبر `renameat2` مدعوماً حتى الآن؛ يلزم انتظار CI. إذا ظهر `ENOSYS`/`EINVAL`/`EOPNOTSUPP` أو منع بيئي، نسجل ذلك كما هو ولا نستخدم fallback إلى `rename()` العادي.
+
+### 128.1 المتبقي حتى النشر
+
+- نتيجة Run 11: بناء native library واختبارات النشر الأساسي و`EEXIST` والتنافس داخل نفس app sandbox. نحتاج قراءة errno الدقيق إذا كان syscall غير مدعوم.
+- بعد نجاح primitive، يلزم نقل/دمج بروتوكول النشر الكامل في exact-source validation copy فقط، مع التحقق من تنظيف temp في كل مسارات الفشل وread-back وfsync قبل وبعد النشر، ثم مراجعة التوافق قبل أي نقل إلى private.
+- ما زالت بوابة migration مغلقة: OS lock، fencing/generation، live-state revalidation، تأكيد المستخدم، واختبارات الانقطاع/الاستعادة/التنافس مطلوبة. بعدها فقط build/sign/upgrade verification والنشر بموافقة صريحة. لا APK إنتاجي جديد ولا موعد نشر موثوق حالياً.

@@ -88,3 +88,34 @@
 
 ### 75.6 نقطة الاستئناف
 الخطوة التالية هي تصميم API الربط وملفات native/post-sync/Gradle والاختبارات أولاً، ثم مراجعة التصميم مقابل العقد الحالي ومصفوفة الأخطاء قبل أي تعديل. لا تبدأ نقل الملفات أو استبدال عمليات التخزين حتى تتحدد واجهة JNI وسلوك الأخطاء والتنظيف بوضوح.
+
+
+
+## 76. تثبيت عقد الربط المقترح بين Plugin وNativeDirectoryOps
+
+### 76.1 ما توفره طبقة harness فعلياً
+- `NativeDirectoryOps` في harness يوفر DirectoryHandle وFileHandle مع إغلاق متزامن آمن، وعمليات child-relative: openChild وcreateFile وreadFile وunlinkFile وmkdir وrenameNoReplace وentryExists وfsync.
+- JNI يوفر `openat` و`mkdirat` و`fstatat(AT_SYMLINK_NOFOLLOW)` و`unlinkat` و`renameat2(RENAME_NOREPLACE)` وقراءة/كتابة عبر descriptors.
+- المكتبة تُحمّل باسم `migration_noreplace_probe` في harness؛ هذا الاسم تجريبي ويجب تغييره إلى اسم إنتاجي واضح عند الدمج، مع تطابق CMake و`System.loadLibrary` وفحص APK.
+- الـ harness يترجم ENOENT من فتح ملف النسخة إلى FileNotFoundException، لكنه يميّز ذلك حالياً بمقارنة نص رسالة IOException حرفياً: `openat read failed; errno=2`. لا ينبغي اعتماد مقارنة نصية كهذه كعقد إنتاجي.
+
+### 76.2 عقد JNI/Java المطلوب قبل النقل
+- إنشاء استثناء Java مخصص يحمل `operation` و`errno` كحقول مستقلة؛ لا تستنتج errno من نص رسالة مترجم أو من نص محلي.
+- يظل ENOENT من `openat` لملف operationId المحدد وحده هو `BACKUP_NOT_FOUND`. أخطاء فتح المجلد، وEACCES، وELOOP/symlink، وfstat، والقراءة، وclose، وفشل Keystore أو AES-GCM أو envelope تبقى `RECOVERY_REQUIRED` أو فشل تشغيل مناسب، ولا تتحول إلى missing.
+- فتح مجلد التطبيق الموثوق يبدأ من `getFilesDir()` كمرساة موثوقة، ثم إنشاء مجلد النسخ وفتحه نسبةً إلى descriptor الأب؛ كل اسم child يجب أن يخضع لقيود اسم ثابتة/متحقق منها، ولا تُعاد عمليات المسار المطلق بعد تثبيت المرساة.
+- الكتابة: إنشاء temp حصرياً بـ `openat(O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC)`، كتابة كاملة مع EINTR/partial-write handling، fsync للملف، إغلاق مرة واحدة، نشر no-replace بـ `renameat2(RENAME_NOREPLACE)`، fsync للمجلد، قراءة راجعة descriptor-relative ومقارنة bytes، ثم إزالة temp وتنفيذ fsync للمجلد.
+- القراءة: `openat(O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)`، ثم fstat للتحقق من regular file وحد الحجم، قراءة bounded، إغلاق descriptor مع إظهار close failure، وبعدها decrypt/validate strict UTF-8/envelope.
+- إذا لم يدعم kernel `renameat2(RENAME_NOREPLACE)` أو ABI لا توفر syscall المطلوبة، يفشل المسار مغلقاً؛ لا fallback إلى rename قابل للاستبدال ولا إلى مسار absolute/Java File.
+- إدارة descriptors يجب أن تكون ownership واضحة: handle واحد يملك fd، وclose لا يعاد بعد استدعائه، وأي خطأ ثانوي في cleanup لا يستبدل الخطأ الأساسي أو OOM الأصلي.
+
+### 76.3 نقاط اختبار التكامل التي يجب أن تمر من PluginCall
+- نجاح write ثم read لنفس operationId ومطابقة البيانات والبصمات byte-for-byte.
+- عدم وجود الملف: BACKUP_NOT_FOUND فقط عند ENOENT لملف النسخة المحدد.
+- symlink عادي وdangling symlink وFIFO وdirectory مكان الملف: رفض آمن دون حجب/اتباع الرابط أو إتلاف الهدف.
+- وجود ملف مشفر تالف، operationId mismatch، GCM tag mismatch، key alias مفقود/غير صالح، envelope غير قانوني أو UTF-8 غير صالح: RECOVERY_REQUIRED وعدم الكتابة فوق الملف.
+- تصادم الكتابة لنفس operationId: فائز واحد فقط، والعملية الأخرى لا تستبدل الملف الموجود.
+- أخطاء الكتابة الجزئية وfsync وclose وrename/unlink، مع التحقق من errno، عدم تسرب descriptors، وعدم ترك temp أو ملفاً نصف منشور.
+- كل اختبارات fault injection تكون محصورة في test source set ولا يمكن تفعيلها من واجهة التطبيق أو في Release.
+
+### 76.4 قرار الحفظ الحالي
+هذا عقد تصميمي للمراجعة وليس تنفيذاً بعد. لم يُنسخ NativeDirectoryOps إلى المصدر الخاص، ولم يُعدّل Plugin أو post-sync أو Gradle، ولم يتغير أي إعداد توقيع أو مفتاح أو ملف بيانات. لا تبدأ البرمجة حتى تُراجع الواجهة المقترحة مع متطلبات توافق البيانات القديمة وسلوك Android kernel/ABI، ثم تُكتب اختبارات PluginCall التي تثبت العقد.

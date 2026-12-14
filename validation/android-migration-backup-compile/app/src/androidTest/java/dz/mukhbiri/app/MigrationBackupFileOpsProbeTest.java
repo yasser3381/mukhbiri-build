@@ -21,6 +21,28 @@ public final class MigrationBackupFileOpsProbeTest {
     private static final String TAG = "MigrationFileOpsProbe";
 
     @Test
+    public void missingEntryUsesTypedErrnoAndOnlyThenMapsToFileNotFound() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File anchor = new File(context.getCacheDir(), "typed-errno-" + UUID.randomUUID());
+        assertTrue(anchor.mkdir());
+        try (NativeDirectoryOps.DirectoryHandle root =
+                     NativeDirectoryOps.openTrustedDirectory(anchor.getAbsolutePath())) {
+            try {
+                root.readFile("absent.mgbak");
+                throw new AssertionError("missing entry must be rejected");
+            } catch (java.io.FileNotFoundException missing) {
+                assertTrue("missing entry must retain its native errno cause",
+                        missing.getCause() instanceof NativeErrnoException);
+                NativeErrnoException nativeError = (NativeErrnoException) missing.getCause();
+                assertEquals("openat read", nativeError.operation());
+                assertEquals(2, nativeError.errno());
+            }
+        } finally {
+            assertTrue(anchor.delete());
+        }
+    }
+
+    @Test
     public void descriptorRelativeCreateWriteReadUnlinkAndHandleLifecycle() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File anchor = new File(context.getCacheDir(), "file-ops-" + UUID.randomUUID());

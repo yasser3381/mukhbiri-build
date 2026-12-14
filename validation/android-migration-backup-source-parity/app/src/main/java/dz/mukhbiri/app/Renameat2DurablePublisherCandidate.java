@@ -99,7 +99,8 @@ final class Renameat2DurablePublisherCandidate {
         return writeExclusiveDurable(directory, operationId, bytes, Renameat2DurablePublisherCandidate::readFile);
     }
 
-    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes, ReadBackReader readBackReader) throws Exception {        if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
+    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes, ReadBackReader readBackReader) throws Exception {
+        if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
                 || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES || readBackReader == null) {
             throw new IllegalArgumentException("invalid candidate publication input");
         }

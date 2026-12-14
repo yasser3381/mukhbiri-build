@@ -13,4 +13,5 @@ final class NoReplacePublicationProbe {
     static native int syncDirectory(int directoryFd);
     static native int unlinkAt(int directoryFd, String name);
     static native int closeDirectory(int directoryFd);
+    static native byte[] readFileAt(int directoryFd, String name, int maxBytes) throws java.io.IOException;
 }

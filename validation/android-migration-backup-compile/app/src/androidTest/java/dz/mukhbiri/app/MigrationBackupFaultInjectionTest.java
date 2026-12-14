@@ -256,13 +256,14 @@ public final class MigrationBackupFaultInjectionTest {
         File expectedTarget = new File(root,
                 "daily-report-migration-" + operationId + ".mgbak");
 
-        NativeRenameNoReplace.failNextRenameWithErrno(OsConstants.EIO);
+        NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, OsConstants.EIO);
         try {
-            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(root, operationId, payload);
-            fail("injected native rename errno must be surfaced by the publication method");
-        } catch (ErrnoException expected) {
+            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                    root, operationId, payload);
+            fail("injected dirfd rename errno must be surfaced by the publication method");
+        } catch (NativeErrnoException expected) {
             assertEquals("publication method must preserve the native errno",
-                    OsConstants.EIO, expected.errno);
+                    OsConstants.EIO, expected.errno());
         }
 
         assertFalse("failed native publication must not create the final target",
@@ -274,18 +275,21 @@ public final class MigrationBackupFaultInjectionTest {
                     entry.getName().endsWith(".tmp"));
         }
 
-        // The injected errno is one-shot. The next call must reach the real renameat2 syscall.
-        File source = new File(root, "one-shot-source.tmp");
-        File target = new File(root, "one-shot-target.bin");
-        try (FileOutputStream output = new FileOutputStream(source)) {
-            output.write(payload);
-            output.flush();
+        // The injected errno is one-shot. The next integrated publication must reach renameat2.
+        String nextOperationId = "1123456789abcdef0123456789abcdef";
+        File nextTarget = new File(root,
+                "daily-report-migration-" + nextOperationId + ".mgbak");
+        MukhbiriMigrationBackupPlugin.PublicationResult result =
+                MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                        root, nextOperationId, payload);
+        try {
+            assertTrue("one-shot injection must not poison the next syscall", nextTarget.isFile());
+            assertArrayEquals("real dirfd syscall must publish exact bytes",
+                    payload, result.readBack);
+            assertArrayEquals("published file must contain exact bytes", payload, readAll(nextTarget));
+        } finally {
+            java.util.Arrays.fill(result.readBack, (byte) 0);
         }
-        assertEquals("one-shot injection must not poison the next syscall",
-                0, NativeRenameNoReplace.renameNoReplace(
-                        source.getAbsolutePath(), target.getAbsolutePath()));
-        assertFalse("successful native rename must consume its source", source.exists());
-        assertArrayEquals("real syscall must publish exact bytes", payload, readAll(target));
     }
 
     @Test

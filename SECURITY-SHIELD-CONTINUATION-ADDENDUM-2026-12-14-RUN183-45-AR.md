@@ -475,3 +475,24 @@
 - تحديد بديل نشر no-replace متوافق مع بيئات Android المستهدفة، اعتماداً على renameat2 حيث يدعم، ومعالجة unsupported errno صراحةً دون fallback إلى rename قابل للاستبدال. يلزم اختبار ABI/filesystem/device matrix أوسع من محاكي API 35 واحد.
 - بعد تثبيت primitive: اختبار البروتوكول الكامل على exact-source validation copy، بما فيه جميع مسارات الفشل والتنظيف وإعادة القراءة والمزامنة.
 - ما زالت بوابة الترحيل مغلقة إلى أن يُثبت OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس. ثم تأتي مطابقة المصدر الخاص، PluginCall، build/sign/upgrade verification من 2.0.39، وموافقة صريحة قبل النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 131. Run 13 — إصلاح JNI نجح واختبارات renameat2 اجتازت، وبقي قيد Os.link
+
+- GitHub Actions Run 13: **49312878899**، على commit **49641a506d09b02fa93cad689fab549de8018673**. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49312878899 . الحالة النهائية: **completed / failure**.
+- خطوات إعداد Java وGradle وCapacitor وAndroid API 35 وNDK/CMake وsource parity وDebug/Release build كلها نجحت. تم تشغيل Android instrumentation فعلياً: 5 اختبارات بدأت واكتملت.
+- اختبارا renameat2 اجتازا الآن بعد تصحيح JNI symbol: 
+  - `existing_target_errno=17`، أي EEXIST عند وجود الهدف.
+  - `publish=PASS file_fsync=PASS dir_fsync=PASS readback=PASS no_replace=PASS`.
+  - `race=PASS one_success_one_EEXIST final_bytes=PASS`.
+  - لا يظهر أي خطأ `closeDirectory`؛ إصلاح اسم JNI أثبت فعاليته.
+- الاختبار الوحيد الذي بقي فاشلاً هو exact-source `Os.link`، مع `link failed: EACCES (Permission denied)`. سجل التشخيص يؤكد أن الدليل والملف مملوكان لمعرف التطبيق نفسه، ومع ذلك رفض النظام hard-link. هذا ليس فشل renameat2، ولا يجوز إسقاط الاختبار أو تحويله إلى نجاح صوري؛ إنه عائق توافق حقيقي لمسار النشر الحالي في بيئة المحاكي.
+- الاستنتاج: primitive البديل `renameat2(RENAME_NOREPLACE)` ثبت عملياً على Android 15 emulator في النشر المتين ومنع الاستبدال والتنافس، لكن لم يثبت بعد أنه بديل متكامل ومقبول داخل Plugin المصدرية. لا تعديل على private plugin ولا تغيير في integrationEnabled أو مسار الترحيل.
+- لا نعيد Run 13 على commit نفسه؛ اختبارات renameat2 وإصلاح JNI أصبحت محسومة. الخطوة التالية هي بناء اختبار تكامل مستقل في harness العام فقط، يركب بروتوكول نشر كامل مرشحاً باستخدام renameat2 مكان Os.link مع الحفاظ على temp exclusivity وfile fsync وdirectory fsync وread-back وcleanup وEEXIST، ثم مقارنته مع exact-source دون تغيير snapshot أو إخفاء EACCES.
+
+### 131.1 المتبقي حتى النشر
+
+- اختبار تكامل كامل لمرشح renameat2 في نسخة validation مع حالات النجاح والتصادم والتنافس وفشل كل مرحلة والتنظيف، وتحديد سلوك ENOSYS/EINVAL/EOPNOTSUPP دون fallback إلى rename قابل للاستبدال.
+- مصفوفة توافق أوسع من محاكي API 35 وABI واحدة قيد التشغيل؛ build لجميع ABI لا يساوي runtime test لكل ABI أو filesystem/device.
+- مراجعة طريقة إدخال primitive في Plugin الخاص فقط بعد إثبات توافق المصدر والسياسة، ثم PluginCall end-to-end.
+- تبقى بوابة الترحيل مغلقة حتى إثبات OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس. بعد ذلك فقط build/sign/upgrade verification من 2.0.39 وموافقة صريحة للنشر. لا APK إنتاجي جديد ولا موعد نشر موثوق.

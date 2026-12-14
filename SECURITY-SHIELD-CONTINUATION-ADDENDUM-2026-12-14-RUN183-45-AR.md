@@ -1059,3 +1059,18 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
   - API28 renameat2 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49408941057
 - At memo update time both runs were in progress. No pass/fail claim is made for commit `5a1f16a` until Actions completes. Do not repeat tests on this commit once completed.
 - The previously established result remains: API28 compatibility passed on the preceding commit; API35 candidate tests passed including descriptor-relative bounded/no-follow read-back, while the exact-source `Os.link` test remained the only failure with EACCES.
+
+
+## 164. Run results for EINTR read-back hardening commit 5a1f16a — API28 PASS; API35 candidate PASS with exact-source EACCES
+
+- Tested commit: `5a1f16ad2a3c2d568df3b017a3401a21dc1d7520`.
+- API28 compatibility run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49408941057 — job `152078622346`, conclusion `success`. Debug app and instrumentation APKs built successfully; direct ADB installation succeeded for both; instrumentation reported `OK (1 test)`. The API28 x86_64 emulator confirmed `renameat2(RENAME_NOREPLACE)` publication, collision rejection, and preservation of the original target.
+- Exact-source parity/API35 run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49408941063 — job `152078623011`, conclusion `failure`. Exact private source snapshot verification passed; Debug and Release compilation/package passed; Release test-hook isolation passed. Android API35 instrumentation ran 18 tests and exactly one failed: `exactSourcePluginPublishesExclusivelyAndNeverReplaces`, due to `android.system.ErrnoException: link failed: EACCES (Permission denied)` from the exact-source `Os.link` call.
+- The remaining 17 tests passed, including candidate descriptor-relative read-back and the new EINTR-safe `openat_retry`/`fstat_retry` implementation. Log markers include `RENAME_NOREPLACE_READBACK descriptor_relative=PASS bounded=PASS nofollow_symlink=PASS`, candidate complete protocol PASS, race exactly-one-winner PASS, unsupported syscall fail-closed PASS, and explicit published-unconfirmed / verified-close failure semantics PASS.
+- Diagnosis: this is not an emulator boot, dependency, compile, or candidate read-back failure. It reproduces the known exact-source hard-link denial. Do not weaken, skip, or relabel the exact-source test as passed. The candidate demonstrates a possible no-hard-link publication path, but it remains harness-only and is not production-integrated.
+- Next work: inspect exact-source publisher and candidate side-by-side, then define a source-level migration from hard-link publication to descriptor-relative `renameat2(RENAME_NOREPLACE)` with explicit API/ABI compatibility and error semantics. Keep that change isolated until reviewed; no private production repository change is authorized by these results.
+- No private app repository changes, no migration enablement, no stable/main branch changes, no merge, and no release.
+
+### 164.1. Remaining release gates
+
+No release-ready build or defensible publication date exists yet. Remaining gates include source-level replacement of the failing hard-link path; standalone production JNI/API and ABI integration; strict JSON and UTF-8 parity in the private source; OS-level lock, fencing and live-generation revalidation; explicit user confirmation; bridge/PluginCall integration; crash, concurrency and recovery tests; signed upgrade validation from app version 2.0.39; and explicit release approval.

@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #ifndef RENAME_NOREPLACE
 #define RENAME_NOREPLACE (1U << 0)
@@ -198,4 +200,79 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
 #endif
     (*env)->ReleaseStringUTFChars(env, name_value, name);
     return saved;
+}
+
+
+/* Descriptor-relative, no-follow, bounded read-back for the candidate publisher. */
+JNIEXPORT jbyteArray JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_readFileAt(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jint max_bytes) {
+    (void) clazz;
+    if (name_value == NULL || max_bytes < 1) {
+        jclass error_class = (*env)->FindClass(env, "java/io/IOException");
+        if (error_class != NULL) (*env)->ThrowNew(env, error_class, "invalid descriptor-relative read arguments");
+        return NULL;
+    }
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return NULL;
+    int error_number = 0;
+    if (name[0] == '\0' || strchr(name, '/') != NULL || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+        error_number = EINVAL;
+    }
+    int fd = -1;
+    struct stat before;
+    struct stat after;
+    unsigned char *buffer = NULL;
+    size_t expected = 0;
+    size_t offset = 0;
+    if (error_number == 0) {
+        fd = openat(dirfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) error_number = errno;
+    }
+    if (error_number == 0 && fstat(fd, &before) < 0) error_number = errno;
+    if (error_number == 0 && !S_ISREG(before.st_mode)) error_number = EINVAL;
+    if (error_number == 0 && (before.st_size < 1 || before.st_size > max_bytes)) error_number = EFBIG;
+    if (error_number == 0) {
+        expected = (size_t) before.st_size;
+        buffer = (unsigned char *) malloc(expected);
+        if (buffer == NULL) error_number = ENOMEM;
+    }
+    while (error_number == 0 && offset < expected) {
+        ssize_t count = read(fd, buffer + offset, expected - offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) { error_number = errno; break; }
+        if (count == 0) { error_number = EIO; break; }
+        offset += (size_t) count;
+    }
+    if (error_number == 0) {
+        unsigned char extra;
+        ssize_t count;
+        do { count = read(fd, &extra, 1); } while (count < 0 && errno == EINTR);
+        if (count < 0) error_number = errno;
+        else if (count != 0) error_number = EFBIG;
+    }
+    if (error_number == 0 && fstat(fd, &after) < 0) error_number = errno;
+    if (error_number == 0 && (!S_ISREG(after.st_mode) || before.st_dev != after.st_dev
+            || before.st_ino != after.st_ino || before.st_size != after.st_size
+            || before.st_mtim.tv_sec != after.st_mtim.tv_sec
+            || before.st_mtim.tv_nsec != after.st_mtim.tv_nsec
+            || before.st_ctim.tv_sec != after.st_ctim.tv_sec
+            || before.st_ctim.tv_nsec != after.st_ctim.tv_nsec
+            || offset != expected)) error_number = EAGAIN;
+    if (fd >= 0) {
+        if (close(fd) < 0 && error_number == 0) error_number = errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    if (error_number != 0) {
+        if (buffer != NULL) { memset(buffer, 0, expected); free(buffer); }
+        char message[128];
+        (void) snprintf(message, sizeof(message), "openat read-back failed errno=%d", error_number);
+        jclass error_class = (*env)->FindClass(env, "java/io/IOException");
+        if (error_class != NULL) (*env)->ThrowNew(env, error_class, message);
+        return NULL;
+    }
+    jbyteArray result = (*env)->NewByteArray(env, (jsize) expected);
+    if (result != NULL) (*env)->SetByteArrayRegion(env, result, 0, (jsize) expected, (const jbyte *) buffer);
+    memset(buffer, 0, expected);
+    free(buffer);
+    return result;
 }

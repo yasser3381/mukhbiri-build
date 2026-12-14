@@ -971,3 +971,39 @@ Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation�
 - نتيجة تجربة variant الحالية غير محسومة؛ التشغيلان **49275886217** و**49275886291** ما زالا قيد التنفيذ عند آخر فحص.
 - بعد حسمها: فصل hooks، إعادة الاختبارات المتأثرة، Release build وفحص DEX/ELF، ثم مطابقة المصدر الخاص واختبار التحديث من 2.0.39.
 - لا يوجد إصدار أحدث جاهز، ولا موعد نشر مثبت. لا دمج أو نشر دون موافقة صريحة.
+
+## القسم 107 — تحليل فشل تجربة variant وتصحيح عقد CMake (14 ديسمبر 2026)
+
+### نتائج التشغيلين على commit 8bd2f6a
+
+- Run **49275886217** — Directory filesystem probe — انتهى **failure**.
+- فشل قبل تشغيل Directory Probe في خطوة assembleRelease.
+- سجل CMake أثبت أن Gradle مرّر MIGRATION_BACKUP_TEST_HOOKS=OFF، لكن قيمة CMAKE_BUILD_TYPE كانت RelWithDebInfo، بينما الحارس السابق كان يقبل Release فقط. سبب الفشل هو رفض اسم build configuration الذي يستخدمه Android Gradle Plugin، وليس رفض قيمة OFF أو فشل اختبار ملفات النظام.
+- Run **49275886291** — Native compile and instrumentation — انتهى **failure** قبل Java/native compilation.
+- سبب الفشل الموثق هو HTTP 429 Too Many Requests من Maven Central أثناء تنزيل dependencies، واستمر بعد أربع محاولات. لم يبدأ APK assembly أو ELF scan أو Android instrumentation؛ لا تُسجل هذه الاختبارات على أنها فاشلة بسبب كود المشروع أو ناجحة.
+
+### تصحيح التجربة — commit 3f76c313e856481e71fed137c0194123c4e8f350
+
+- راجعت ملفي app/build.gradle وCMakeLists.txt الفعليين وسجل Gradle.
+- استبدلت الاعتماد على CMAKE_BUILD_TYPE بتعريف صريح مستقل عن إعداد CMake الداخلي:
+  - Gradle Debug يمرر MIGRATION_BACKUP_VARIANT=DEBUG وMIGRATION_BACKUP_TEST_HOOKS=ON.
+  - Gradle Release يمرر MIGRATION_BACKUP_VARIANT=RELEASE وMIGRATION_BACKUP_TEST_HOOKS=OFF.
+- CMake الآن يرفض غياب أي من المتغيرين، ويرفض أي تركيبة لا تطابق variant المعلن، ويطبع variant وhook setting وCMAKE_BUILD_TYPE للتدقيق.
+- حُفظ التصحيح في المستودع العام وفرع التحقق فقط، commit **3f76c313e856481e71fed137c0194123c4e8f350**.
+- هذا تصحيح لحاجز إعداد البناء فقط؛ لم تُنقل Java/JNI/C hooks بعد، ولم يثبت بعد خلو Release من test symbols.
+- بعد دفع commit، لم تُظهر استعلامات GitHub Actions الفورية أي workflow run مرتبطاً به حتى وقت كتابة هذا القسم. يلزم التحقق من إطلاق CI قبل اعتبار التصحيح مختبراً.
+
+### الخطوة التالية
+
+1. التأكد من ظهور Directory Probe وNative compile/instrumentation على commit 3f76c313e856481e71fed137c0194123c4e8f350.
+2. إذا بدأا، فحص سجل CMake للتأكد من DEBUG/ON وRELEASE/OFF كلٌّ في variant الصحيح، ثم انتظار النتائج الكاملة.
+3. إذا لم يبدأ CI، تحديد سبب trigger من إعدادات workflow قبل أي تعديل إضافي.
+4. بعد نجاح تجربة الإعداد فقط، نبدأ فصل hooks فعلياً مع إبقاء atomic fault state داخل مكتبة Debug نفسها، ثم نتحقق من غيابها من Release DEX/ELF.
+5. لا يُعاد تشغيل الاختبارات الناجحة على commits سابقة، ولا يُدمج أو يُنشر أي تغيير.
+
+### المتبقي حتى النشر
+
+- تصحيح variant محفوظ، لكن نتيجته لم تُثبت بعد.
+- ما زال فصل test hooks، واختبارات Debug instrumentation وDirectory Probe، وبناء Release وفحص DEX/ELF، ثم مطابقة المصدر الخاص واختبارات PluginCall end-to-end مطلوبة.
+- بعد ذلك فقط: اختبار تحديث من الإصدار المنشور **2.0.39**، ومراجعة مسار build/signing والإصدار، ثم النشر بموافقة صريحة.
+- لا يوجد إصدار أحدث جاهز للنشر أو موعد نشر يمكن إثباته حالياً. المستودع الخاص وmain وKeystore وalias وبيانات المستخدم وrelease workflow لم تُعدّل.

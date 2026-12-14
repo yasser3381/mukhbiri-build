@@ -321,3 +321,21 @@
 - مقارنة method-by-method لفجوات envelope/UTF-8/filesystem، ثم تصميم OS lock وgeneration/fencing وإعادة التحقق والتأكيد الصريح قبل أي ربط.
 - اختبار restore/recovery والتنافس والانقطاع، ومراجعة release signing دون المساس بالمفتاح.
 - بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` ثم موافقة صريحة للنشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 123. Run 7: عائق Maven Central وإصلاح ترتيب مستودع الاعتماديات
+
+- Run 7 / ID `49299586758`، job `151688036127`، على commit `4d0eb02244b15f50add7e97a1a02c76078b417c2` لم يصل إلى build أو instrumentation. بعد نجاح setup وAndroid API 35 والتحقق من بصمات المصدر، فشل Gradle أثناء حل `:capacitor-android:classpath` بسبب HTTP 429 متكرر من `repo.maven.apache.org`.
+- أعدت الوظيفة الفاشلة وحدها مرة واحدة. تكررت 429 على مجموعة من الاعتماديات (Kotlin, ASM, Gson, Protobuf, JDOM وغيرها)، ولذلك لم يُنفذ اختبار hard-link التشخيصي. لا توجد نتيجة جديدة عن قدرة hard-link في app-private storage.
+- راجعت `settings.gradle` وسجل Gradle. مرآة Google-hosted Maven Central كانت موجودة في settings repositories، لكن classpath الخاص بمشروع Capacitor يعرّف مستودعات buildscript على مستوى المشروع؛ لم تكن المرآة مضمونة أن تسبق `mavenCentral()` في هذا النطاق.
+- أضفت init script للـ Gradle يحقن مرآة Google-hosted Maven Central أولاً في buildscript.repositories وproject.repositories قبل تقييم ملفات المشاريع، ثم مررت `--init-script` إلى build Debug/Release وإلى instrumentation. لا تغيير لإصدارات الاعتماديات ولا نسخ بديلة مجهولة المصدر.
+- commit إصلاح workflow: `ef30d9fe744c5bc884d4ecc22936fbf33522a028`.
+- بدأ Run 8 / ID `49303376956`، job `151701324547`، على هذا commit. آخر فحص: checkout بدأ، وبقية الخطوات لم تبدأ بعد؛ لم يصل بعد إلى تحقق المصدر أو البناء.
+- لا نعتبر هذا إصلاحاً ناجحاً حتى يثبت السجل أن Gradle استخدم المرآة وأن build ثم instrumentation اكتملتا. إذا استمر 429، نفحص عنوان المستودع وسبب fallback بدلاً من إضافة مرايا عشوائية أو تغيير الإصدارات.
+- لم يتغير مصدر التطبيق الخاص أو Keystore أو أي مسار إنتاجي. `integrationEnabled=false` وما زال migration غير مفعّل.
+
+### 123.1 المتبقي حتى النشر
+- إكمال Run 8: إثبات حل الاعتماديات، بناء Debug/Release، ثم تشغيل تشخيص hard-link المستقل واختبار exact-source plugin.
+- حسم فجوات المصدر الخاص مقارنةً بـ hardening harness، ثم تصميم وإثبات OS lock وgeneration/fencing وإعادة القراءة والتأكيد الصريح قبل ربط migration.
+- اختبار restore/recovery والتنافس والانقطاع، ومراجعة release signing دون تغيير Keystore.
+- بناء/توقيع إصدار جديد واختبار التحديث من `2.0.39` ثم الحصول على موافقة صريحة للنشر. لا APK إنتاجي جديد ولا موعد نشر موثوق حتى الآن.

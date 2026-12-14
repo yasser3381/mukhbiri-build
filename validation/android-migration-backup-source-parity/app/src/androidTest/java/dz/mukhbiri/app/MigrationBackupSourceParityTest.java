@@ -483,4 +483,34 @@ public final class MigrationBackupSourceParityTest {
             removeTree(dir);
         }
     }
+
+    @Test
+    public void candidateExposesPublishedButUnconfirmedStateAndCanReconcileIt() throws Exception {
+        File dir = newDirectory();
+        String operationId = "40000000000000000000000000000001";
+        byte[] payload = new byte[] { 21, 22, 23, 24, 25 };
+        try {
+            setNativeFaults(FAULT_DIRECTORY_FSYNC);
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, payload);
+                fail("post-publication directory fsync failure must be reported");
+            } catch (Renameat2DurablePublisherCandidate.PublishedButUnconfirmedException state) {
+                assertTrue("exception must identify the already-published target", state.target().isFile());
+                assertArrayEquals("published target must contain the complete payload", payload, readBytes(state.target()));
+                assertTrue("published state must retain the original durability error",
+                    state.getCause() != null && state.getCause().getMessage().contains("directory fsync after publish errno=5"));
+            } finally {
+                setNativeFaults(0);
+            }
+            File confirmed = Renameat2DurablePublisherCandidate.confirmPublishedTarget(dir, operationId, payload);
+            assertArrayEquals("reconciliation must verify the original bytes", payload, readBytes(confirmed));
+            File[] remaining = dir.listFiles();
+            assertTrue("reconciliation must neither replace nor duplicate the published target",
+                remaining != null && remaining.length == 1 && confirmed.equals(remaining[0]));
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE published_unconfirmed=EXPLICIT recovery_fsync=PASS readback=PASS no_replace=PASS");
+        } finally {
+            setNativeFaults(0);
+            removeTree(dir);
+        }
+    }
 }

@@ -866,3 +866,19 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 5. ربط PluginCall/bridge واختبارات انقطاع/تزامن/استعادة، ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة.
 
 لا يوجد APK إنتاجي جاهز، ولا موعد نشر يمكن إثباته حالياً. جميع الأعمال المسجلة هنا تخص فرع التحقق العام؛ المستودع الخاص بقي دون تعديل.
+
+
+## 152. اختبار توافق renameat2 على Android API 28 — تشغيل جديد
+
+- لأن التحقق السابق كان على Android 15/API 35 ومحاكي x86_64 فقط، أضفت اختباراً منفصلاً يستهدف فجوة توافق kernel في الحد الأدنى العملي الأقدم.
+- الاختبار `Renameat2KernelCompatibilityTest.renameat2NoReplaceIsAvailableAndNeverReplacesExistingTarget` ينفذ native `renameat2(RENAME_NOREPLACE)` فعلياً على app-private directory: ينشر الملف الأول، ثم يحاول نشر ملف ثانٍ إلى الاسم نفسه، ويتطلب EEXIST=17 مع بقاء بايتات الملف الأصلي. يزيل temp المتبقي ويعمل directory fsync قبل التنظيف.
+- ملف الاختبار commit: `017aea6a6d125621b835873aad6940a5b93f8371`.
+- أضيف workflow مستقل `.github/workflows/android-migration-backup-renameat2-compat.yml` يستهدف Android API 28 مع compile SDK 35 وNDK 27.2، ويشغّل هذا الاختبار فقط حتى لا يخلط نتيجة توافق syscall مع فشل hard-link المعروف في plugin الأصلي.
+- workflow commit: `ddaa63656012086bf18e43326270a761d24d324e`.
+- GitHub Actions Run 1: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376976037 — job `151964916780`، workflow `Android migration backup renameat2 kernel compatibility`، head commit `ddaa63656012086bf18e43326270a761d24d324e`.
+- عند التسجيل، job كان in_progress بعد بدء checkout، ولم يصل بعد إلى compile أو emulator instrumentation. لا نستنتج دعم API 28 قبل ظهور علامة `RENAMEAT2_KERNEL_COMPAT PASS`.
+- Run 39 في workflow exact-source على commit الاختبار `017aea6...` منفصل ويغطي مجموعة الاختبارات كاملة؛ لا نكرر الاختبارات نفسها على commit نفسه.
+
+### 152.1 المتبقي حتى النشر
+
+اختبار API 28 لا يغلق وحده توافق جميع الأجهزة، لكنه يضيف دليلاً على kernel أقدم من API 35. بعد نتيجته نحدد هل `renameat2` متاح على هذه البيئة أم يفشل fail-closed. لا يزال عائق `Os.link EACCES` في المصدر الأصلي قائماً، ولا تزال عملية نقل helper إلى native production API، strict JSON/UTF-8، OS lock/fencing، live-generation revalidation، تأكيد المستخدم، bridge، اختبارات الاستعادة والتزامن، ثم build/sign وموافقة النشر مطلوبة. لا تغيير في المستودع الخاص أو تفعيل الترحيل.

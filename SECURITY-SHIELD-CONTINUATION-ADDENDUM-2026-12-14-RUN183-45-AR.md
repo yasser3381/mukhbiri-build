@@ -402,3 +402,19 @@
 - حسم بديل النشر الذري no-replace مع توافق Android الفعلي، وإثبات المتانة والـ cleanup والسباقات.
 - إكمال مراجعة source parity الأمنية method-by-method؛ ثم سد فجوات integration: OS lock وgeneration/fencing وإعادة قراءة الحالة والتأكيد الصريح قبل commit، واختبارات الاستعادة والتنافس والانقطاع.
 - بناء وتوقيع الإصدار الإنتاجي ومراجعة التوقيع واختبار التحديث من `2.0.39`، ثم النشر بعد موافقة صريحة. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق حالياً.
+
+
+## 127. مقارنة بديل النشر no-replace الموجود في harness المعزول
+
+- راجعت primitive الموجودة مسبقاً في `validation/android-migration-backup-compile` بدلاً من إعادة اختراع آلية نشر جديدة.
+- `NativeDirectoryOps.DirectoryHandle.renameNoReplace(source,target)` ينفذ JNI إلى `syscall(__NR_renameat2, dir_fd, source, dir_fd, target, RENAME_NOREPLACE)`، ويعيد errno عند الفشل. العملية relative إلى directory descriptor مثبت، وتستخدم نفس المجلد للمصدر والهدف. C code يكرر `fsync()` عند `EINTR` في مزامنة الملف والدليل.
+- اختبارات `MigrationBackupDirectoryProbeTest` الموجودة تغطي: رفض هدف موجود بـ `EEXIST` مع بقاء المصدر والهدف؛ نشر هدف غير موجود مع استهلاك اسم المصدر؛ وسباق متزامن بين مصدرين لنفس الهدف بحيث يفوز واحد فقط ويحصل الآخر على `EEXIST`. كما تغطي fsync للدليل بعد النشر. هذا موجود في harness منفصل سبق أن اجتاز Android instrumentation في CI؛ لكنه ليس بعد جزءاً من exact-source plugin harness.
+- نتيجة هذا الفحص تجعل `renameat2(RENAME_NOREPLACE)` مرشحاً تقنياً أقوى من `rename()` العادي، لأنه يحافظ على no-replace semantics الذرية، بينما يوضح probe في نفس harness أن `rename()` العادي يمكن أن يستبدل الهدف الموجود. لكن لا أعتبر ذلك تفويضاً لتعديل plugin: يلزم دمج primitive مع كتابة temp وfsync والتحقق من read-back والتنظيف، وفحص أخطاء unsupported syscall على ABI/kernel/filesystem المستهدف.
+- التصميم المقترح للاختبار التالي، دون تعديل private source: إضافة تجربة منفصلة داخل exact-source parity harness تستخدم نفس التطبيق وapp-private directory: إنشاء temp وكتابة bytes و`fsync(file)`، ثم `renameat2(RENAME_NOREPLACE)` إلى target، ثم `fsync(directory)` وread-back byte-match؛ إعادة المحاولة على target موجود لإثبات `EEXIST` وعدم الاستبدال؛ وسباق عمليتين مستقلتين. يجب أن تبقى نتائج هذه التجربة مستقلة عن اختبار `Os.link` ولا تخفي فشله.
+- لم أغير كود التطبيق أو native harness في هذا القسم؛ هذه مراجعة للبديل الموجود وخطة اختبار نقل آمن. لا تغيير في `integrationEnabled` أو migration call path.
+
+### 127.1 المتبقي حتى النشر
+
+- إثبات أن `renameat2(RENAME_NOREPLACE)` يعمل داخل exact-source parity app sandbox، ثم اختبار بروتوكول النشر الكامل مع fsync والقراءة والتنظيف والتنافس، ومعالجة `ENOSYS`/`EINVAL`/`EOPNOTSUPP` دون fallback قابل للاستبدال.
+- إغلاق source parity security review، ثم بوابة التكامل (OS lock، fencing/generation، إعادة قراءة live state، تأكيد صريح قبل commit، واختبارات interruption/recovery/concurrency).
+- بعد ذلك فقط: build/sign/upgrade verification للإصدار الإنتاجي ومراجعة التوقيع والنشر بموافقة صريحة. لا يوجد APK إنتاجي جديد أو تاريخ نشر موثوق حتى الآن.

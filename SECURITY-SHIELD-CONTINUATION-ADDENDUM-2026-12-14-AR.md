@@ -216,3 +216,22 @@
 - هذه مراجعة ملفات Gradle وworkflow وفاحص APK فقط؛ لم تتغير أي ملفات كود أو إعدادات بناء.
 - لا يوجد Release APK تم بناؤه أو فحصه حتى الآن.
 - لم يتغير المستودع الخاص أو فرع التطبيق أو توقيع/Keystore أو الإصدار المنشور.
+
+## 80. فحص جسر rename القديم — منع إدخاله في مسار الإنتاج
+
+### 80.1 الملف والواجهة
+- تمت قراءة `validation/android-migration-backup-compile/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java`.
+- الفئة موجودة تحت `src/main/java)، وهي `public final)، وتحمّل المكتبة التجريبية نفسها `migration_noreplace_probe`.
+- تعرض `public static native int renameNoReplace(String source, String target)` لمسارين نصيين مطلقين، وتعرض أيضاً `failNextRenameWithErrno(int errno)` كواجهة عامة لحقن الخطأ.
+- يقابلها في C الدالتان `Java_dz_mukhbiri_app_NativeRenameNoReplace_renameNoReplace` و`..._failNextRenameWithErrno`. الدالة القديمة تستخدم `AT_FDCWD) ومسارات المصدر/الهدف، وليست child-relative إلى directory descriptor.
+
+### 80.2 القرار
+- هذا الجسر جزء من مختبر التحقق فقط، ولا يصلح كواجهة تخزين للتطبيق أو كبديل عن `NativeDirectoryOps.renameNoReplace`.
+- يجب إخراجه من main source set أو حذفه من harness بعد نقل تغطيته إلى اختبار descriptor-relative؛ لا ينبغي أن تبقى واجهة عامة تسمح بتمرير absolute paths أو حقن errno.
+- يجب أن تكون اختبارات no-replace النهائية على dirfd واحد واسمي child متحقق منهما، مع إثبات عدم استبدال الهدف عند التصادم.
+- يجب أن يرفض فاحص Release كلاً من رمز rename القديم ورمز حقن الخطأ، إضافةً إلى كل رموز الاختبار الأخرى.
+
+### 80.3 حدود التنفيذ في هذه الخطوة
+- تمت قراءة الملف فقط؛ لم يُحذف أو يُنقل ولم يتغير CMake أو Java أو الاختبارات.
+- لا يُعد وجود هذه الفئة دليلاً على عيب في التطبيق الخاص؛ إنها في harness العام، لكن يجب ألا تنتقل إلى إنتاج التطبيق.
+- أضيف هذا القسم لتثبيت نطاق الفصل ومنع إسقاط واجهة المسارات المطلقة عند إعادة الهيكلة.

@@ -50,6 +50,8 @@ public final class MigrationBackupFaultInjectionTest {
         NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
         NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
         NativeDirectoryOps.setFileCloseErrnoForTest(0);
+        NativeDirectoryOps.setReadCloseErrnoForTest(0);
+        NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
         File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir();
         root = new File(cache, "migration-fault-injection-" + UUID.randomUUID());
@@ -64,6 +66,8 @@ public final class MigrationBackupFaultInjectionTest {
         NativeDirectoryOps.setDirectorySyncEintrCountForTest(0);
         NativeDirectoryOps.setDirectoryFaultsForTest(0, 0, 0);
         NativeDirectoryOps.setFileCloseErrnoForTest(0);
+        NativeDirectoryOps.setReadCloseErrnoForTest(0);
+        NativeDirectoryOps.setReadAllocationFaultsForTest(false, false);
         if (root != null && root.exists()) deleteTree(root);
     }
 
@@ -388,8 +392,7 @@ public final class MigrationBackupFaultInjectionTest {
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
         int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
         int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        MukhbiriMigrationBackupPlugin.TestFaults.failNext(
-                MukhbiriMigrationBackupPlugin.TestFaults.Point.READ_BACK);
+        NativeDirectoryOps.setReadCloseErrnoForTest(OsConstants.EIO);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
@@ -412,16 +415,15 @@ public final class MigrationBackupFaultInjectionTest {
         File target = new File(root, "daily-report-migration-" + operationId + ".mgbak");
         int directoriesBefore = NativeDirectoryOps.openHandleCountForTest();
         int filesBefore = NativeDirectoryOps.openFileHandleCountForTest();
-        MukhbiriMigrationBackupPlugin.TestFaults.failNext(
-                MukhbiriMigrationBackupPlugin.TestFaults.Point.READ_BACK);
+        NativeDirectoryOps.setReadCloseErrnoForTest(OsConstants.EIO);
         NativeDirectoryOps.setDirectoryFaultsForTest(0, OsConstants.EIO, 0);
 
         try {
             MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(root, operationId, payload);
             fail("combined read-back and directory-close failures must be surfaced");
         } catch (IOException expected) {
-            assertTrue("read-back failure must remain the primary error",
-                    expected.getMessage().contains("injected migration backup failure: READ_BACK"));
+            assertTrue("read descriptor close failure must remain the primary error",
+                    expected.getMessage().contains("close read fd failed"));
             assertEquals("directory close failure must be retained as suppressed", 1,
                     expected.getSuppressed().length);
             assertTrue("suppressed failure must identify directory close",

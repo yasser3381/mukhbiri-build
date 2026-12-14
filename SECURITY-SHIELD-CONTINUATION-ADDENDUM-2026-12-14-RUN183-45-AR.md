@@ -101,3 +101,38 @@
 
 ### 111.1 المتبقي حتى النشر
 لا يزال فصل hooks والتحقق من Debug/Release، ثم مطابقة المصدر الخاص واختبارات تكامل النسخ الاحتياطي وPluginCall، وبناء/توقيع الإصدار واختبار التحديث من `2.0.39`، ثم موافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 112. فصل hooks الاختبارية حسب Android build variant — التنفيذ الأولي
+
+### 112.1 خط أساس الشجرة المستعادة
+- على commit الاستعادة `3b1d8639d5eb33032134da1dd00f1ce672a16b42` اكتملت التشغيلات التالية بنجاح:
+  - Run **184** / `49283370876`: Java/native compile وDebug APK وELF ABI verification، ثم Android instrumentation **73/73**.
+  - Run **47** / `49283370897`: Release build، ثم Directory Probe **6/6**؛ ظهرت `PROBE_PASS` و`PROBE_EXTENDED_PASS` و`DIR_FSYNC_EINTR_PASS`.
+  - Run **108** / `49283371039`: Ubuntu وWindows ledger/migration validation، كلاهما success.
+- هذه النتائج تؤكد أن شجرة التحقق المستعادة تعمل قبل فصل hooks. لم تُعد هذه الاختبارات على commit نفسه.
+
+### 112.2 التغيير المنفذ في فرع التحقق
+- Commit التنفيذ: **`70b3e6eaba1d80c3a3bb94c307bf0481814866fc`**.
+- أضيف تعريف CMake مشروط: لا يُعرّف `MIGRATION_BACKUP_TEST_HOOKS=1` إلا عندما تكون قيمة variant هي Debug/ON. Release/OFF لا يحصل على macro.
+- في `renameat2_probe.c` أصبحت حالات atomic fault injection وعدادات descriptors ودوال JNI الخاصة بالحقن/القياس خلف `#ifdef MIGRATION_BACKUP_TEST_HOOKS`. مسارات Release تستخدم syscalls الفعلية وإعادة محاولة EINTR الحقيقية دون state أو setters الاختبارية.
+- حُذفت كل واجهات `ForTest` وnative setter declarations من `NativeDirectoryOps.java` في `src/main`. أضيف `NativeDirectoryOpsTestHooks.java` تحت `src/debug/java`، ويستدعي نفس المكتبة الأصلية التي تنفذ العمليات؛ كما نُقلت إليه JNI exports الاختبارية.
+- أزيل `directoryOpenedHookForTest` من Plugin الرئيسي. استُبدل بمراقب variant-specific: Debug يحتفظ callback الاختبارية، وRelease يحتوي implementation فارغاً بلا mutable test state أو setter.
+- حُدّثت اختبارات Android instrumentation لتستخدم Debug bridge الجديد، ولم تُحوّل fault injection إلى mocks.
+- أضيف `verify-release-no-test-hooks.sh` إلى Release workflow لفحص جميع ABI في APK، ورفض JNI test exports/atomic test state في ELF، ورفض Debug bridge أو test method markers في DEX.
+- أضيفت مسارات Debug/Release الجديدة والـ verifier إلى path filters الخاصة بـ Directory Probe workflow.
+
+### 112.3 مراجعة static قبل CI
+- شجرة commit التنفيذ تحتوي على **112 entry**.
+- فحص مصدر C آلياً أكد أن كل مراجع atomic fault state وعدادات الاختبار تقع داخل `MIGRATION_BACKUP_TEST_HOOKS`.
+- أسماء JNI الـ 11 المصدّرة من C تطابق تماماً أسماء native declarations في Debug bridge؛ لا توجد دوال test JNI قديمة مرتبطة باسم `NativeDirectoryOps`.
+- فحص `NativeDirectoryOps.java` وPlugin الرئيسي لم يجد أي `ForTest` أو `directoryOpenedHookForTest`.
+- هذه مراجعة مصدرية فقط؛ لا تُعد دليلاً على نجاح compile أو غياب الرموز من APK حتى يكتمل CI وفحص artifact.
+
+### 112.4 حالة CI على commit التنفيذ
+- Run **185**، workflow ID `49285448856`, job `151638791564`: Android compile/instrumentation. عند آخر فحص كانت خطوة compile Java/native قيد التنفيذ.
+- Run **48**، workflow ID `49285448884`, job `151638791985`: Release build ثم verifier ثم Directory Probe. عند آخر فحص كانت خطوة Release build قيد التنفيذ.
+- لا توجد نتيجة نهائية بعد. لا نعلن فصل hooks ناجحاً حتى ينجح Debug instrumentation ويعمل Release verifier على APK فعلي، ثم ينجح Directory Probe.
+
+### 112.5 المتبقي حتى النشر
+إغلاق Run 185 وRun 48، ومعالجة أي compile/test/verifier failures دون خفض التغطية، ثم مراجعة DEX/ELF الناتجة والتأكد من عدم وجود hooks في Release. بعد ذلك تبقى مطابقة harness مع المصدر الخاص واختبارات PluginCall وتكامل النسخ الاحتياطي، ثم بناء/توقيع الإصدار واختبار التحديث من `2.0.39`، وموافقة النشر. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق.

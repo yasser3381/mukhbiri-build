@@ -315,8 +315,16 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                 ready.countDown();
                 try {
                     if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError("start barrier timed out");
-                    MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, firstBytes);
-                    successes.incrementAndGet();
+                    MukhbiriMigrationBackupPlugin.PublicationResult result =
+                            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                                    directory, operationId, firstBytes);
+                    try {
+                        assertArrayEquals("first contender read-back must match its payload",
+                                firstBytes, result.readBack);
+                        successes.incrementAndGet();
+                    } finally {
+                        java.util.Arrays.fill(result.readBack, (byte) 0);
+                    }
                 } catch (ErrnoException error) {
                     if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
                     else unexpected.compareAndSet(null, error);
@@ -330,8 +338,16 @@ public final class MigrationBackupFilesystemInstrumentedTest {
                 ready.countDown();
                 try {
                     if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError("start barrier timed out");
-                    MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, secondBytes);
-                    successes.incrementAndGet();
+                    MukhbiriMigrationBackupPlugin.PublicationResult result =
+                            MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                                    directory, operationId, secondBytes);
+                    try {
+                        assertArrayEquals("second contender read-back must match its payload",
+                                secondBytes, result.readBack);
+                        successes.incrementAndGet();
+                    } finally {
+                        java.util.Arrays.fill(result.readBack, (byte) 0);
+                    }
                 } catch (ErrnoException error) {
                     if (error.errno == OsConstants.EEXIST) collisions.incrementAndGet();
                     else unexpected.compareAndSet(null, error);
@@ -370,13 +386,21 @@ public final class MigrationBackupFilesystemInstrumentedTest {
         String operationId = "0123456789abcdef0123456789abcdef";
         byte[] expected = validStoredBackup(operationId, (byte) 0x2a);
 
-        File published = MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, expected);
-
-        assertTrue(published.isFile());
-        assertArrayEquals(expected, readAll(published));
-        File[] children = directory.listFiles();
-        assertEquals("only the published backup should remain", 1, children == null ? 0 : children.length);
-        assertEquals("daily-report-migration-" + operationId + ".mgbak", published.getName());
+        MukhbiriMigrationBackupPlugin.PublicationResult result =
+                MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                        directory, operationId, expected);
+        try {
+            assertTrue(result.target.isFile());
+            assertArrayEquals(expected, result.readBack);
+            assertArrayEquals(expected, readAll(result.target));
+            File[] children = directory.listFiles();
+            assertEquals("only the published backup should remain", 1,
+                    children == null ? 0 : children.length);
+            assertEquals("daily-report-migration-" + operationId + ".mgbak",
+                    result.target.getName());
+        } finally {
+            java.util.Arrays.fill(result.readBack, (byte) 0);
+        }
     }
 
     @Test
@@ -411,17 +435,29 @@ public final class MigrationBackupFilesystemInstrumentedTest {
         byte[] original = validStoredBackup(operationId, (byte) 0x31);
         byte[] attemptedReplacement = validStoredBackup(operationId, (byte) 0x72);
 
-        File published = MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, original);
+        MukhbiriMigrationBackupPlugin.PublicationResult published =
+                MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                        directory, operationId, original);
         try {
-            MukhbiriMigrationBackupPlugin.writeExclusiveDurable(directory, operationId, attemptedReplacement);
-            fail("duplicate operationId must not replace an existing backup");
-        } catch (Exception expectedCollision) {
-            // Expected: renameat2(RENAME_NOREPLACE) must fail without replacing the final name.
-        }
+            try {
+                MukhbiriMigrationBackupPlugin.writeExclusiveDurableAndReadBack(
+                        directory, operationId, attemptedReplacement);
+                fail("duplicate operationId must not replace an existing backup");
+            } catch (NativeErrnoException expectedCollision) {
+                assertEquals("existing target must be rejected atomically",
+                        OsConstants.EEXIST, expectedCollision.errno());
+            }
 
-        assertArrayEquals("the original backup must remain byte-for-byte unchanged", original, readAll(published));
-        File[] children = directory.listFiles();
-        assertEquals("failed duplicate publication must clean its temporary file", 1, children == null ? 0 : children.length);
+            assertArrayEquals("the original backup must remain byte-for-byte unchanged",
+                    original, published.readBack);
+            assertArrayEquals("the published file must remain unchanged",
+                    original, readAll(published.target));
+            File[] children = directory.listFiles();
+            assertEquals("failed duplicate publication must clean its temporary file", 1,
+                    children == null ? 0 : children.length);
+        } finally {
+            java.util.Arrays.fill(published.readBack, (byte) 0);
+        }
     }
 
 

@@ -59,6 +59,8 @@ jobs:
         run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug
       - name: Run renameat2 compatibility test on Android API 28
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 28
           arch: x86_64

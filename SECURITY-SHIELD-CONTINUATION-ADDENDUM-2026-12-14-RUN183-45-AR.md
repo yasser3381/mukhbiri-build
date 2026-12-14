@@ -563,3 +563,23 @@
 - استكمال fault injection لكل مرحلة من بروتوكول candidate، واختبارات ENOSYS/EINVAL/EOPNOTSUPP دون fallback قابل للاستبدال، ثم توسيع التحقق على أجهزة وملفات فعلية وABI متعددة.
 - بعد إغلاق ذلك: مراجعة method-by-method للمصدر الخاص، OS lock عابر للعمليات، fencing/generation وإعادة قراءة live state، تأكيد المستخدم الصريح، اختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
 - لا يوجد APK إنتاجي جديد أو موعد نشر يمكن تقديره بموثوقية. بوابة الترحيل تبقى مغلقة، ولا نشر دون موافقة صريحة.
+
+## 136. مراجعة method-by-method بعد Run 17 — نقاط يجب حسمها قبل fault injection
+
+- راجعت مباشرةً دالة المصدر المطابق `MukhbiriMigrationBackupPlugin.writeExclusiveDurable()` (snapshot SHA: `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`) ومرشح `Renameat2DurablePublisherCandidate` (validation-only)، ولم أغير أياً منهما في هذه الخطوة.
+- تسلسل المصدر المطابق: إنشاء temp عبر `Os.open(O_CREAT|O_EXCL)`، كتابة كاملة، `fsync(file)`، إغلاق الملف، ثم `Os.link(temp,target)` كعملية no-replace، `fsync(directory)`، read-back ومقارنة البايتات، حذف temp، ثم fsync ثانٍ للدليل. الفشل الحالي يقع تحديداً عند `Os.link` قبل النشر، بسبب EACCES.
+- تسلسل candidate: فتح الدليل مرة واحدة باستخدام directory FD، إنشاء temp عبر `openat(O_CREAT|O_EXCL|O_NOFOLLOW)`، كتابة وfsync وإغلاق الملف داخل JNI، ثم `renameat2(RENAME_NOREPLACE)`، fsync للدليل، read-back، ثم إغلاق directory FD. renameat2 يستهلك اسم temp عند النشر؛ لذلك لا توجد خطوة حذف hard-link temp بعد النشر.
+- حُددت ثلاث فجوات في candidate يجب إصلاحها أو اتخاذ قرار موثق بشأنها قبل اعتباره مرشحاً مكافئاً:
+  1. في `finally`، فشل `closeDirectory` يرمي IOException مباشرة وقد يستبدل الاستثناء الأصلي الصادر من create/rename/fsync/read-back. يجب الحفاظ على الخطأ الأساسي وإضافة close error كـ suppressed exception، أو إظهاره وحده إذا لم يوجد خطأ سابق.
+  2. `readFile()` يهيئ ByteArrayOutputStream من `(int) file.length()` دون حد أقصى صريح أو تحقق من طول الملف قبل القراءة؛ يجب تطبيق حد العقد نفسه والتحقق من الحجم لمنع overflow أو تخصيص غير مضبوط.
+  3. إذا نجح renameat2 ثم فشل directory fsync أو read-back، يبقى الهدف منشوراً بينما ترجع الدالة خطأ. هذا يشبه سلوك المصدر الحالي بعد `published=true`، لكنه يحتاج عقداً صريحاً يميز “النشر حدث لكن تأكيد المتانة/التحقق فشل” عن “لم ينشر شيء”، مع سياسة recovery/retry تمنع اعتبار collision لاحق دليلاً على اكتمال backup.
+- لا توجد حالياً fault-injection hooks في `renameat2_parity.c`؛ دوال JNI تنفذ syscalls مباشرة. لذلك لا نضيف اختبارات فشل شكلية أو mocks منفصلة عن البروتوكول. يلزم تصميم hooks في harness فقط، وتكون مواضعها محددة قبل/بعد syscall مع توثيق ما إذا كان الملف أو الاسم قد تغير فعلاً.
+- الخطوة التالية المحددة: إصلاح فجوات candidate الثلاث في فرع التحقق، ثم بناء fault-injection harness حقيقي لاختبار create/write/file-fsync/close/renameat2/directory-fsync/read-back/cleanup/directory-close، مع فحص الحالة النهائية والأسماء والبايتات وdescriptor lifecycle. تبقى حالات ENOSYS/EINVAL/EOPNOTSUPP مستقلة، ولا fallback إلى `rename()` قابل للاستبدال.
+- لا تعديل على المصدر الخاص أو bridge أو `integrationEnabled=false`، ولا تغيير في مسار الترحيل أو `main` أو Keystore. لا merge أو نشر.
+
+### 136.1 المتبقي حتى النشر
+
+- إغلاق EACCES في exact-source hard-link أو اعتماد بديل no-replace بعد إثبات التكافؤ ومراجعة parity؛ لا يزال اختبار المصدر المطابق فاشلاً.
+- إصلاح candidate error preservation وحد القراءة وحدود الحجم وعقد حالة “نُشر لكن التحقق/المزامنة فشل”، ثم fault-injection والـ unsupported errno واختبارات التوافق الواقعية.
+- بعدها OS lock عابر للعمليات وfencing/generation وlive-state revalidation وتأكيد المستخدم الصريح واختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
+- لا APK إنتاجي جديد ولا موعد نشر موثوق؛ بوابة الترحيل تظل مغلقة حتى إغلاق هذه المتطلبات وموافقة صريحة.

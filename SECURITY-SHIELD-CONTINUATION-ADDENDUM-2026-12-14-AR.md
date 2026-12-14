@@ -827,3 +827,36 @@
 - الإصدار المعروف ما زال **2.0.39**؛ لا يوجد إصدار أحدث جاهز للتثبيت.
 - لا تعديل في المستودع الخاص أو `main` أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو release workflow. لا دمج ولا نشر.
 
+## القسم 102 — جرد واجهات الاختبار وخطوة Directory Probe (14 ديسمبر 2026)
+
+### حالة Run 42
+
+- Run **49273420386**، رقم **42**، على commit `f6d641ef99b8afa3fb9a3504b04e2c0e2663df4e`.
+- اكتملت بنجاح خطوات checkout وJava وGradle وCapacitor وتثبيت Android API 35 وإعداد KVM.
+- خطوة `Run only the isolated directory filesystem probe` ما زالت `in_progress` عند آخر فحص؛ لم تصل نتيجة نهائية ولم يتوفر سجل مكتمل للخطوة.
+- لا تُسجل نتيجة نجاح للـ probe حتى يكتمل Android emulator والاختبار.
+
+### جرد واجهات الاختبار قبل فصلها
+
+تمت مراجعة ملفات Java/C/CMake وملفات instrumentation ذات الصلة. اتضح أن فصل hooks ليس حذفاً بسيطاً من main source؛ الاختبارات الحالية تعتمد مباشرة على الواجهات التالية:
+
+- `NativeDirectoryOps`: setters لإدخال أخطاء الكتابة وfsync والإغلاق والقراءة والتخصيص، وعدادات file/directory descriptors، وواجهات JNI المقابلة.
+- `MukhbiriMigrationBackupPlugin`: hook `directoryOpenedHookForTest` المستخدم لاختبار تبديل مسار المجلد بعد تثبيت directory descriptor.
+- `renameat2_probe.c`: دوال JNI الاختبارية وatomic fault state مدمجة مع عمليات descriptor-relative الأساسية.
+- `MigrationBackupDirectoryProbeTest` و`MigrationBackupFilesystemInstrumentedTest` و`MigrationBackupFaultInjectionTest` تستدعي هذه الواجهات مباشرة.
+
+### قرار التنفيذ لتجنب كسر التحقق
+
+- لم تُحذف hooks من main source بعد؛ لأن نقلها دون إنشاء test-only bridge وربط native library منفصلة سيكسر الاختبارات أو يترك JNI symbols غير متطابقة.
+- لا يجوز الاكتفاء بإخفاء setters مع إبقاء fault state وJNI exports في مكتبة الإنتاج؛ المطلوب إثبات غيابها فعلياً من Release ELF وDEX.
+- الخطوة الهندسية التالية يجب أن تكون فصلاً متزامناً: test-only Java bridge داخل androidTest، ومصدر C خاص للاختبار، وCMake target منفصل لا يُربط في production variant، ثم تحويل الاختبارات إلى bridge الجديد.
+- يجب أن تبقى وظائف الإنتاج الأساسية (فتح المجلد والقراءة والكتابة والـ fsync والـ rename no-replace والإغلاق) في المكتبة الإنتاجية بلا fault injection أو test counters.
+
+### المتبقي حتى النشر
+
+- انتظار Run 42 حتى النتيجة النهائية.
+- تنفيذ فصل hooks وCMake targets مع المحافظة على تغطية الاختبارات، ثم إعادة Android instrumentation وDirectory Probe على commits جديدة.
+- بناء Release وفحص DEX/ELF للتأكد من خلو artifact من test hooks وlegacy JNI.
+- مطابقة التغييرات مع المستودع الخاص، واختبار التحديث من 2.0.39، ثم تجهيز إصدار ونشر بعد موافقة صريحة.
+- لا إصدار أحدث جاهز حالياً، ولم يتم تعديل المستودع الخاص أو `main` أو Keystore/alias أو manifest أو release workflow، ولا دمج أو نشر.
+

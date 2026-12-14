@@ -994,3 +994,17 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 159.1 المتبقي حتى النشر
 
 لا يوجد إصدار جاهز للنشر ولا موعد مثبت. ما زال يلزم الحصول على نتيجة API28 فعلية، حل فشل `Os.link EACCES` في exact-source test دون تعطيله، إكمال native production API descriptor-relative وقراءة read-back عبر `openat/O_NOFOLLOW/fstat`، نقل/إثبات strict JSON وUTF-8 في المصدر الخاص، تنفيذ OS lock مع fencing وإعادة فحص live generation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. هذا التعديل في مستودع التحقق العام فقط؛ لم يُعدّل المستودع الخاص ولم يُفعّل الترحيل.
+
+
+## 160. API28 Run 6 — shell portability fixed; working-directory was not persistent
+
+- فُحص Run 49395472329: https://github.com/yasser3381/mukhbiri-build/actions/runs/49395472329 — job 152030754825، head commit 1ed4ff545c7f9586fd7c8ebadf2ab6972ebe2145، والنتيجة failure.
+- نجح إعداد Java/Gradle/Android toolchain، mirror، وتجميع اختبار التوافق. المحاكي API28 أقلع فعلياً (sys.boot_completed=1).
+- بعد إزالة pipefail، ظهر عائق workflow آخر: emulator-runner ينفذ أسطر script كلٌ في shell مستقل؛ لذلك سطر cd لم يؤثر في سطر Gradle التالي. حاول Gradle البناء من جذر المستودع، وسجل: Directory ... does not contain a Gradle build. لم يصل التنفيذ إلى adb install أو instrumentation، وبالتالي لا توجد نتيجة syscall.
+- الإصلاح الجديد workflow-only: جمع cd وGradle وعمليتي adb install ثم adb shell am instrument في أمر shell واحد متصل بـ && حتى يستمر working directory وتفشل السلسلة عند أي خطوة.
+- commit: 5b2f450ae9497435cb66261359b9f75954772250. بعد فحص قائمة Actions، لم يظهر تشغيل على هذا SHA حتى آخر استعلام؛ لا أعتبره بدأ بعد.
+- رابط workflow: https://github.com/yasser3381/mukhbiri-build/actions/workflows/android-migration-backup-renameat2-compat.yml
+
+### 160.1 المتبقي حتى النشر
+
+نتيجة API28 الفعلية ما زالت غير متاحة. وتبقى بوابات الإصدار الأخرى دون تغيير: exact-source Os.link EACCES، native production API آمن descriptor-relative، strict JSON/UTF-8 في المصدر الخاص، OS lock/fencing/live-state revalidation وتأكيد المستخدم، ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة، build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. لا تغيير للمستودع الخاص ولا تفعيل للترحيل.

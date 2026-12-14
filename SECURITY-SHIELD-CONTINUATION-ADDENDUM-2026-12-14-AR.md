@@ -365,3 +365,32 @@
 - الإصلاح الحالي يزيل parsing النصي في تصنيف ENOENT فقط.
 - لم يتم بعد فصل test hooks عن مكتبة الإنتاج، ولم يُبنَ Release APK ولم يُفحص غياب رموز الاختبار.
 - لا دمج ولا نشر.
+
+
+## القسم 86 — نجاح typed errno وإعادة تدقيق حدود مكتبة JNI (14 ديسمبر 2026)
+
+### نتيجة CI النهائية
+- اكتمل Run **49246431258** على commit `104f1d1f503dd80f1c27e44ea19228e8f1f73dc5` بحالة `completed / success`.
+- Job: `151505420423` (`compile-android-plugin`).
+- نجحت الخطوات جميعها: إعداد Java وGradle، تثبيت Android API 35، تجميع Java وnative، بناء Debug APK، فحص المكتبات الأصلية ومعماريات ELF الأربع، تهيئة KVM، واختبارات Android Instrumentation.
+- هذه نتيجة موثقة لفرع التحقق العام وAPK Debug الخاص بالـ harness فقط. لا تثبت بناء Release أو سلامة APK الإنتاجي أو توافق التطبيق الخاص أو اختبار جهاز فعلي.
+
+### إعادة الفحص بعد نجاح التشغيل
+- أُعيد جلب الملفات من الفرع نفسه، وتأكدت البصمات:
+  - `renameat2_probe.c`: `2df028a8961dccb14b2284df1e2ce4abbcbee0e8`
+  - `NativeDirectoryOps.java`: `bdf7bc7b3355dd7f69efa848a38facd25b35eda5`
+  - `NativeErrnoException.java`: `94579492c34f58bdafe58d92792a0ea7e91e5b29`
+  - `MigrationBackupFileOpsProbeTest.java`: `18ec0a5f5f13ae0bbdec114559de0220c50f8772`
+- ملف C أصبح 713 سطراً بعد إضافة typed errno. المراجعة النصية أكدت استمرار وجود JNI القديم `NativeRenameNoReplace` لمسارات مطلقة، وواجهات حقن الأعطال والعدادات في `NativeDirectoryOps`، وحالة atomic fault injection في الملف المشترك.
+- `NativeDirectoryOps.java` ما زال يحتوي واجهات `ForTest` في main source set. وCMake ما زال يبني هدفاً واحداً `migration_noreplace_probe` من `renameat2_probe.c`. لذلك لم يتحقق فصل الإنتاج والاختبار بعد.
+- نجاح Debug الحالي لا يزيل هذه الفجوة؛ بل يؤكد أن الشيفرة المختلطة الحالية قابلة للبناء والاختبار فقط.
+
+### القرار والخطوة التالية
+- لا نحذف `NativeRenameNoReplace` منفرداً؛ اختبارات التصادم والنشر وحقن الفشل تعتمد عليه حالياً.
+- المرحلة التالية هي إعداد فصل متكامل في harness: مكتبة تشغيلية بلا fault injection أو absolute-path legacy JNI، ومكتبة/bridge اختبارية لا تُحمّل إلا من instrumentation. يجب نقل استدعاءات الاختبارات أولاً إلى واجهة dirfd-relative، ثم حذف الجسر القديم والرموز المرتبطة به.
+- ينبغي توحيد عقود إرجاع JNI إلى errno typed بصورة متسقة قبل اعتماد الواجهة التشغيلية، مع الحفاظ على تنظيف الواصفات والأخطاء الثانوية.
+- بعد الفصل: تشغيل Debug + instrumentation، ثم بناء Release APK وفحصه للتأكد من غياب test hooks والرموز القديمة. لا نكرر Run 49246431258 على commit نفسه.
+
+### حدود النطاق
+- أُضيف هذا القسم إلى مذكرة التحقق العامة فقط. لا تغيير في مصدر التطبيق الخاص أو فرعه، ولا في Keystore أو alias أو تنسيق/مسارات النسخ الاحتياطية أو workflow النشر أو manifest.
+- لا دمج ولا إصدار جديد ولا نشر.

@@ -629,4 +629,66 @@ public final class MigrationBackupSourceParityTest {
         }
     }
 
+    @Test
+    public void productionShapedPublisherPublishesDurablyAndNeverReplaces() throws Exception {
+        File dir = newDirectory();
+        String operationId = "71000000000000000000000000000001";
+        byte[] payload = new byte[] { 51, 52, 53, 54, 55, 56, 57 };
+        byte[] collisionPayload = new byte[] { 91, 92, 93 };
+        try {
+            File target = NativeRenameNoReplacePublisher.publish(dir, operationId, payload);
+            assertTrue("published target must exist", target.isFile());
+            assertArrayEquals("published target must match original bytes", payload, readBytes(target));
+
+            try {
+                NativeRenameNoReplacePublisher.publish(dir, operationId, collisionPayload);
+                fail("second publication must not replace an existing target");
+            } catch (java.io.IOException expected) {
+                assertTrue("collision must be EEXIST", expected.getMessage().contains("errno=17"));
+            }
+            assertArrayEquals("collision must preserve the first payload", payload, readBytes(target));
+            File confirmed = NativeRenameNoReplacePublisher.confirmPublished(dir, operationId, payload);
+            assertEquals("confirmation must return the same target", target, confirmed);
+            File[] remaining = dir.listFiles();
+            assertTrue("successful and colliding writes must leave no temp artifacts",
+                remaining != null && remaining.length == 1 && target.equals(remaining[0]));
+            Log.i("MigrationBackupParity", "PRODUCTION_SHAPED_PUBLISHER publish=PASS collision=EEXIST original_preserved=PASS reconciliation=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void productionShapedNativeReadbackIsDescriptorRelativeBoundedAndNoFollow() throws Exception {
+        File dir = newDirectory();
+        String operationId = "72000000000000000000000000000001";
+        byte[] payload = new byte[] { 61, 62, 63, 64 };
+        int directoryFd = -1;
+        try {
+            File target = NativeRenameNoReplacePublisher.publish(dir, operationId, payload);
+            directoryFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue("directory FD must open", directoryFd >= 0);
+            assertArrayEquals("descriptor-relative read must return exact bytes",
+                payload, NativeRenameNoReplace.readFileAt(directoryFd, target.getName(), payload.length));
+            try {
+                NativeRenameNoReplace.readFileAt(directoryFd, target.getName(), payload.length - 1);
+                fail("read-back must enforce caller-provided upper bound");
+            } catch (java.io.IOException expected) {
+                assertTrue("oversize read must be rejected", expected.getMessage().contains("errno=27"));
+            }
+            File link = new File(dir, "readback-link");
+            Os.symlink(target.getAbsolutePath(), link.getAbsolutePath());
+            try {
+                NativeRenameNoReplace.readFileAt(directoryFd, link.getName(), 1024);
+                fail("read-back must reject symbolic links");
+            } catch (java.io.IOException expected) {
+                assertTrue("O_NOFOLLOW must reject symlink", expected.getMessage().contains("errno=40"));
+            }
+            Log.i("MigrationBackupParity", "PRODUCTION_SHAPED_READBACK descriptor_relative=PASS bounded=PASS nofollow_symlink=PASS");
+        } finally {
+            if (directoryFd >= 0) NativeRenameNoReplace.closeDirectory(directoryFd);
+            removeTree(dir);
+        }
+    }
+
 }

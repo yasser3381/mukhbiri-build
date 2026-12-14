@@ -632,3 +632,33 @@
 - هذا القسم يوثق نتيجة Run 174 والجرد فقط؛ لم تُعدّل ملفات Java أو C أو CMake في هذه الخطوة.
 - التغيير محصور في فرع التحقق العام `validation/daily-report-ledger-2026-12-11`.
 - لا تغيير في المستودع الخاص أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو مسار النشر. لا دمج ولا إصدار ولا نشر.
+
+
+## القسم 96 — نقل اختبارات النشر ومزامنة المجلد إلى dirfd (14 ديسمبر 2026)
+
+### التغييرات على فرع التحقق
+- commit `932f1df61b0d445838c8f28a44e5374c4f15ab45`: نُقلت اختبارات النشر الفعلية التي كانت تستخدم `writeExclusiveDurable` و`TestFaults` إلى `writeExclusiveDurableAndReadBack` وحقن الأعطال في `NativeDirectoryOps`.
+- يشمل النقل فشل file fsync، وفشل file close، وفشل directory fsync بعد النشر، والكتابة الجزئية، وفشل الكتابة قبل النشر، ورفض استبدال هدف موجود مع إثبات `EEXIST` وبقاء المحتوى الأصلي. أُبقي اختبار read-back على حقن إغلاق واصف القراءة الذي سبق نقله في commit `81a44ae`.
+- commit `a7f30d2a378d5fe10c875db1af68e49a136ea0e6`: عُدلت `syncDirectory(File)` لتفتح `NativeDirectoryOps.DirectoryHandle` وتنفذ fsync/close على descriptor مثبت، مع دلالات try-with-resources لحفظ الخطأ الأساسي وإلحاق خطأ الإغلاق كـ suppressed.
+- commit `2bda956461484bd623b5b21ade8ef0768fe57872`: نُقلت اختبارات fsync/close/combined-failure في `MigrationBackupFilesystemInstrumentedTest` إلى hooks NativeDirectoryOps وعدادات directory handles. كما نُقلت محاولتا فشل fsync في اختبار إعادة محاولة `ensureBackupDirectory` إلى حقن native one-shot. أضيف تصفير hooks في setUp/tearDown.
+
+### فحص المراجع بعد التغيير
+- لا توجد في `MigrationBackupFaultInjectionTest` استدعاءات إلى `writeExclusiveDurable(` القديمة، ولا استخدامات فعلية لعدادات/حقن `TestFaults` الخاصة بمسار النشر.
+- في `MigrationBackupFilesystemInstrumentedTest` بقيت استدعاءات `syncDirectory` الثلاثة عمداً لأنها تختبر الآن التنفيذ الجديد المعتمد على dirfd؛ لا توجد فيها بعد حالات حقن directory-fsync القديمة.
+- بقيت `writeExclusiveDurable` القديمة في Plugin main source، لكن لم تعد اختبارات النشر الحالية تستدعيها حسب فحص الملف. لم تُحذف بعد؛ يلزم فحص كل مراجع المشروع والجسر القديم قبل الإزالة.
+- ما زالت `TestFaults` ونداء `beforeReadBack` موجودة في Plugin، كما بقي hook تبديل مسار المجلد في main source. لم يتم بعد عزلها إلى test-only.
+
+### CI — حالة غير نهائية عند تدوين القسم
+- Run **49263612114**، رقم **175**، يغطي commit `932f1df`: إعداد Java/Gradle وAndroid API 35 وتجميع Java/native نجحت؛ assembleDebug كان جارياً. لم تكن نتيجة ELF/ABI أو Instrumentation النهائية متاحة بعد.
+- Run **49263766793**، رقم **176**، يغطي commit `a7f30d2`: كان التجميع جارياً بعد نجاح إعداد Java/Gradle وCapacitor.
+- Run **49263828505**، رقم **177**، يغطي أحدث commit `2bda956` وجميع تغييرات هذه المجموعة: كان تثبيت Android API 35 compile platform جارياً؛ لم تبدأ بعد خطوات التجميع أو Instrumentation.
+- التشغيل المرجعي لقبول هذه المجموعة هو Run 177 لأنه مربوط بأحدث HEAD ويحتوي التغييرات الثلاثة. لا تُعد تشغيلات commits الوسيطة مرة أخرى، ولا يُعلن نجاح المجموعة قبل نجاح assembleDebug وELF/ABI وAndroid filesystem instrumentation.
+
+### الخطوة التالية
+1. متابعة Run 177 إلى نتيجة نهائية، وقراءة سجل الخطوة الأولى الفاشلة إن ظهرت.
+2. إذا نجح، جرد كل مراجع `writeExclusiveDurable` و`TestFaults` و`NativeRenameNoReplace` وJNI exports وdirectory path hooks على الفرع، ثم إزالة القديم فقط بعد إثبات عدم وجود مستهلكين.
+3. فصل Java test bridge وC test symbols عن production target، وإضافة Release build وفحص DEX/ELF لغياب hooks والجسر القديم.
+
+### الحدود
+- جميع التغييرات في مستودع التحقق العام `yasser3381/mukhbiri-build` وعلى الفرع `validation/daily-report-ledger-2026-12-11` فقط.
+- لا تعديل في المستودع الخاص أو Keystore/alias أو تنسيق النسخ الاحتياطي أو manifest أو إصدار التطبيق. لا دمج ولا إصدار ولا نشر.

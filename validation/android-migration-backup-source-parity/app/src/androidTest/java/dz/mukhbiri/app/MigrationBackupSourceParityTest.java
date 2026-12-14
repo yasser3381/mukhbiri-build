@@ -23,6 +23,30 @@ import java.util.UUID;
 
 @RunWith(AndroidJUnit4.class)
 public final class MigrationBackupSourceParityTest {
+    private static final int FAULT_WRITE = 1;
+    private static final int FAULT_FILE_FSYNC = 2;
+    private static final int FAULT_CLOSE = 4;
+    private static final int FAULT_UNLINK = 8;
+    private static final int FAULT_DIRECTORY_FSYNC = 16;
+
+    private static native void setNativeFaults(int mask);
+
+    private void assertPostCreateFault(File dir, String operationId, int faultMask) throws Exception {
+        setNativeFaults(faultMask);
+        try {
+            Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, new byte[] { 1, 2, 3, 4 });
+            fail("injected post-create failure must be reported");
+        } catch (java.io.IOException expected) {
+            assertTrue("primary error must report injected EIO: " + expected.getMessage(),
+                expected.getMessage().contains("errno=5"));
+            assertEquals("cleanup should succeed for this fault", 0, expected.getSuppressed().length);
+        } finally {
+            setNativeFaults(0);
+        }
+        File[] remaining = dir.listFiles();
+        assertTrue("post-create failure must clean the temporary file",
+            remaining != null && remaining.length == 0);
+    }
     private File newDirectory() throws Exception {
         File dir = new File(
             InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
@@ -258,6 +282,79 @@ public final class MigrationBackupSourceParityTest {
         }
     }
 
+
+    @Test
+    public void candidateCleansTemporaryFileAfterWriteFsyncAndCloseFailures() throws Exception {
+        File writeDir = newDirectory();
+        File fsyncDir = newDirectory();
+        File closeDir = newDirectory();
+        try {
+            assertPostCreateFault(writeDir, "10000000000000000000000000000001", FAULT_WRITE);
+            assertPostCreateFault(fsyncDir, "10000000000000000000000000000002", FAULT_FILE_FSYNC);
+            assertPostCreateFault(closeDir, "10000000000000000000000000000003", FAULT_CLOSE);
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_FAULTS post_open_write=PASS file_fsync=PASS close=PASS temp_cleanup=PASS");
+        } finally {
+            setNativeFaults(0);
+            removeTree(writeDir);
+            removeTree(fsyncDir);
+            removeTree(closeDir);
+        }
+    }
+
+    @Test
+    public void candidatePreservesPrimaryErrorWhenTemporaryCleanupFails() throws Exception {
+        File dir = newDirectory();
+        try {
+            setNativeFaults(FAULT_WRITE | FAULT_UNLINK);
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                    dir, "20000000000000000000000000000001", new byte[] { 5, 6, 7 });
+                fail("write and cleanup faults must be reported");
+            } catch (java.io.IOException expected) {
+                assertTrue("write error must remain primary", expected.getMessage().contains("errno=5"));
+                assertEquals("unlink failure must be suppressed", 1, expected.getSuppressed().length);
+                assertTrue("suppressed error must identify cleanup failure",
+                    expected.getSuppressed()[0].getMessage().contains("temp cleanup errno=13"));
+            } finally {
+                setNativeFaults(0);
+            }
+            File[] remaining = dir.listFiles();
+            assertTrue("failed unlink must leave the owned temp visible for diagnosis",
+                remaining != null && remaining.length == 1 && remaining[0].getName().endsWith(".tmp"));
+            assertTrue("test cleanup must remove retained temp", remaining[0].delete());
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_FAULTS primary_error_preserved=PASS unlink_failure_suppressed=PASS");
+        } finally {
+            setNativeFaults(0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void candidateReportsDirectoryFsyncFailureAfterTemporaryCleanup() throws Exception {
+        File dir = newDirectory();
+        try {
+            setNativeFaults(FAULT_WRITE | FAULT_DIRECTORY_FSYNC);
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                    dir, "30000000000000000000000000000001", new byte[] { 8, 9, 10 });
+                fail("write and cleanup directory-fsync faults must be reported");
+            } catch (java.io.IOException expected) {
+                assertTrue("write error must remain primary", expected.getMessage().contains("errno=5"));
+                assertEquals("directory fsync failure must be suppressed", 1, expected.getSuppressed().length);
+                assertTrue("suppressed error must identify directory fsync failure",
+                    expected.getSuppressed()[0].getMessage().contains("directory fsync after cleanup errno=5"));
+            } finally {
+                setNativeFaults(0);
+            }
+            File[] remaining = dir.listFiles();
+            assertTrue("temp must be unlinked even when cleanup directory fsync fails",
+                remaining != null && remaining.length == 0);
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_FAULTS cleanup_dir_fsync_failure=PASS temp_unlinked=PASS");
+        } finally {
+            setNativeFaults(0);
+            removeTree(dir);
+        }
+    }
 
     @Test
     public void trackedCreateDistinguishesOpenFailureBeforeNameCreation() throws Exception {

@@ -1013,3 +1013,13 @@ Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation�
 - Run **49279757407**، رقم **183**، Native compile and instrumentation: قيد التنفيذ. checkout وJava وGradle وCapacitor اكتملت، وتثبيت Android API 35 جارٍ؛ لم تبدأ خطوة compile بعد.
 - Run **49279757255**، رقم **45**، Directory filesystem probe: قيد التنفيذ. خطوات checkout وJava وGradle وCapacitor اكتملت، وتثبيت Android API 35 جارٍ؛ خطوة assembleRelease لم تبدأ بعد.
 - لم تظهر حتى الآن نتيجة CMake للمتغيرات الصريحة، ولا نتائج التجميع أو instrumentation. لا تُعلن التجربة ناجحة قبل اكتمال التشغيلين.
+### تصحيح تشخيص Run 45 بعد فحص سجل الوظيفة كاملاً
+
+- رغم أن خطوة workflow المسماة Build Release انتهت بالفشل، فإن سجل Gradle يبين أن الفشل الفعلي حدث أثناء تهيئة project capacitor-android بسبب HTTP **429 Too Many Requests** من Maven Central عند جلب Kotlin/ASM/JDOM وغيرها من الاعتمادات.
+- لا يحتوي السجل المستخرج على CMake configure failure أو رسالة رفض من حارس MIGRATION_BACKUP_VARIANT. لذلك لا يصح نسبة فشل Run 45 إلى شرط CMake؛ نتيجة Release variant **غير محسومة** بسبب تعذر تنزيل dependencies.
+- Directory Probe لم يبدأ لأنه تابع لخطوة البناء الفاشلة. يلزم تشغيل لاحق بعد انحسار throttling أو تحسين مسار تنزيل الاعتمادات، دون تغيير إعدادات CMake استناداً إلى هذا الفشل.
+
+### آخر حالة Run 183
+
+- عند آخر استعلام، ما زال Run **49279757407** قيد التنفيذ في Android filesystem instrumentation. خطوات Java/native compile وDebug APK وELF architecture scan اكتملت بنجاح؛ لا توجد نتيجة نهائية للاختبارات بعد.
+- لا نعتبر اختبار instrumentation ناجحاً قبل ظهور نتيجة الخطوة 11 واكتمال الوظيفة.

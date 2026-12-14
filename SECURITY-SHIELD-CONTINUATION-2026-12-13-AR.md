@@ -2109,3 +2109,34 @@
 - هذا التغيير خاص بمختبر التحقق العام؛ لا يثبت بعد دمج التنفيذ في التطبيق أو packaging داخل APK.
 - الخطوة التالية: حسم التشغيلين أعلاه. إذا نجحا، أضف APK packaging وفحص ELF لكل ABI، ثم ابدأ تصميم نقل التنفيذ إلى المصدر الخاص مع مراعاة Gradle/NDK وCapacitor post-sync واختبار PluginCall الفعلي.
 - الإصدار المعلن ما زال `2.0.39`، ولا يوجد نشر جديد.
+
+
+## القسم 72 — تشخيص فشل OOM tests وإصلاح تنظيف ملفات الاختبار (14 ديسمبر 2026)
+
+### 72.1 حسم التشغيل السابق
+- Android native compile + instrumentation: [Run 49182314929](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314929) — انتهى بالفشل في خطوة Instrumentation، بينما Java/C++ compilation نجح.
+- Directory filesystem probe: [Run 49182314972](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314972) — completed / success.
+- سجل المحاكي أثبت تشغيل 75 اختباراً، مع فشل اختبارين فقط: `byteArrayOomPreservesOriginalThrowableAndSuppressesCloseFailure` و`nativeBufferOomReportsCloseFailureWithoutReplacingOomType`.
+- موضع الفشل في الاختبارين كان سطري `anchor.delete()` (السطران 264 و297)، وليس تأكيدات OOM أو suppressed exception أو `close_errno` أو عدادات descriptors. بقي ملف `payload.bin` الذي أنشأه كل اختبار داخل مجلد الاختبار، لذلك فشل حذف المجلد.
+- هذه النتيجة تعني أن تأكيدات معالجة OOM داخل الاختبارين اجتازت قبل نقطة فشل تنظيف fixture؛ لكن لا نسجل نجاح CI حتى يجتاز التشغيل الكامل بعد الإصلاح.
+
+### 72.2 إصلاح تنظيف الاختبارات
+- commit جديد: `433f8465aa2f87e14d7817f73c548d2dc892ae68`.
+- التغيير الوحيد في الملف `validation/android-migration-backup-compile/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileOpsProbeTest.java`.
+- أضيف `root.unlinkFile("payload.bin")` في نهاية كل اختبار، بعد التحقق من fd baseline وعداد handles وقبل إغلاق المجلد المثبت ثم حذف مجلد الاختبار.
+- لم يتغير منطق C/JNI أو Java production-like harness في هذا الإصلاح؛ لا توجد إعادة صياغة لمسارات OOM ولا تغيير لنقاط fault injection.
+- فحص commit أكد أن diff يحتوي سطري التنظيف فقط في الاختبارين.
+
+### 72.3 إعادة التحقق
+- Android native compile + instrumentation: [Run 49183137250](https://github.com/yasser3381/mukhbiri-build/actions/runs/49183137250) — بدأ على commit `433f8465aa2f87e14d7817f73c548d2dc892ae68`.
+- آخر فحص للـ job `compile-android-plugin`: ما زال `in_progress`؛ إعداد Android API 35 جارٍ، ولم تبدأ بعد خطوة compilation ثم Instrumentation.
+- لم يظهر تشغيل جديد لـ directory filesystem probe على هذا commit؛ ذلك workflow لم يكن ضمن التشغيل الناتج عن التغيير الاختباري. نجاح Run 49182314972 السابق يظل دليلاً على الكود الأصلي غير المتغير في ذلك المسار، لا على نتيجة التشغيل الجديد.
+- لا تعِد الاختبارات أو تنشئ تعديلاً إضافياً قبل قراءة نتيجة Run 49183137250.
+
+### 72.4 نقطة الاستئناف والحدود
+- افحص Run 49183137250 حتى النهاية، ثم اقرأ سجل Instrumentation وتأكد من نتيجة 75 اختباراً أو العدد الذي يظهر فعلياً.
+- إذا نجح، وثّق النجاح وأثبت حدود الاختبار (محاكي Android API 35 / x86_64) ثم انتقل إلى APK packaging وفحص ELF لكل ABI.
+- إذا فشل، اقرأ أول assertion أو خطوة فاشلة فقط، وحدد السبب قبل أي تعديل.
+- بقي العمل محصوراً في `yasser3381/mukhbiri-build` وعلى فرع التحقق. لم يتغير المستودع الخاص أو فرع التطوير أو `main)، ولم يحدث دمج أو نشر.
+- لم يُمس Keystore أو alias الإنتاجي، ولم تُفعّل migration، ولم يتغير manifest أو release workflow.
+- الإصدار المعلن ما زال `2.0.39`؛ لا يوجد APK إصدار أو تحديث منشور جديد.

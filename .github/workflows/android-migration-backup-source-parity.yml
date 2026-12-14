@@ -82,6 +82,21 @@ jobs:
           done
           echo "DEBUG_NATIVE_FAULT_HOOKS_PRESENT=PASS"
           echo "RELEASE_NATIVE_FAULT_HOOKS_ABSENT=PASS"
+          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+            ENTRY="lib/$ABI/libmukhbiri_migration_backup.so"
+            for APK in "$DEBUG_APK" "$RELEASE_APK"; do
+              unzip -l "$APK" "$ENTRY" | grep -q "$ENTRY"
+              SYMBOLS="$(unzip -p "$APK" "$ENTRY" | strings | grep 'Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectory' || true)"
+              test -n "$SYMBOLS"
+            done
+            RELEASE_HOOKS="$(unzip -p "$RELEASE_APK" "$ENTRY" | strings | grep 'NativeRenameNoReplaceTestHooks' || true)"
+            if [ -n "$RELEASE_HOOKS" ]; then
+              echo "Release production-shaped JNI unexpectedly contains test hooks for $ABI"
+              exit 1
+            fi
+          done
+          echo "PRODUCTION_SHAPED_JNI_PACKAGED_ALL_FOUR_ABIS=PASS"
+          echo "PRODUCTION_SHAPED_JNI_RELEASE_TEST_HOOKS_ABSENT=PASS"
 
       - name: Enable KVM when available or select supported TCG fallback
         shell: bash

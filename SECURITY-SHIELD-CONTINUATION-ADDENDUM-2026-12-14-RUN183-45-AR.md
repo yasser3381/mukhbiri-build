@@ -637,3 +637,29 @@
 
 ### 138.5 المتبقي حتى النشر
 لا يوجد APK إنتاجي جديد أو إصدار جاهز للنشر. المتبقي: Run 19، fault injection والتنظيف وحالات syscall غير المدعومة، حسم EACCES في exact-source hard-link أو اعتماد بديل no-replace بعد إثبات التكافؤ، توافق الأجهزة وأنظمة الملفات، OS lock وfencing وإعادة التحقق من البيانات والتأكيد الصريح، تكامل PluginCall والاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة على النشر. لا يوجد أساس موثوق لتحديد موعد أو مدة نشر الآن، وتظل بوابة الترحيل مغلقة.
+
+## 139. Run 19 — فشل ربط JNI محدد، وإضافة التنفيذ الأصلي في commit إصلاح مستقل
+
+### 139.1 النتيجة الفعلية
+- GitHub Actions Run 19: **49349101000**، Job **151865088349**، على commit `4f9e309658d6a9013668e8ceb00804fe74b9766d`.
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49349101000
+- النتيجة: **completed / failure**. تحقق exact-source snapshots نجح، وبناء Debug وRelease نجح، كما نجح إعداد المحاكي Android 15 / API 35 وتجميع native libraries للأربع ABIs. بدأ instrumentation بعدد 9 اختبارات.
+- سبب الفشل الجديد: Java أعلنت native method `createAndSyncTracked()` لكن ملف `renameat2_parity.c` لم يتضمن JNI implementation لها. ظهر `UnsatisfiedLinkError: No implementation found` في الاختبار الجديد واختباري candidate اللذين يستخدمان الإنشاء المتتبع؛ كما فشل اختبار candidate race الكامل تبعاً لذلك. هذا خطأ ربط في harness أُدخل في التعديل الأخير، وليس دليلاً ضد syscall renameat2.
+- فشل مستقل بقي كما هو: exact-source `Os.link` أعاد `EACCES`. سجل التشخيص أكد UID متطابقاً للمجلد والملف. لا نتجاهل هذا الاختبار.
+- نتائج مفيدة مستقلة داخل Run 19: حد الحجم قبل إنشاء الملفات نجح؛ اختبار primitive نشر no-replace وfile fsync وdirectory fsync وread-back نجح؛ primitive collision أعاد EEXIST؛ primitive race انتهى بفائز واحد وEEXIST للطرف الآخر. هذه لا تعوض فشل candidate الكامل.
+- الخلاصة: 9 اختبارات بدأت؛ 5 نجحت و4 فشلت. ثلاثة من الإخفاقات بسبب غياب JNI symbol، والرابع هو EACCES في exact-source hard-link.
+
+### 139.2 إصلاح JNI
+- أُعيد فحص ملف C الفعلي وCMakeLists وJava declarations. ثبت أن الدالة لم تكن موجودة في الملف المصدر الذي يترجمه CMake؛ لذلك كان سبب `UnsatisfiedLinkError` واضحاً ومحدداً.
+- أضيف JNI implementation لـ `createAndSyncTracked()` إلى `renameat2_parity.c`. تعيد الدالة errno سالباً إذا فشل `openat()` قبل إنشاء الاسم، وerrno موجباً إذا تم فتح/إنشاء الاسم ثم فشلت مرحلة لاحقة؛ لا تحذف JNI الاسم داخلياً، ليظل قرار التنظيف لدى Java candidate descriptor-relative.
+- Commit الإصلاح: `7f5961ab1088e363963bf2872939e088734783a2`، فوق مذكرة القسم 138. التغيير محصور في مستودع التحقق العام. لا تغيير في private app repository أو المصدر المطابق أو main أو Keystore أو migration integration.
+- بعد commit الإصلاح، لم يظهر حتى لحظة كتابة هذا القسم تشغيل Actions جديد مرتبط بالـ SHA `7f5961ab1088e363963bf2872939e088734783a2`. لذلك لا ندعي أن الإصلاح بُني أو اجتاز الاختبارات بعد. رابط Run 19 أعلاه يعرض التشغيل السابق على commit القديم فقط.
+
+### 139.3 الخطوة التالية
+1. التحقق من ظهور GitHub Actions run للـ commit `7f5961ab1088e363963bf2872939e088734783a2`؛ لا نعيد Run 19 القديم لأنه لا يحتوي JNI implementation.
+2. إذا بدأ التشغيل، نتحقق من أن `createAndSyncTracked()` أصبحت مرتبطة فعلياً، ثم نراجع اختبار pre-create `EBADF` واختبارات candidate الكامل والسباق.
+3. بعد إغلاق خطأ JNI فقط، نضيف fault injection بعد openat() لفشل write/fsync/close ونثبت تنظيف temp فعلياً، ثم فشل unlinkat وdirectory fsync وclose مع حفظ الخطأ الأساسي.
+4. يظل `Os.link` EACCES عائقاً منفصلاً. لا نغيّر exact-source snapshot ولا نتجاوز الاختبار؛ يلزم قرار تصميم no-replace مكافئ ومراجعة parity قبل أي نقل إلى private.
+
+### 139.4 المتبقي حتى النشر
+ما زال النشر غير جاهز ولا يوجد APK إنتاجي جديد. المتبقي: تحقق إصلاح JNI في Actions، fault injection والتنظيف، حسم EACCES في المصدر المطابق أو إثبات بديل no-replace، unsupported syscall errno دون fallback قابل للاستبدال، توافق الأجهزة/filesystems، OS lock وfencing وإعادة قراءة live state والتأكيد الصريح، اختبارات PluginCall والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39 وموافقة صريحة. لا يوجد موعد نشر موثوق؛ بوابة الترحيل مغلقة.

@@ -839,3 +839,30 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 - بعد commit التصحيح 8e1bb974a5f7452c97fd52baae8450d5140716e2، أطلق GitHub Actions Run **38**: https://github.com/yasser3381/mukhbiri-build/actions/runs/49375475028
 - head SHA مطابق لالتزام التصحيح. عند هذا التحديث، الوظيفة 151959479213 ما زالت in_progress؛ انتهى checkout وJava، وكان إعداد Gradle جارياً. لم يبدأ compile أو instrumentation بعد.
 - Run 38 هو المرجع الوحيد لاعتماد اختبار close-failure على أحدث SHA. Run 36 و37 سبقا تصحيح مرجع الاختبار، فلا نستخدمهما لإثبات نجاح الاختبار النهائي.
+
+
+## 150. Run 38 — اختبار close failure بعد التصحيح النهائي
+
+- التشغيل المرجعي على commit **8e1bb974a5f7452c97fd52baae8450d5140716e2**: https://github.com/yasser3381/mukhbiri-build/actions/runs/49375475028
+- الوظيفة **151959479213** اكتملت بنتيجة **failure**. جميع خطوات الإعداد، exact-source snapshot verification، بناء Debug وRelease، وفاحص عزل native fault hooks نجحت. محاكي Android 15 أقلع وبدأ **16** اختبار instrumentation.
+- نجح الاختبار الجديد وسجل صراحة: `close_failure=EXPLICIT published_verified=PASS primary_error_preserved=PASS`. descriptor أُغلق فعلياً، ثم أُعيد خطأ close اصطناعي؛ بقي الملف المنشور سليماً ومتحققاً، ولم تُنشأ ملفات مؤقتة. وفي حالة read-back error سابق، بقي الخطأ الأصلي cause وأضيف close failure كـ suppressed.
+- نجحت كذلك علامات `readback_failure=EXPLICIT recovery=PASS no_replace=PASS` و`published_unconfirmed=EXPLICIT recovery_fsync=PASS readback=PASS no_replace=PASS`، إضافة إلى complete protocol، collision EEXIST، race one-winner، unsupported ENOSYS/EINVAL/EOPNOTSUPP fail-closed، الحجم الأقصى، tracked-create، وcleanup fault injection.
+- الفشل الوحيد في instrumentation: `exactSourcePluginPublishesExclusivelyAndNeverReplaces` عند `Os.link` مع `EACCES`. التشخيص أكد UID متطابقاً للملف والمجلد ومع ذلك errno=13. هذا دليل على فشل hard-link في بيئة المحاكي الحالية، ولا يثبت أن كل أجهزة Android ترفضه.
+- النتيجة: **15/16 اختبارات ناجحة**؛ لا نعيد هذه الاختبارات على SHA نفسه. نجاح المرشح لا يُحوّل فشل exact-source إلى نجاح ولا يبرر إخفاء الاختبار.
+
+## 151. القرار الفني التالي — مسار إزالة الاعتماد على hard-link
+
+- تمت مراجعة المصدر الأصلي المحفوظ ببصمة SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`. طريقة النشر الحالية تنفذ `Os.link(temp,target)` ثم fsync للمجلد، read-back، ثم حذف الاسم المؤقت وfsync ثانٍ. هذا هو الموضع الذي يفشل في المحاكي.
+- المرشح البديل يستخدم directory file descriptor مفتوحاً بـ `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`، وإنشاء temp عبر `openat(O_CREAT|O_EXCL|O_NOFOLLOW)`, ثم `renameat2(RENAME_NOREPLACE)` descriptor-relative، وبعده fsync للدليل وread-back. لا يوجد fallback إلى `rename()` العادي عند ENOSYS/EINVAL/EOPNOTSUPP؛ الاختبارات أثبتت fail-closed والتنظيف.
+- قرار النقل إلى المصدر الخاص ما زال **مؤجلاً**: يجب أولاً نقل helper من probe validation إلى واجهة native إنتاجية باسم مستقل، ومراجعة build integration لكل ABI، والتأكد من دعم syscall على نطاق إصدارات الأجهزة المستهدفة. لا نعتبر اختبار x86_64 / Android 15 دليلاً على جميع kernels أو أنظمة الملفات.
+- لا يُغيّر `integrationEnabled` ولا bridge ولا مسار الترحيل. لا تعديل للمستودع الخاص، ولا تغيير مفتاح Keystore أو صيغة النسخ.
+
+### 151.1 المتبقي حتى النشر
+
+1. اعتماد قرار no-replace publication بعد اختبار توافق kernel/filesystem على مستويات Android المستهدفة؛ دون fallback قابل للاستبدال.
+2. دمج native directory operations في مصدر التطبيق الخاص على فرع التطوير فقط بعد مراجعة patch وخطة رجوع، ثم اختبار exact plugin المعدل وليس helper منفصلاً فقط.
+3. إغلاق strict JSON/UTF-8 validation في المصدر الأصلي ومراجعة فرق المصدر مقابل harness.
+4. OS lock عابر للعمليات مع fencing، وإعادة قراءة generation/live state قبل commit، وتأكيد المستخدم.
+5. ربط PluginCall/bridge واختبارات انقطاع/تزامن/استعادة، ثم build/sign واختبار ترقية من 2.0.39 وموافقة نشر صريحة.
+
+لا يوجد APK إنتاجي جاهز، ولا موعد نشر يمكن إثباته حالياً. جميع الأعمال المسجلة هنا تخص فرع التحقق العام؛ المستودع الخاص بقي دون تعديل.

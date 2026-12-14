@@ -252,3 +252,19 @@
 - Run 4 / ID 49293795787، job 151667778296، بدأ على commit الإصلاح. عند آخر فحص كان checkout in_progress؛ لم تصل بعد إلى compile أو instrumentation.
 - لا نعيد خطوات ناجحة من Run 3 بشكل يدوي؛ Run 4 هو التحقق بعد إصلاح workflow. يجب انتظار نتائج instrumentation الفعلية.
 - لم يتغير أي ملف في المستودع الخاص، ولا إعداد Keystore، ولا مسار الإنتاج. integrationEnabled ما زال false والترحيل غير مفعّل.
+
+
+## 119. تشخيص فشل Run 4 وتصحيح تنظيف اختبار الرابط الرمزي
+
+- Run 4 / ID 49293795787، job 151667778296، على commit b7d5d3ce48bc78d377d731ba1ef9f26f57a0cee6:
+  - source snapshot verification نجح.
+  - بناء Debug وRelease للمصدر الخاص نجح.
+  - المحاكي أقلع بنجاح.
+  - لم تبدأ اختبارات instrumentation؛ فشل تجميع ملف MigrationBackupSourceParityTest.java بسبب استدعاء Os.unlink(String)، وهي دالة غير موجودة في android.system.Os ضمن SDK المستخدم.
+  - هذا خطأ في cleanup داخل الاختبار المعزول، لا في plugin الخاص ولا في نتيجة البناء.
+- فحصت fixture: الاستدعاء الوحيد غير المتوافق كان إزالة dangling symlink في finally. استبدلته بـ File.delete()، الذي يحذف رابط filesystem نفسه دون الحاجة إلى وجود الهدف.
+- Commit الإصلاح: b28dad4795033f07f82860840b24f56f8b92eedf.
+- Run 5 / ID 49295390266 على commit b28dad4795033f07f82860840b24f56f8b92eedf بدأ تلقائياً. عند آخر poll: checkout وJava setup نجحا، Gradle setup ما زال in_progress؛ لم تصل بعد إلى تثبيت Capacitor أو source verification أو build أو emulator instrumentation.
+- لا نعيد Run 3 أو Run 4. ننتظر Run 5 لإثبات أن اختبار Android يُترجم ثم ينفذ فعلياً.
+- نطاق العمل ما زال validation harness العام فقط. لم يتغير المستودع الخاص، ولم يتغير Keystore أو release workflow، وما زال integrationEnabled=false والترحيل غير مفعّل.
+- المتبقي حتى النشر: نجاح اختبار المصدر الخاص على Android، ثم مراجعة الفروقات method-by-method، تصميم وإثبات OS lock مع generation/fencing وإعادة التحقق والتأكيد الصريح، ثم restore/recovery واختبارات التنافس والانقطاع، وبعدها مراجعة التوقيع وبناء إصدار جديد واختبار التحديث من 2.0.39 بموافقة صريحة. لا يوجد موعد نشر موثوق حالياً.

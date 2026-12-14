@@ -434,3 +434,9 @@
 - نتيجة Run 11: بناء native library واختبارات النشر الأساسي و`EEXIST` والتنافس داخل نفس app sandbox. نحتاج قراءة errno الدقيق إذا كان syscall غير مدعوم.
 - بعد نجاح primitive، يلزم نقل/دمج بروتوكول النشر الكامل في exact-source validation copy فقط، مع التحقق من تنظيف temp في كل مسارات الفشل وread-back وfsync قبل وبعد النشر، ثم مراجعة التوافق قبل أي نقل إلى private.
 - ما زالت بوابة migration مغلقة: OS lock، fencing/generation، live-state revalidation، تأكيد المستخدم، واختبارات الانقطاع/الاستعادة/التنافس مطلوبة. بعدها فقط build/sign/upgrade verification والنشر بموافقة صريحة. لا APK إنتاجي جديد ولا موعد نشر موثوق حالياً.
+
+### 128.2 حالة CI بعد حفظ الاختبار
+
+- بدأ GitHub Actions Run 11، ID **49308351096**، على commit الكود **53ddec51ddd9cac7e8e0f4ec9eb4109019148173**، job **151718829732**.
+- آخر فحص للخطوات: checkout وJava وGradle اكتملت بنجاح؛ تثبيت Capacitor Android 6.1.2 جارٍ. لم يصل التشغيل بعد إلى تثبيت NDK/CMake أو بناء المكتبة أو emulator instrumentation، لذلك لا توجد نتيجة عن `renameat2` حتى الآن.
+- لا تُعاد Run 10 أو الاختبارات السابقة. هذه أول محاولة لتجربة `renameat2` داخل app sandbox الخاص بمشروع exact-source parity.

@@ -1048,3 +1048,14 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 - Next code work: review JNI error handling and API compatibility for the new read-back helper, add explicit tests for mutation/short-read and directory-entry replacement cases where practical, then complete the standalone production native API and ABI build integration. Preserve descriptor ownership and primary/suppressed close errors.
 - Separate gates remain: strict JSON/UTF-8 parity in private source, Android OS-level lock plus fencing and live-generation revalidation, explicit user confirmation, bridge/PluginCall integration, crash/concurrency/recovery tests, signed upgrade validation from app 2.0.39, and explicit approval before merge/release.
 - No private app repository changes, no migration enablement, no stable/main branch change, no merge, and no release.
+
+
+## 163. EINTR retry hardening for descriptor-relative read-back — validation pending
+
+- Code commit: `5a1f16ad2a3c2d568df3b017a3401a21dc1d7520` on `validation/daily-report-ledger-2026-12-11`.
+- Added bounded retry wrappers for `openat` and `fstat` in the descriptor-relative read-back helper. Both metadata snapshots and the no-follow file open now retry only when interrupted with `EINTR`; the existing read loop already retries interrupted reads. `close` is intentionally not blindly retried because descriptor state after interrupted close is platform-sensitive.
+- New validation runs were observed on this exact commit:
+  - Exact-source parity + API35 instrumentation: https://github.com/yasser3381/mukhbiri-build/actions/runs/49408941063
+  - API28 renameat2 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49408941057
+- At memo update time both runs were in progress. No pass/fail claim is made for commit `5a1f16a` until Actions completes. Do not repeat tests on this commit once completed.
+- The previously established result remains: API28 compatibility passed on the preceding commit; API35 candidate tests passed including descriptor-relative bounded/no-follow read-back, while the exact-source `Os.link` test remained the only failure with EACCES.

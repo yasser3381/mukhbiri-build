@@ -15,7 +15,7 @@ import org.junit.runner.RunWith;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 
 @RunWith(AndroidJUnit4.class)
@@ -50,8 +50,10 @@ public final class MigrationBackupSourceParityTest {
     public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
         File dir = newDirectory();
         String operationId = "0123456789abcdef0123456789abcdef";
-        byte[] original = "first-verified-backup".getBytes(StandardCharsets.UTF_8);
-        byte[] replacement = "must-not-replace".getBytes(StandardCharsets.UTF_8);
+        byte[] original = new byte[128];
+        byte[] replacement = new byte[128];
+        Arrays.fill(original, (byte) 0x41);
+        Arrays.fill(replacement, (byte) 0x42);
         try {
             File target = MukhbiriMigrationBackupPlugin.writeExclusiveDurable(dir, operationId, original);
             assertArrayEquals(original, readBytes(target));

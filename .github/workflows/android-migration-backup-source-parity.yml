@@ -63,8 +63,6 @@ jobs:
           fi
       - name: Run exact-source Android filesystem instrumentation
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           arch: x86_64

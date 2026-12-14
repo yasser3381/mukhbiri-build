@@ -394,3 +394,31 @@
 ### حدود النطاق
 - أُضيف هذا القسم إلى مذكرة التحقق العامة فقط. لا تغيير في مصدر التطبيق الخاص أو فرعه، ولا في Keystore أو alias أو تنسيق/مسارات النسخ الاحتياطية أو workflow النشر أو manifest.
 - لا دمج ولا إصدار جديد ولا نشر.
+
+
+## القسم 87 — إعادة حصر اعتماديات اختبارات Android قبل فصل test hooks (14 ديسمبر 2026)
+
+### الملفات التي فُحصت مباشرة
+- أُعيد تعداد ملفات `androidTest` في الحزمة، وظهرت ستة اختبارات:
+  1. `MigrationBackupDirectoryProbeTest.java`
+  2. `MigrationBackupEnvelopeValidationInstrumentedTest.java`
+  3. `MigrationBackupFaultInjectionTest.java`
+  4. `MigrationBackupFileOpsProbeTest.java`
+  5. `MigrationBackupFilesystemInstrumentedTest.java`
+  6. `MigrationBackupPluginReadClassificationTest.java`
+- فحصت الاستدعاءات المباشرة لـ `NativeDirectoryOps` و`NativeRenameNoReplace` في الملفات الأربعة ذات الاعتماديات، وأكدت:
+  - اختبارات DirectoryProbe ما زالت تستعمل واجهة rename القديمة المطلقة في حالات التصادم والنشر والتسابق.
+  - FaultInjectionTest تعتمد على hooks متعددة للمجلد والملف، وعلى حقن فشل rename القديم.
+  - FileOpsProbeTest تعتمد على fault hooks لحقن OOM/EINTR/short-write/close/fstat.
+  - FilesystemInstrumentedTest تستخدم واجهة العمليات التشغيلية descriptor-relative.
+  - اختبارا envelope/read-classification لا يحتويان استدعاءات مباشرة إلى هاتين الفئتين في فحص الاستدعاءات.
+
+### نتيجة الاعتماد
+- فصل الجسر القديم يحتاج أولاً استبدال أربع حالات rename في DirectoryProbe وFaultInjection باختبار dirfd-relative، وليس حذف wrapper فقط.
+- نقل fault hooks إلى bridge اختباري يحتاج الحفاظ على قابلية الاختبارات الستة للترجمة، مع التأكد أن test bridge لا يدخل في APK Release.
+- يجب ألا تعتمد اختبارات الإنتاج على نصوص رسائل الأخطاء؛ وتظل نتيجة typed errno الخضراء من Run 49246431258 هي خط الأساس قبل هذا النقل.
+
+### حدود الخطوة
+- هذه مراجعة اعتماديات فقط؛ لم تتغير ملفات Java أو C أو CMake أو Gradle أو workflow.
+- لا CI جديد ولا إعادة تشغيل للـ Run الناجح.
+- لم يتغير المصدر الخاص أو إعدادات التوقيع أو الإصدار المنشور.

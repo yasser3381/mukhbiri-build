@@ -93,9 +93,14 @@ final class Renameat2DurablePublisherCandidate {
         }
     }
 
+    interface ReadBackReader { byte[] read(File file) throws Exception; }
+
     static File writeExclusiveDurable(File directory, String operationId, byte[] bytes) throws Exception {
-        if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
-                || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES) {
+        return writeExclusiveDurable(directory, operationId, bytes, Renameat2DurablePublisherCandidate::readFile);
+    }
+
+    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes, ReadBackReader readBackReader) throws Exception {        if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
+                || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES || readBackReader == null) {
             throw new IllegalArgumentException("invalid candidate publication input");
         }
         if (!directory.isDirectory() || MukhbiriMigrationBackupPlugin.isSymbolicLink(directory)) {
@@ -122,7 +127,7 @@ final class Renameat2DurablePublisherCandidate {
             tempMayExist = false;
             int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
             if (directorySyncError != 0) throw new java.io.IOException("directory fsync after publish errno=" + directorySyncError);
-            byte[] readBack = readFile(target);
+            byte[] readBack = readBackReader.read(target);
             try {
                 if (!MessageDigest.isEqual(bytes, readBack)) throw new java.io.IOException("candidate read-back mismatch");
             } finally {

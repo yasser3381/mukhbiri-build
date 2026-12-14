@@ -92,6 +92,29 @@ static int java_string_to_utf(JNIEnv *env, jstring value, const char **out) {
     return *out == NULL ? ENOMEM : 0;
 }
 
+static void throw_native_errno(JNIEnv *env, const char *operation, int error_number) {
+    jclass exception_class = (*env)->FindClass(
+            env, "dz/mukhbiri/app/NativeErrnoException");
+    if (exception_class == NULL) return;
+    jmethodID constructor = (*env)->GetMethodID(
+            env, exception_class, "<init>", "(Ljava/lang/String;I)V");
+    if (constructor == NULL) {
+        (*env)->DeleteLocalRef(env, exception_class);
+        return;
+    }
+    jstring operation_string = (*env)->NewStringUTF(env, operation);
+    if (operation_string != NULL) {
+        jobject exception = (*env)->NewObject(
+                env, exception_class, constructor, operation_string, (jint) error_number);
+        if (exception != NULL) {
+            (*env)->Throw(env, (jthrowable) exception);
+            (*env)->DeleteLocalRef(env, exception);
+        }
+        (*env)->DeleteLocalRef(env, operation_string);
+    }
+    (*env)->DeleteLocalRef(env, exception_class);
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeDirectoryOps_nativeOpenTrustedDirectory(
         JNIEnv *env, jclass clazz, jstring java_path) {
@@ -583,9 +606,7 @@ Java_dz_mukhbiri_app_NativeDirectoryOps_nativeReadFileAt(
     int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, java_name, name);
     if (fd < 0) {
-        char message[96]; snprintf(message, sizeof(message), "openat read failed; errno=%d", saved);
-        jclass ex = (*env)->FindClass(env, "java/io/IOException");
-        if (ex != NULL) (*env)->ThrowNew(env, ex, message);
+        throw_native_errno(env, "openat read", saved);
         return NULL;
     }
     struct stat st;

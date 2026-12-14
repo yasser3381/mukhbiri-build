@@ -904,3 +904,16 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 
 لا يوجد إصدار إنتاجي جاهز ولا موعد نشر مثبت. ما زال يلزم: حسم توافق API28/إصدارات Android المستهدفة؛ حل `Os.link EACCES` في مصدر الإضافة نفسه واختبار المصدر المعدل؛ نقل native directory operations من probe إلى API إنتاجية لكل ABI؛ strict JSON/UTF-8 في المصدر الخاص؛ OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم؛ ربط bridge/PluginCall واختبارات التزامن والانقطاع والاستعادة؛ ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. جميع الأعمال الحالية في فرع التحقق العام فقط.
 
+## 154. إصلاح إعداد إقلاع محاكي API 28 في GitHub Actions
+
+- تحليل سجل Run 1 أوضح السبب الدقيق: runner يعمل دون hardware acceleration، وandroid-emulator-runner بدأ المحاكي مع `-accel off`، لكن متغير السماح بـ TCG لم يكن مضبوطاً. سجل المحاكي نصاً: `Software CPU emulation (-accel off) is not supported ... set ANDROID_I_WANT_MY_TCG=yes`. لذلك كان فشل الإقلاع إعداد CI، لا اختبار kernel.
+- تم تعديل workflow المستقل فقط `.github/workflows/android-migration-backup-renameat2-compat.yml` لإضافة environment variable `ANDROID_I_WANT_MY_TCG: "yes"` على خطوة تشغيل API28 emulator.
+- commit الإصلاح: `e16ae7fa5f0efb3bf62098741a6661fc48502fb7`.
+- تم الاستعلام عن Actions runs المرتبطة بهذا commit مرتين عبر GitHub، ولم يُرجع المصدر أي run حتى آخر تحقق. لذلك لا أدعي أن تشغيل الاختبار بدأ، ولا أسجل نجاحاً أو فشلاً جديداً. صفحة workflow لمتابعة ظهور التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/workflows/android-migration-backup-renameat2-compat.yml
+- عند ظهور run جديد، يجب التحقق من أن emulator تجاوز خطوة boot، ثم البحث عن العلامة `RENAMEAT2_KERNEL_COMPAT PASS publish=PASS collision=EEXIST original_preserved=PASS`. إذا فشل بعد boot، نصنف النتيجة حسب errno الفعلي؛ لا نخلط فشل الإقلاع مع عدم دعم syscall.
+- لا يعاد Run39 على SHA نفسه؛ فشل exact-source `Os.link EACCES` معروف وموثق، بينما كل اختبارات candidate في تشغيله نجحت. لا تعديل للمستودع الخاص ولا تفعيل integration أو migration.
+
+### 154.1 المتبقي حتى النشر
+
+لا يزال النشر غير جاهز. ننتظر أولاً تشغيل API28 بعد إصلاح TCG ونحتاج نتيجة فعلية. يبقى أيضاً علاج hard-link في المصدر الأصلي، نقل native candidate إلى API إنتاجية متعددة ABI، strict JSON/UTF-8 في المصدر الخاص، قفل OS مع fencing وإعادة فحص generation/live state وتأكيد المستخدم، ربط bridge/PluginCall، اختبارات الانقطاع والتزامن والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. العمل الحالي ما زال محصوراً في مستودع التحقق العام.
+

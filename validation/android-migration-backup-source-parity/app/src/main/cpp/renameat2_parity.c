@@ -203,6 +203,18 @@ JNIEXPORT jint JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_createAndS
 }
 
 
+static int openat_retry(int dirfd, const char *name, int flags) {
+    int result;
+    do { result = openat(dirfd, name, flags); } while (result < 0 && errno == EINTR);
+    return result;
+}
+
+static int fstat_retry(int fd, struct stat *metadata) {
+    int result;
+    do { result = fstat(fd, metadata); } while (result < 0 && errno == EINTR);
+    return result;
+}
+
 /* Descriptor-relative, no-follow, bounded read-back for the candidate publisher. */
 JNIEXPORT jbyteArray JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_readFileAt(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jint max_bytes) {
@@ -225,10 +237,10 @@ JNIEXPORT jbyteArray JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_read
     size_t expected = 0;
     size_t offset = 0;
     if (error_number == 0) {
-        fd = openat(dirfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+        fd = openat_retry(dirfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
         if (fd < 0) error_number = errno;
     }
-    if (error_number == 0 && fstat(fd, &before) < 0) error_number = errno;
+    if (error_number == 0 && fstat_retry(fd, &before) < 0) error_number = errno;
     if (error_number == 0 && !S_ISREG(before.st_mode)) error_number = EINVAL;
     if (error_number == 0 && (before.st_size < 1 || before.st_size > max_bytes)) error_number = EFBIG;
     if (error_number == 0) {
@@ -250,7 +262,7 @@ JNIEXPORT jbyteArray JNICALL Java_dz_mukhbiri_app_NoReplacePublicationProbe_read
         if (count < 0) error_number = errno;
         else if (count != 0) error_number = EFBIG;
     }
-    if (error_number == 0 && fstat(fd, &after) < 0) error_number = errno;
+    if (error_number == 0 && fstat_retry(fd, &after) < 0) error_number = errno;
     if (error_number == 0 && (!S_ISREG(after.st_mode) || before.st_dev != after.st_dev
             || before.st_ino != after.st_ino || before.st_size != after.st_size
             || before.st_mtim.tv_sec != after.st_mtim.tv_sec

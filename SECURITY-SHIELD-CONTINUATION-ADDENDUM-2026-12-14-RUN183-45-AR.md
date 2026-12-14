@@ -545,3 +545,21 @@
 - اختبار ENOSYS/EINVAL/EOPNOTSUPP دون fallback إلى rename قابل للاستبدال، وتوسيع runtime matrix للأجهزة/أنظمة الملفات وABI.
 - تحديد ومعالجة مسار hard-link في exact-source private plugin دون إخفاء EACCES، ثم مراجعة method-by-method قبل أي نقل إلى private.
 - لا تزال بوابة الترحيل مغلقة: OS lock وfencing/generation وإعادة قراءة live state والتأكيد الصريح واختبارات الانقطاع والاستعادة والتنافس وPluginCall end-to-end. بعدها فقط build/sign/upgrade verification انطلاقاً من 2.0.39 وموافقة صريحة. لا يوجد موعد نشر موثوق.
+
+## 135. Run 17 — اختبار تنافس candidate الكامل نجح، وبقي عائق Os.link في المصدر المطابق
+
+- GitHub Actions Run 17: **49344532879**، Job **151848617826**، على commit **5a5971fe94b78ca2b2d0abfc4c18a939e2948fc3**. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49344532879 . النتيجة النهائية: **completed / failure**.
+- التحقق من تطابق snapshots للمصدر الخاص نجح. بناء Debug وRelease نجح، وتجميع Java وC/C++ الأصلي نجح، بما في ذلك ABI: arm64-v8a وarmeabi-v7a وx86 وx86_64. أقلعت بيئة Android 15 / API 35 وبدأت مجموعة instrumentation المكونة من **7 اختبارات**.
+- اختبار candidate-level race الجديد نجح: عمليتا نشر متزامنتان لنفس operation ID بحمولتين مختلفتين انتهتا بفائز واحد وEEXIST للطرف الآخر؛ الملف النهائي يطابق إحدى الحمولتين بالكامل، ولا توجد ملفات temp متبقية. السجل: `RENAME_NOREPLACE_CANDIDATE race=PASS one_success_one_EEXIST final_bytes=PASS temp_cleanup=PASS`.
+- اختبارات candidate السابقة في التشغيل نفسه بقيت ناجحة: البروتوكول الكامل، file fsync، renameat2 no-replace، directory fsync، read-back، collision=EEXIST، حفظ الهدف وتنظيف temp. كما نجح primitive race المستقل.
+- سبب فشل الوظيفة الوحيد من نتائج instrumentation هو اختبار exact-source `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `android.system.ErrnoException: link failed: EACCES (Permission denied)`. سجل التشخيص أكد `dirUid=10209` و`sourceUid=10209`، أي UID واحد للتطبيق، ومع ذلك رفض المحاكي hard-link. لا نحذف هذا الاختبار ولا نعدّه نجاحاً؛ إنه يكشف أن مسار المصدر المطابق الحالي لا يعمل في بيئة الاختبار.
+- النتيجة الدقيقة: **6 من 7 اختبارات نجحت، واختبار exact-source واحد فشل**. مرشح renameat2 الكامل اجتاز اختبار التنافس، لكنه ما زال validation-only ولا يثبت وحده جاهزية Plugin الإنتاجي أو توافق كل الأجهزة وأنظمة الملفات.
+- لا نعيد Run 17 أو اختبارات candidate الناجحة على commit نفسه. الخطوة التالية ليست إعادة المحاولة العمياء؛ بل تدقيق موضع `Os.link` في snapshot المطابق وتحديد ما إذا كان اعتماد hard-link جزءاً ضرورياً من بروتوكول النشر أم يمكن استبداله بتصميم no-replace مكافئ مع الحفاظ على ضمانات الملف والدليل والتحقق والتنظيف. يبقى exact-source test مرئياً كفشل حتى يُحل السبب فعلياً. بعدها تُستكمل fault-injection لكل مرحلة وunsupported syscall errno دون fallback إلى rename قابل للاستبدال.
+- لم يتغير المستودع الخاص أو `integrationEnabled=false` أو مسار الترحيل. لا تعديل في `main` أو Keystore، ولا merge أو release أو نشر.
+
+### 135.1 المتبقي حتى النشر
+
+- حسم hard-link EACCES في المصدر المطابق بتصميم موثق واختبار لا يخفي الفشل؛ تقييم إدخال renameat2 في المصدر الخاص لا يبدأ إلا بعد مراجعة parity والضمانات.
+- استكمال fault injection لكل مرحلة من بروتوكول candidate، واختبارات ENOSYS/EINVAL/EOPNOTSUPP دون fallback قابل للاستبدال، ثم توسيع التحقق على أجهزة وملفات فعلية وABI متعددة.
+- بعد إغلاق ذلك: مراجعة method-by-method للمصدر الخاص، OS lock عابر للعمليات، fencing/generation وإعادة قراءة live state، تأكيد المستخدم الصريح، اختبارات PluginCall والتنافس والانقطاع والاستعادة، ثم build/sign واختبار التحديث من 2.0.39.
+- لا يوجد APK إنتاجي جديد أو موعد نشر يمكن تقديره بموثوقية. بوابة الترحيل تبقى مغلقة، ولا نشر دون موافقة صريحة.

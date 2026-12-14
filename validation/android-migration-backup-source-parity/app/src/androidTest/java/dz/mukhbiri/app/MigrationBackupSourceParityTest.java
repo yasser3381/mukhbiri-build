@@ -174,6 +174,28 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void renameat2CandidateRejectsOversizedPayloadBeforeCreatingFiles() throws Exception {
+        File dir = newDirectory();
+        String operationId = "fedcba9876543210fedcba9876543211";
+        byte[] oversized = new byte[Renameat2DurablePublisherCandidate.MAX_STORED_BYTES + 1];
+        try {
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(dir, operationId, oversized);
+                fail("candidate must reject payload larger than stored-byte contract");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("invalid candidate publication input"));
+            }
+            File[] remaining = dir.listFiles();
+            assertTrue("oversized payload must not create temp or target files",
+                remaining != null && remaining.length == 0);
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE size_limit=PASS no_files_created=PASS");
+        } finally {
+            Arrays.fill(oversized, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void renameat2CandidateConcurrentPublicationHasExactlyOneWinner() throws Exception {
         File dir = newDirectory();
         String operationId = "0123fedc4567ba980123fedc4567ba98";

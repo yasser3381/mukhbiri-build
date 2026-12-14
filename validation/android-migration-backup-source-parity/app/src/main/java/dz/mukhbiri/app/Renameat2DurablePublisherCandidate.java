@@ -9,22 +9,45 @@ import java.util.UUID;
 
 /** Validation-only candidate: durable no-replace publication via renameat2. */
 final class Renameat2DurablePublisherCandidate {
+    static final int MAX_STORED_BYTES = 27 * 1024 * 1024 + 1024;
+
     private Renameat2DurablePublisherCandidate() {}
 
     private static byte[] readFile(File file) throws Exception {
+        if (file == null || MukhbiriMigrationBackupPlugin.isSymbolicLink(file)
+                || !file.isFile() || file.length() < 1 || file.length() > MAX_STORED_BYTES) {
+            throw new java.io.IOException("candidate target length or type invalid");
+        }
+        long expectedLength = file.length();
         try (FileInputStream input = new FileInputStream(file);
-             ByteArrayOutputStream output = new ByteArrayOutputStream((int) file.length())) {
+             ByteArrayOutputStream output = new ByteArrayOutputStream((int) expectedLength)) {
             byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            Arrays.fill(buffer, (byte) 0);
+            int total = 0;
+            try {
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (count == 0) continue;
+                    if (count > MAX_STORED_BYTES - total) {
+                        throw new java.io.IOException("candidate target exceeds stored byte limit");
+                    }
+                    output.write(buffer, 0, count);
+                    total += count;
+                }
+            } finally {
+                Arrays.fill(buffer, (byte) 0);
+            }
+            if (total != expectedLength || file.length() != expectedLength) {
+                byte[] partial = output.toByteArray();
+                Arrays.fill(partial, (byte) 0);
+                throw new java.io.IOException("candidate target changed during read-back");
+            }
             return output.toByteArray();
         }
     }
 
     static File writeExclusiveDurable(File directory, String operationId, byte[] bytes) throws Exception {
         if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
-                || bytes == null || bytes.length == 0) {
+                || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES) {
             throw new IllegalArgumentException("invalid candidate publication input");
         }
         if (!directory.isDirectory() || MukhbiriMigrationBackupPlugin.isSymbolicLink(directory)) {
@@ -37,6 +60,7 @@ final class Renameat2DurablePublisherCandidate {
         if (directoryFd < 0) throw new java.io.IOException("open directory errno=" + (-directoryFd));
         boolean published = false;
         boolean tempMayExist = false;
+        Exception primaryError = null;
         try {
             int createError = NoReplacePublicationProbe.createAndSync(directoryFd, temporaryName, bytes);
             if (createError != 0) throw new java.io.IOException("create/write/fsync temp errno=" + createError);
@@ -55,6 +79,7 @@ final class Renameat2DurablePublisherCandidate {
             }
             return target;
         } catch (Exception error) {
+            primaryError = error;
             if (tempMayExist) {
                 int unlinkError = NoReplacePublicationProbe.unlinkAt(directoryFd, temporaryName);
                 if (unlinkError != 0 && unlinkError != 2) error.addSuppressed(new java.io.IOException("temp cleanup errno=" + unlinkError));
@@ -66,7 +91,12 @@ final class Renameat2DurablePublisherCandidate {
             throw error;
         } finally {
             int closeError = NoReplacePublicationProbe.closeDirectory(directoryFd);
-            if (closeError != 0) throw new java.io.IOException("close directory descriptor errno=" + closeError);
+            if (closeError != 0) {
+                java.io.IOException closeFailure =
+                    new java.io.IOException("close directory descriptor errno=" + closeError);
+                if (primaryError != null) primaryError.addSuppressed(closeFailure);
+                else throw closeFailure;
+            }
         }
     }
 }

@@ -2140,3 +2140,40 @@
 - بقي العمل محصوراً في `yasser3381/mukhbiri-build` وعلى فرع التحقق. لم يتغير المستودع الخاص أو فرع التطوير أو `main)، ولم يحدث دمج أو نشر.
 - لم يُمس Keystore أو alias الإنتاجي، ولم تُفعّل migration، ولم يتغير manifest أو release workflow.
 - الإصدار المعلن ما زال `2.0.39`؛ لا يوجد APK إصدار أو تحديث منشور جديد.
+
+
+## القسم 73 — إغلاق اختبارات OOM وإضافة فحص APK/ELF متعدد ABI (14 ديسمبر 2026)
+
+### 73.1 النتيجة النهائية لمعالجة OOM
+- Android native compile + instrumentation: [Run 49183137250](https://github.com/yasser3381/mukhbiri-build/actions/runs/49183137250) — completed / success على commit `433f8465aa2f87e14d7817f73c548d2dc892ae68`.
+- سجل Gradle يؤكد `BUILD SUCCESSFUL` في compilation، ثم `Starting 75 tests` و`Finished 75 tests`، ثم `BUILD SUCCESSFUL` في خطوة Instrumentation.
+- job `compile-android-plugin` وكل خطواته انتهت success.
+- بذلك اجتازت اختبارات NewByteArray OOM وnative malloc OOM، وحفظ الاستثناء الأصلي وتشخيص close، واستعادة fd baseline، وتنظيف ملفات الاختبار.
+- Directory filesystem probe على commit `ad619157...` كان قد انتهى success في [Run 49182314972](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314972). لم يتغير كود ذلك الاختبار في إصلاح تنظيف OOM؛ لكن لا نزعم أنه أعيد تشغيله على commit أحدث.
+
+### 73.2 إضافة مرحلة APK packaging وفحص ELF
+- أضيف سكربت `validation/android-migration-backup-compile/verify-apk-native-libraries.sh` في commit `d438244a6858f068c6890a0e280fbefdb5b14ebb`.
+- يفحص السكربت APK debug الناتج، ويتطلب وجود المكتبة `libmigration_noreplace_probe.so` لكل ABI متوقعة: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`.
+- يستخرج كل مكتبة من APK ويقرأ ELF class وMachine باستخدام `readelf)، ثم يتحقق من ثلاثة JNI exports أساسية: `nativeReadFileAt`, `nativeOpenTrustedDirectory`, `nativeRenameNoReplaceAt`.
+- لا يرفع السكربت APK إلى Artifacts ولا ينشره؛ الفحص محلي داخل runner لتجنب الاعتماد على التنزيلات أو التخزين الإضافي.
+- تم تعديل `.github/workflows/android-migration-backup-compile.yml` في commit `24d372c2c7fa3378a41a06b6b173292fe8cea8e5` لإضافة `:app:assembleDebug` ثم فحص APK/ELF قبل تشغيل Instrumentation.
+- التعديلان بقيا في مستودع التحقق العام وفرع `validation/daily-report-ledger-2026-12-11` فقط.
+
+### 73.3 تشغيل التحقق الجديد
+- [Run 49240709758](https://github.com/yasser3381/mukhbiri-build/actions/runs/49240709758) بدأ على commit `24d372c2c7fa3378a41a06b6b173292fe8cea8e5`، ويحتوي خطوات APK packaging وELF الجديدة.
+- آخر فحص للـ job: `in_progress`. اكتملت checkout وJava وGradle وإضافة Capacitor؛ تثبيت Android API 35 كان جارياً. لم نرَ بعد نتيجة compilation أو assembleDebug أو ELF verification أو Instrumentation في هذا التشغيل.
+- يوجد تشغيل سابق متزامن [Run 49240692892](https://github.com/yasser3381/mukhbiri-build/actions/runs/49240692892) بدأ على commit `d438244...` قبل تعديل workflow؛ لا يحتوي نسخة workflow التي أضافت خطوات APK/ELF. لا يُستخدم هذا التشغيل كدليل على فحص packaging.
+- لا تسجل نتيجة APK/ELF نجاحاً حتى تظهر خطوة الفحص نفسها completed / success وسجلها يؤكد ABIs الأربعة.
+
+### 73.4 فحص مصدر الإصدار وحدود النشر
+- أعيد التحقق من workflow الإصدار العام `.github/workflows/build-and-publish.yml`: ما زال checkout لمصدر التطبيق على `feature/lan-sync-direct-wifi-2026-12-09`، HEAD `a66cc9bdf56a169f687e45d16110fcb6decaa793`.
+- فرع التطوير الأمني الخاص ما زال `feature/daily-report-backup-gate-contract-2026-12-13`، HEAD `26f05499fe51442a06b8baf4178504dadbd80792`. لم يتم إدخال هذا الفرع في workflow الإصدار، لذلك مسار الإصدار الحالي لا يثبت أنه يبني تغييرات النسخ الاحتياطي الجديدة.
+- لا تغيّر workflow الإصدار أو مصدره قبل إكمال harness ومراجعة توافق التكامل وموافقة المستخدم على مسار الإصدار.
+- لا تغييرات على المستودع الخاص أو `main) أو PR أو manifest أو Keystore أو alias، ولم تُفعّل migration ولم يحدث نشر.
+- الإصدار المعلن ما زال `2.0.39` ولا يوجد تحديث جديد.
+
+### 73.5 نقطة الاستئناف
+1. افحص [Run 49240709758](https://github.com/yasser3381/mukhbiri-build/actions/runs/49240709758) حتى النهاية.
+2. إذا فشل packaging أو ELF، اقرأ أول خطوة فاشلة وسجلها وحدد الخلل قبل تعديل السكربت.
+3. إذا نجح APK/ELF وInstrumentation، اعتبر harness package-level متحققاً على ABIs الأربع، مع بقاء تشغيل emulator الفعلي x86_64 فقط.
+4. بعد ذلك ابدأ تصميم دمج native library في المصدر الخاص: CMake/NDK wiring بعد Capacitor sync، System.loadLibrary، ABIs النهائية، وربط PluginCall write/read integration tests. لا تفعّل migration ولا تمس بيانات أو مفاتيح الإنتاج.

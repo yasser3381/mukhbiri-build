@@ -1,0 +1,53 @@
+package dz.mukhbiri.app;
+
+import java.io.File;
+import java.io.IOException;
+
+/**
+ * Production-shaped JNI boundary for durable no-replace migration-backup publication.
+ * This class has no fault-injection API and loads a separately named native library.
+ */
+final class NativeRenameNoReplace {
+    static {
+        System.loadLibrary("mukhbiri_migration_backup");
+    }
+
+    private NativeRenameNoReplace() {}
+
+    static int openDirectory(File directory) {
+        if (directory == null) throw new IllegalArgumentException("directory is required");
+        return nativeOpenDirectory(directory.getAbsolutePath());
+    }
+
+    static int createAndSyncTracked(int directoryFd, String name, byte[] bytes) {
+        return nativeCreateAndSyncTracked(directoryFd, name, bytes);
+    }
+
+    static int renameNoReplace(int directoryFd, String source, String target) {
+        return nativeRenameNoReplace(directoryFd, source, target);
+    }
+
+    static int syncDirectory(int directoryFd) {
+        return nativeSyncDirectory(directoryFd);
+    }
+
+    static int unlinkAt(int directoryFd, String name) {
+        return nativeUnlinkAt(directoryFd, name);
+    }
+
+    static int closeDirectory(int directoryFd) {
+        return nativeCloseDirectory(directoryFd);
+    }
+
+    static byte[] readFileAt(int directoryFd, String name, int maxBytes) throws IOException {
+        return nativeReadFileAt(directoryFd, name, maxBytes);
+    }
+
+    private static native int nativeOpenDirectory(String absolutePath);
+    private static native int nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
+    private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
+    private static native int nativeSyncDirectory(int directoryFd);
+    private static native int nativeUnlinkAt(int directoryFd, String name);
+    private static native int nativeCloseDirectory(int directoryFd);
+    private static native byte[] nativeReadFileAt(int directoryFd, String name, int maxBytes) throws IOException;
+}

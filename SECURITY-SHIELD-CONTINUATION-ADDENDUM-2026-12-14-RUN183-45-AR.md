@@ -917,3 +917,20 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 
 لا يزال النشر غير جاهز. ننتظر أولاً تشغيل API28 بعد إصلاح TCG ونحتاج نتيجة فعلية. يبقى أيضاً علاج hard-link في المصدر الأصلي، نقل native candidate إلى API إنتاجية متعددة ABI، strict JSON/UTF-8 في المصدر الخاص، قفل OS مع fencing وإعادة فحص generation/live state وتأكيد المستخدم، ربط bridge/PluginCall، اختبارات الانقطاع والتزامن والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. العمل الحالي ما زال محصوراً في مستودع التحقق العام.
 
+## 155. مراجعة حدود نقل candidate إلى واجهة native إنتاجية
+
+- أثناء انتظار API28، راجعت مصدر `Renameat2DurablePublisherCandidate` وواجهة `NoReplacePublicationProbe` في فرع التحقق.
+- تأكد أن candidate ما زال مربوطاً بفئة probe المخصصة للاختبار، التي تحمّل المكتبة `migration_noreplace_parity`، ولا يمثل بعد API إنتاجية مستقلة. لذلك لا يجوز نسخه كما هو إلى التطبيق.
+- ظهر أيضاً أن read-back في candidate يستخدم `File.isFile()/length()` ثم `FileInputStream` بعد فحص symlink بالمسار. هذا فحص path-based قابل نظرياً لسباق تبديل المسار بين التحقق والفتح؛ لا يحقق بعد descriptor-relative no-follow read. هذا لا يبطل نتائج الاختبارات الحالية، لكنه يمنع اعتماد candidate كتنفيذ إنتاجي.
+- خطوة التصميم التالية بعد حسم API28: واجهة native مستقلة باسم إنتاجي، تربط كل العمليات بنفس directory FD؛ تشمل إنشاء temp، النشر no-replace، قراءة target عبر `openat(O_NOFOLLOW|O_CLOEXEC)` والتحقق من regular-file وsize/length عبر `fstat` قبل/بعد القراءة، ثم إغلاق descriptors مع المحافظة على primary/suppressed errors. ويجب عزل أي hooks للاختبار في Debug وعدم تصديرها إلى Release.
+- لم يُجر أي تعديل على التطبيق الخاص أو على candidate بسبب هذه المراجعة؛ هذا بند تصميم/تنفيذ قادم، وليس نتيجة اختبار جديدة.
+
+### 155.1 حالة تشغيل API28
+
+- Run 49383999579: https://github.com/yasser3381/mukhbiri-build/actions/runs/49383999579 — job `151989990789`.
+- حتى وقت كتابة هذا القسم، التجميع focused compatibility test نجح، ومرحلة `Run renameat2 compatibility test on Android API 28` ما زالت in_progress. لم تظهر بعد علامة `RENAMEAT2_KERNEL_COMPAT PASS`، فلا يوجد استنتاج بشأن دعم kernel على API28.
+
+### 155.2 المتبقي حتى النشر
+
+ما زال النشر غير جاهز. يجب إكمال API28 run، معالجة `Os.link EACCES` في المصدر الأصلي، بناء native production API descriptor-relative مع تغطية ABI والأجهزة المستهدفة، إغلاق strict JSON/UTF-8، OS lock مع fencing وإعادة فحص generation/live state وتأكيد المستخدم، ربط bridge/PluginCall، واختبارات التنافس والانقطاع والاستعادة، ثم build/sign واختبار الترقية من 2.0.39 وموافقة نشر صريحة. العمل الحالي محصور في مستودع التحقق العام.
+

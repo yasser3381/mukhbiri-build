@@ -258,6 +258,25 @@ public final class MigrationBackupSourceParityTest {
         }
     }
 
+
+    @Test
+    public void trackedCreateDistinguishesOpenFailureBeforeNameCreation() throws Exception {
+        File dir = newDirectory();
+        String name = "must-not-be-created.tmp";
+        int dirFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        assertTrue(dirFd >= 0);
+        try {
+            assertEquals("close descriptor to force openat EBADF", 0,
+                NoReplacePublicationProbe.closeDirectory(dirFd));
+            int result = NoReplacePublicationProbe.createAndSyncTracked(dirFd, name, new byte[] { 1, 2, 3 });
+            assertEquals("negative errno means openat failed before creating a name", -9, result);
+            assertFalse("pre-create failure must not leave a temporary file", new File(dir, name).exists());
+            Log.i("MigrationBackupParity", "RENAME_NOREPLACE_CANDIDATE tracked_create=PASS precreate_errno=EBADF no_file=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
+
     @Test
     public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
         File dir = newDirectory();

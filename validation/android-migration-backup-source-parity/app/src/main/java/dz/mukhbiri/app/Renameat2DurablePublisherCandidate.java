@@ -62,8 +62,11 @@ final class Renameat2DurablePublisherCandidate {
         boolean tempMayExist = false;
         Exception primaryError = null;
         try {
-            int createError = NoReplacePublicationProbe.createAndSync(directoryFd, temporaryName, bytes);
-            if (createError != 0) throw new java.io.IOException("create/write/fsync temp errno=" + createError);
+            int createResult = NoReplacePublicationProbe.createAndSyncTracked(directoryFd, temporaryName, bytes);
+            if (createResult != 0) {
+                tempMayExist = createResult > 0;
+                throw new java.io.IOException("create/write/fsync temp errno=" + Math.abs(createResult));
+            }
             tempMayExist = true;
             int publishError = NoReplacePublicationProbe.renameNoReplace(directoryFd, temporaryName, targetName);
             if (publishError != 0) throw new java.io.IOException("renameat2 no-replace errno=" + publishError);

@@ -6,6 +6,9 @@ final class NoReplacePublicationProbe {
     private NoReplacePublicationProbe() {}
     static native int openDirectory(String absolutePath);
     static native int createAndSync(int directoryFd, String name, byte[] bytes);
+    // Returns 0 on success, -errno if openat failed before creating the name,
+    // or +errno if the name was created and a later write/fsync/close step failed.
+    static native int createAndSyncTracked(int directoryFd, String name, byte[] bytes);
     static native int renameNoReplace(int directoryFd, String source, String target);
     static native int syncDirectory(int directoryFd);
     static native int unlinkAt(int directoryFd, String name);

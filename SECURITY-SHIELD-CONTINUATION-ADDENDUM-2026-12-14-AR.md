@@ -894,3 +894,25 @@
 - بناء Release وفحص DEX/ELF، ثم مطابقة المصدر الخاص واختبار التحديث من 2.0.39.
 - تجهيز الإصدار والنشر بعد موافقة صريحة فقط؛ لا دمج ولا نشر حالياً.
 
+## القسم 104 — توسيع مراقبة تغييرات harness وإعادة التحقق (14 ديسمبر 2026)
+
+- بعد نجاح Run 42، راجعت trigger الخاص بـ Directory Probe واكتشفت أن paths كان يراقب بعض الملفات المحددة فقط؛ تغييرات Plugin أو CMake أو بقية ملفات instrumentation قد لا تطلق هذا الفحص.
+- تم توسيع paths في `.github/workflows/android-migration-backup-directory-probe.yml` لتشمل:
+  - جميع ملفات `app/src/androidTest/java/dz/mukhbiri/app/**`.
+  - جميع ملفات `app/src/main/java/dz/mukhbiri/app/**`.
+  - جميع ملفات `app/src/main/cpp/**`.
+  - `app/build.gradle` وملفات Gradle الجذرية و`run-directory-probe.sh`.
+  - ملف workflow نفسه.
+- التغيير محفوظ على commit `ebed87bf6ba44e9d9cd577b828e0f9c87d8070a6`.
+- بدأ تلقائياً Run **49274552001**، رقم **43**، على هذا commit للتحقق من workflow بعد توسيع trigger.
+- عند آخر فحص: checkout وJava نجحا، Gradle setup جارٍ، وبقية الخطوات لم تبدأ بعد. لا توجد نتيجة نهائية لـ Run 43 حتى الآن.
+- لا يغيّر هذا التعديل منطق التطبيق أو Native implementation؛ إنه يحسن ضمان إطلاق الفحص عند تغيير أي dependency داخل harness.
+
+### الخطوة التالية
+
+انتظار Run 43. إذا نجح، ننتقل إلى تجربة فصل معزولة صغيرة لتحديد طريقة صحيحة لعزل fault injection من Release دون فقد الاختبارات التي تتحقق من الأعطال الفعلية. لا تُجرى إعادة تصميم JNI/Gradle واسعة قبل إثبات طريقة الربط.
+
+### المتبقي حتى النشر
+
+Run 43، ثم فصل test hooks، وإعادة اختبارات instrumentation، وبناء Release وفحص DEX/ELF، ومطابقة المصدر الخاص، واختبار التحديث من 2.0.39، ثم الإصدار والنشر بعد الموافقة. لا يوجد نشر أو دمج حالياً.
+

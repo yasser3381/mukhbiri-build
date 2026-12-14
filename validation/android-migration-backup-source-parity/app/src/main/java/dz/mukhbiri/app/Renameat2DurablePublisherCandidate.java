@@ -1,6 +1,8 @@
 package dz.mukhbiri.app;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.UUID;
@@ -9,7 +11,7 @@ import java.util.UUID;
 final class Renameat2DurablePublisherCandidate {
     private Renameat2DurablePublisherCandidate() {}
 
-    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes) throws Exception {
+    private static byte[] readFile(File file) throws Exception {\n        try (FileInputStream input = new FileInputStream(file);\n             ByteArrayOutputStream output = new ByteArrayOutputStream((int) file.length())) {\n            byte[] buffer = new byte[8192];\n            int count;\n            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);\n            Arrays.fill(buffer, (byte) 0);\n            return output.toByteArray();\n        }\n    }\n\n    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes) throws Exception {
         if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
                 || bytes == null || bytes.length == 0) {
             throw new IllegalArgumentException("invalid candidate publication input");
@@ -34,7 +36,7 @@ final class Renameat2DurablePublisherCandidate {
             tempMayExist = false;
             int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
             if (directorySyncError != 0) throw new java.io.IOException("directory fsync after publish errno=" + directorySyncError);
-            byte[] readBack = MukhbiriMigrationBackupPlugin.readStoredFile(target);
+            byte[] readBack = readFile(target);
             try {
                 if (!MessageDigest.isEqual(bytes, readBack)) throw new java.io.IOException("candidate read-back mismatch");
             } finally {

@@ -377,3 +377,28 @@
 - ثانياً: إكمال اختبار exact-source plugin دون تجاوز فشل النشر الحصري، ثم استكمال المقارنة الأمنية method-by-method بين المصدر الخاص ونسخة hardening.
 - ثالثاً: لا ربط لمسار migration قبل تصميم وإثبات OS lock وgeneration/fencing وإعادة قراءة الحالة والتأكيد الصريح قبل commit، ثم اختبارات الاستعادة والتنافس والانقطاع.
 - رابعاً: بناء/توقيع الإصدار الإنتاجي واختبار التحديث من `2.0.39` ومراجعة التوقيع ثم النشر بعد موافقة صريحة. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق حالياً.
+
+
+## 126. Run 10: hard-link مستقل مرفوض داخل app-private storage على Android 15 emulator
+
+- Run 10 / ID **49305982514**، job **151710428229**، commit **6186c8769f373b244fb52412bfe2569cd97250b1**.
+- exact-source parity verification نجح: plugin SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683` وowner-session SHA `ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2`. كما نجح بناء Debug وRelease، وأقلع محاكي Android 15 / API 35.
+- بدأت الاختبارات الثلاثة. `exactSourcePluginDetectsDanglingSymbolicLink` نجح. اختبار `diagnoseAppPrivateHardLinkCapability` اكتمل تشخيصياً بنجاح لأنه التقط errno وسجله؛ لا يعني ذلك أن hard-link نجح.
+- سجل التشخيص المستقل حرفياً: `dirUid=10209 dirMode=40700 sourceUid=10209 sourceMode=100600 sourceDev=65070` ثم `result=FAIL errno=13 message=link failed: EACCES (Permission denied)`. أي أن المصدر والدليل مملوكان لنفس UID وبصلاحيات app-private المعتادة، ومع ذلك رُفض `Os.link` مباشرة.
+- اختبار `exactSourcePluginPublishesExclusivelyAndNeverReplaces` فشل عند `Os.link` نفسه بالخطأ `EACCES`. تطابق خطأ مسار plugin مع الاختبار المستقل يرجح أن العائق في بيئة Android emulator / سياسة النظام للعملية، لا في اختلاف مجلد cache عن filesDir ولا في منطق بيانات الاختبار. لا نعمم هذا الحكم على جميع أجهزة Android أو إصداراتها.
+- هذا التشغيل حسم سبب الفشل البيئي الذي لم يكن ظاهراً في Run 8: ليس لدينا دليل على أن عملية hard-link مسموحة في المحاكي ثم تفشل فقط داخل plugin. لكننا لم نثبت بعد السبب الأمني الدقيق (kernel/SELinux أو policy أخرى)، ولا صلاحية بديل على أجهزة فعلية.
+- راجعت exact-source implementation: `writeExclusiveDurable()` يكتب الملف المؤقت بـ `O_CREAT|O_EXCL`، يكتب البيانات، يعمل `fsync(file)`، يغلق descriptor، ثم يستخدم `Os.link(temp,target)` كعملية نشر ذرية لا تستبدل هدفاً موجوداً، ثم `fsync(directory)` ويقرأ النسخة المنشورة ويتحقق من تطابق bytes قبل إزالة المؤقت ومزامنة الدليل مجدداً. لذلك **لا** يجوز استبدال `Os.link` بـ `File.renameTo()` أو `Os.rename()` أو pre-check عادي؛ ذلك قد يفقد no-replace semantics تحت التنافس ويغير ضمانات البروتوكول.
+- لا تغيير في كود plugin أو private repo أو Keystore أو ملفات بيانات المستخدم. `integrationEnabled` ما زال false والترحيل غير مفعّل. نتائج Run 10 لا تثبت جاهزية النشر.
+
+### 126.1 قرار وخطوة التحقق التالية
+
+- أبقِ اختبار exact-source فاشلاً بوضوح عند منع hard-link؛ لا تحول `EACCES` إلى skip أو نجاح اصطناعي.
+- قبل أي تعديل: قارن آلية النشر `Os.link` في المصدر الخاص مع primitive `renameat2(RENAME_NOREPLACE)` الموجودة في native validation harness، وراجع توفر syscall/kernel support على الحد الأدنى المستهدف، تعامل `ENOSYS`/`EINVAL`/`EOPNOTSUPP`، semantics عبر filesystem، file+directory fsync، تنظيف المؤقت، وإثبات عدم الاستبدال تحت سباق عمليتين.
+- إن لم يتوفر بديل no-replace موثوق ومثبت على Android المستهدف، يبقى المسار غير صالح للتفعيل؛ لا fallback إلى rename قابل للاستبدال.
+- بعد إقرار primitive، يلزم اختبار exact-source على بيئة/جهاز Android يدعم العملية، مع اختبار رفض hard-link في المحاكي كحالة بيئية منفصلة، ثم تكرار اختبار التنافس والقراءة والتحقق بعد النشر.
+
+### 126.2 المتبقي حتى النشر
+
+- حسم بديل النشر الذري no-replace مع توافق Android الفعلي، وإثبات المتانة والـ cleanup والسباقات.
+- إكمال مراجعة source parity الأمنية method-by-method؛ ثم سد فجوات integration: OS lock وgeneration/fencing وإعادة قراءة الحالة والتأكيد الصريح قبل commit، واختبارات الاستعادة والتنافس والانقطاع.
+- بناء وتوقيع الإصدار الإنتاجي ومراجعة التوقيع واختبار التحديث من `2.0.39`، ثم النشر بعد موافقة صريحة. لا يوجد APK إنتاجي جديد أو موعد نشر موثوق حالياً.

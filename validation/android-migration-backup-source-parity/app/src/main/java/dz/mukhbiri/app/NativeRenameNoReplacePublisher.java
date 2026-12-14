@@ -55,6 +55,9 @@ final class NativeRenameNoReplacePublisher {
         boolean readBackVerified = false;
         Exception primaryError = null;
         try {
+            // Treat the name as potentially created if JNI exits unexpectedly;
+            // unlinkat(ENOENT) is harmless when openat failed before creation.
+            tempMayExist = true;
             int[] createResult = NativeRenameNoReplace.createAndSyncTracked(directoryFd, temporaryName, bytes);
             if (createResult == null || createResult.length != 3) {
                 throw new IOException("native create returned an invalid status tuple");

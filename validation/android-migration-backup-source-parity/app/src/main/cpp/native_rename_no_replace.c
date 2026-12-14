@@ -76,10 +76,10 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectory(
     return fd < 0 ? -saved : fd;
 }
 
-static jintArray create_status(JNIEnv *env, jint primary_error, jint close_error, jint created) {
+static jintArray set_create_status(JNIEnv *env, jintArray result,
+        jint primary_error, jint close_error, jint created) {
     jint values[3] = { primary_error, close_error, created };
-    jintArray result = (*env)->NewIntArray(env, 3);
-    if (result != NULL) (*env)->SetIntArrayRegion(env, result, 0, 3, values);
+    (*env)->SetIntArrayRegion(env, result, 0, 3, values);
     return result;
 }
 
@@ -87,25 +87,43 @@ JNIEXPORT jintArray JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeCreateAndSyncTracked(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jbyteArray bytes_value) {
     (void) clazz;
-    if (name_value == NULL || bytes_value == NULL) return create_status(env, EINVAL, 0, 0);
+
+    /*
+     * Allocate the result tuple and acquire the Java byte-array view before
+     * creating any filesystem object. An allocation failure must never leave
+     * a temporary file whose existence Java cannot learn about.
+     */
+    jintArray status = (*env)->NewIntArray(env, 3);
+    if (status == NULL) return NULL;
+    if (name_value == NULL || bytes_value == NULL) {
+        return set_create_status(env, status, EINVAL, 0, 0);
+    }
+
     const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
     if (name == NULL) return NULL;
     if (!valid_component(name)) {
         (*env)->ReleaseStringUTFChars(env, name_value, name);
-        return create_status(env, EINVAL, 0, 0);
+        return set_create_status(env, status, EINVAL, 0, 0);
     }
-    int fd = openat_retry(dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+
+    jsize length = (*env)->GetArrayLength(env, bytes_value);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, bytes_value, NULL);
+    if (bytes == NULL) {
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        return NULL; /* Pending JNI allocation exception; no file has been created. */
+    }
+
+    int fd = openat_retry(dirfd, name,
+            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) {
         int saved = errno;
+        (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
         (*env)->ReleaseStringUTFChars(env, name_value, name);
-        return create_status(env, saved, 0, 0);
+        return set_create_status(env, status, saved, 0, 0);
     }
 
     int primary_error = 0;
     int close_error = 0;
-    jsize length = (*env)->GetArrayLength(env, bytes_value);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, bytes_value, NULL);
-    if (bytes == NULL) primary_error = ENOMEM;
     jsize offset = 0;
     while (primary_error == 0 && offset < length) {
         ssize_t count = write(fd, bytes + offset, (size_t)(length - offset));
@@ -114,13 +132,12 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeCreateAndSyncTracked(
         if (count == 0) { primary_error = EIO; break; }
         offset += (jsize) count;
     }
-    if (bytes != NULL) (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
+    (*env)->ReleaseByteArrayElements(env, bytes_value, bytes, JNI_ABORT);
     if (primary_error == 0) primary_error = fsync_retry(fd);
     if (close(fd) < 0) close_error = errno;
     (*env)->ReleaseStringUTFChars(env, name_value, name);
-    return create_status(env, primary_error, close_error, 1);
+    return set_create_status(env, status, primary_error, close_error, 1);
 }
-
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeRenameNoReplace(
         JNIEnv *env, jclass clazz, jint dirfd, jstring source_value, jstring target_value) {

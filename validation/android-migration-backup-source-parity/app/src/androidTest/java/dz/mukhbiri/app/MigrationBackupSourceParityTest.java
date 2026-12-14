@@ -717,4 +717,21 @@ public final class MigrationBackupSourceParityTest {
         Log.i("MigrationBackupParity", "PRODUCTION_SHAPED_CREATE_ERRORS primary=preserved close=suppressed open=distinguished PASS");
     }
 
+    @Test
+    public void productionShapedCreateReportsPrecreateFailureWithoutLeavingTemp() throws Exception {
+        File dir = newDirectory();
+        String name = "precreate-failure.tmp";
+        try {
+            int[] result = NativeRenameNoReplace.createAndSyncTracked(-1, name, new byte[] { 1, 2, 3 });
+            assertNotNull("native create must return a status tuple", result);
+            assertEquals("invalid directory descriptor must report EBADF", 9, result[0]);
+            assertEquals("open failure has no close error", 0, result[1]);
+            assertEquals("open failure must report no created file", 0, result[2]);
+            assertFalse("pre-create failure must leave no temporary file", new File(dir, name).exists());
+            Log.i("MigrationBackupParity", "PRODUCTION_SHAPED_CREATE_PRECREATE errno=EBADF created=0 no_temp=PASS");
+        } finally {
+            removeTree(dir);
+        }
+    }
+
 }

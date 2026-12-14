@@ -24,14 +24,16 @@ android {
         debug {
             externalNativeBuild {
                 cmake {
-                    arguments '-DMIGRATION_BACKUP_TEST_HOOKS=ON'
+                    arguments '-DMIGRATION_BACKUP_VARIANT=DEBUG',
+                              '-DMIGRATION_BACKUP_TEST_HOOKS=ON'
                 }
             }
         }
         release {
             externalNativeBuild {
                 cmake {
-                    arguments '-DMIGRATION_BACKUP_TEST_HOOKS=OFF'
+                    arguments '-DMIGRATION_BACKUP_VARIANT=RELEASE',
+                              '-DMIGRATION_BACKUP_TEST_HOOKS=OFF'
                 }
             }
         }

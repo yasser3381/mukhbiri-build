@@ -119,3 +119,33 @@
 
 ### 76.4 قرار الحفظ الحالي
 هذا عقد تصميمي للمراجعة وليس تنفيذاً بعد. لم يُنسخ NativeDirectoryOps إلى المصدر الخاص، ولم يُعدّل Plugin أو post-sync أو Gradle، ولم يتغير أي إعداد توقيع أو مفتاح أو ملف بيانات. لا تبدأ البرمجة حتى تُراجع الواجهة المقترحة مع متطلبات توافق البيانات القديمة وسلوك Android kernel/ABI، ثم تُكتب اختبارات PluginCall التي تثبت العقد.
+
+
+
+## 77. تدقيق تفاصيل JNI وملاءمتها للإنتاج — بوابات يجب حسمها قبل النقل
+
+### 77.1 فصل وظائف الاختبار عن مكتبة Release
+- ملف `renameat2_probe.c` في harness ليس ملف إنتاج جاهزاً للنسخ كما هو: يحتوي fault-injection globals ودوال JNI لاختبار write/fsync/close/rename/create/read/OOM، إضافةً إلى عدادات descriptors ومحاكاة EINTR.
+- يجب ألا تنتقل مفاتيح fault injection أو وظائف التحكم بها إلى مكتبة Release. المطلوب فصل primitives الإنتاجية عن طبقة الاختبار، أو بناء مصدر/هدف test-only مستقل بوضوح؛ لا يكفي إخفاء أزرار الاختبار في Java.
+- يجب أن تبقى اختبارات Instrumentation قادرة على اختبار الأخطاء بصورة حتمية في Debug/test، بينما يكون Release خالياً من وظائف الحقن والعدادات الاختبارية.
+
+### 77.2 تصحيح عقد الأخطاء قبل ربط Plugin
+- `NativeDirectoryOps.readFileAt()` في harness يحوّل ENOENT إلى `FileNotFoundException` بمقارنة نص رسالة IOException حرفياً. هذا غير مناسب كواجهة إنتاج؛ المطلوب exception type أو errno field من JNI حتى لا تعتمد الدلالة على النص.
+- واجهات JNI الحالية تستخدم صيغ إرجاع متعددة: `-errno` في open، و`errno` الموجب في mkdir/rename/fsync/close، واستثناء Java في القراءة وبعض أخطاء الإنشاء. يلزم توحيدها في API واحد موثق، مع الاحتفاظ بقيمة errno الأصلية دون فقد.
+- يجب التأكد من معالجة فشل JNI string conversion عندما يكون هناك pending Java exception، وعدم استبدال الاستثناء الأصلي باستثناء تشخيصي جديد.
+- أسماء ملفات النسخ والـ temp يجب أن تبقى ASCII ومكوّناً واحداً فقط؛ لا تمرر مساراً كاملاً إلى openat أو renameat2.
+
+### 77.3 المرساة الموثوقة وسلوك المجلد
+- مرساة الإنتاج يجب أن تكون `Context.getFilesDir()` (مجلد التطبيق الخاص الذي يوفره Android)، لا مساراً يختاره JavaScript ولا مساراً عاماً مثل Downloads.
+- افتح المرساة بـ `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`، ثم أنشئ `mukhbiri-migration-backups` بـ `mkdirat`، وتعامل مع `EEXIST` عبر `openat(O_DIRECTORY|O_NOFOLLOW)` والتحقق من النوع؛ لا تعتمد على `exists()/isDirectory()` أو فحص symlink منفصل.
+- أنشئ ملف temp داخل descriptor المجلد نفسه حصرياً، ثم انشره بـ `renameat2(RENAME_NOREPLACE)` في المجلد نفسه. لا تستخدم absolute paths في أي خطوة بعد تثبيت المرساة.
+- يجب أن تكون سياسة الملفات المؤقتة القديمة واضحة: لا تحذف ملفات مجهولة أو غير مطابقة للنمط، ولا تعتبر وجود symlink دليلاً على غياب النسخة أو سبباً لتوليد مفتاح بديل.
+
+### 77.4 توافق التخزين والحدود
+- يجب أن يظل مسار المجلد `mukhbiri-migration-backups`، واسم الملف `<operationId>.mgbak`، وMAGIC/version/header/AAD وAES-GCM وKeystore alias كما هي تماماً لضمان قراءة أي نسخة سبق إنشاؤها.
+- يلزم أن تبقى حدود الحجم كما هي: plaintext بحد أقصى 27 MiB، وstored بحد أقصى 27 MiB + 1024 bytes، مع حد القراءة الفعلي والتحقق من regular file.
+- فك UTF-8 يجب أن يكون strict (CharsetDecoder مع CodingErrorAction.REPORT) قبل JSON/envelope validation؛ لا تستخدم `new String(bytes, UTF_8)` في مسار الاستعادة.
+- فشل المفتاح أو GCM tag أو envelope أو UTF-8 لا يبرر إنشاء مفتاح جديد أو حذف الملف؛ تبقى النتيجة RECOVERY_REQUIRED.
+
+### 77.5 قرار التنفيذ
+هذه المراجعة تكشف أن نسخ C/Java من harness مباشرةً سيجلب أدوات اختبار ويترك اختلافات عقد الأخطاء. لذلك لم يتم نسخها أو تعديل Plugin/post-sync/Gradle في هذه الخطوة. الخطوة الآمنة التالية هي إعداد طبقة native إنتاجية منفصلة عن fault injection، وواجهة errno/exception موحدة، ثم ربطها باختبارات PluginCall. لم يتغير المصدر الخاص أو بياناته أو مفاتيح Keystore أو مسار الإصدار.

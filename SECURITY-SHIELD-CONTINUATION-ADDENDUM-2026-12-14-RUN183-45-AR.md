@@ -1157,3 +1157,21 @@ Wait for Runs 53 and 19. Inspect the full job logs and confirm the new pre-creat
 ### 168.2. Current release estimate
 
 The work is still in validation/prototype stage, not release-candidate stage. There is no reliable remaining-days estimate. The blocking items are still: production-source no-replace publisher replacement and integration; strict JSON/UTF-8 parity in the private source; OS-level migration lock, fencing and live-generation revalidation; explicit user confirmation; bridge/PluginCall wiring; crash/concurrency/recovery testing; supported-device and shipped-ABI validation; signed upgrade validation from app `2.0.39`; and explicit approval to merge/release. The feature remains disabled.
+
+
+## 169. Run53/Run19 compile failure diagnosis and assertion compatibility fix
+
+- Runs 53 and 19 on commit `804b974d479d777a569a0fd3cd123ef996b02f10` both reached Android test compilation, then failed before instrumentation because the newly added test used an unavailable overload `assertNotNull(String, int[])`. This is a test-source compile error, not evidence of a native runtime failure.
+  - Run53: https://github.com/yasser3381/mukhbiri-build/actions/runs/49420293304 — job `152118611994`.
+  - Run19: https://github.com/yasser3381/mukhbiri-build/actions/runs/49420293412 — job `152118612795`.
+- Debug/Release builds and JNI packaging for all four configured ABIs had succeeded in Run53 before the instrumentation test compilation failure. API28 focused build also succeeded in Run19; its test did not launch because the shared Android test source did not compile.
+- Corrected only the unsupported assertion in commit `3636169496124720687d9da9be17a41a0403fd60`: replaced `assertNotNull(String, result)` with the already-supported `assertTrue(String, result != null)`. No production/native implementation was changed in this fix.
+- New Actions triggered on the corrected commit:
+  - Private-source parity Run54: https://github.com/yasser3381/mukhbiri-build/actions/runs/49421624422 — job `152123254227`.
+  - API28 compatibility Run20: https://github.com/yasser3381/mukhbiri-build/actions/runs/49421624476 — job `152123254370`.
+- At memo update time both jobs were still in Gradle setup. No test result is claimed yet.
+- Do not repeat Runs53/19; their failure is diagnosed and the test-source correction is now under validation. No private app repository changes, migration enablement, merge, or release.
+
+### 169.1. Current gate
+
+Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create `EBADF` test reports no temp file, production-shaped create-error tests pass, the API28 focused test launches, and Release remains free of test hooks. Then review native read-back close-error handling before adding any new test seam.

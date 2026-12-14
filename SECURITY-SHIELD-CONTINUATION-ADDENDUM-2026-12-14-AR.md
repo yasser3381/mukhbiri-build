@@ -478,3 +478,34 @@
 ### حدود النطاق
 - لا تغيير في مصدر التطبيق الخاص أو فرعه، ولا في Keystore أو alias أو تنسيق/مسارات النسخ الاحتياطية أو workflow النشر أو manifest.
 - لا دمج ولا إصدار ولا نشر. فرع التحقق العام وحده هو نطاق العمل الحالي.
+
+
+
+## القسم 90 — تدقيق كامل لاعتماديات الاختبار قبل فصل الجسر القديم (14 ديسمبر 2026)
+
+### نتيجة فحص ملفات Instrumentation الستة
+- أُعيد جلب ملفات الاختبارات الستة وفحص استدعاءاتها الفعلية، وليس الاكتفاء بأسماء الملفات.
+- `MigrationBackupDirectoryProbeTest` يحتوي أربع استدعاءات للجسر `NativeRenameNoReplace` (حالة EEXIST، النشر عند غياب الهدف، ومتنافسان مستقلان). هذه الحالات يمكن تحويلها إلى `DirectoryHandle.renameNoReplace(sourceName, targetName)`؛ وفي اختبار التسابق يجب فتح handle مستقل لكل متنافس حتى لا يحول قفل Java على handle واحد الاختبار إلى تسلسل مصطنع.
+- `MigrationBackupFaultInjectionTest` يستعمل الجسر القديم لحقن EIO ثم لاختبار الاستدعاء التالي. لكن هذا الاختبار يستدعي أيضاً `MukhbiriMigrationBackupPlugin.writeExclusiveDurable`، وهي طريقة قديمة مستقلة تعتمد على File paths و`TestFaults` و`NativeRenameNoReplace`. لا يكفي تبديل الجسر في الاختبار وحده.
+- `MigrationBackupFilesystemInstrumentedTest` يستعمل `MukhbiriMigrationBackupPlugin.writeExclusiveDurable` و`syncDirectory` و`TestFaults` في اختبارات النشر والتصادم وفشل fsync/close.
+- `MigrationBackupFileOpsProbeTest` يعتمد على واجهات fault hooks في `NativeDirectoryOps` لاختبارات short-write وEINTR وclose وfstat وOOM.
+- `MigrationBackupEnvelopeValidationInstrumentedTest` لا يحتوي استدعاءات مباشرة إلى الجسرين أو hooks التي جرى البحث عنها.
+- `MigrationBackupPluginReadClassificationTest` لا يحتوي استدعاءات إلى الجسرين أو hooks؛ يحتوي helpers محلية للاختبار فقط.
+
+### اكتشاف إضافي يمنع الحذف المبكر
+- بجانب المسار الجديد `writeExclusiveDurableAndReadBack` المعتمد على dirfd، ما زالت نسخة قديمة `writeExclusiveDurable` موجودة في ملف Plugin داخل main source set.
+- النسخة القديمة تفتح temp والهدف بمسارات مطلقة عبر `Os.open` و`File`، وتستخدم `NativeRenameNoReplace` للنشر، ثم `syncDirectory` وقراءة path-based.
+- يوجد أيضاً صنف داخلي `TestFaults` في Plugin الرئيسي، مع عدادات descriptors وحقن fsync/close/short-write، وhook لتبديل مسار المجلد بعد فتحه.
+- لذلك فصل JNI وحده لن يحقق الهدف؛ يجب أولاً نقل تغطية اختبارات هذه الطريقة القديمة إلى `writeExclusiveDurableAndReadBack` أو إلى helpers اختبارية مبنية على NativeDirectoryOps، ثم إزالة الطريقة القديمة و`TestFaults` و`syncDirectory` path-based بعد إثبات عدم وجود مراجع.
+
+### قرار التنفيذ الآمن
+1. الإبقاء على كل الجسور الحالية إلى أن تنتهي عملية نقل الاختبارات.
+2. نقل اختبارات النشر/التصادم/التسابق إلى عمليات dirfd-relative مع الحفاظ على فحص EEXIST وبقاء المصدر والهدف والبايتات.
+3. إعادة بناء اختبارات fault injection حول واجهة اختبار صريحة لا تكون جزءاً من NativeDirectoryOps التشغيلية أو من Release.
+4. فصل Java test bridge وC test symbols عن Release target، ثم إضافة فحص آلي يرفض وجود أسماء JNI القديمة أو رموز fault hooks في APK/ELF Release.
+5. بعد كل تغيير، فحص جميع المراجع على الفرع، ثم تشغيل CI مرة واحدة على commit النهائي وعدم تكرار تشغيلات commits السابقة.
+
+### حدود هذه المراجعة
+- هذه مراجعة اعتماديات وتصميم نقل فقط؛ لم تتغير ملفات Java/C/CMake/Gradle أو سلوك التخزين في هذا القسم.
+- لا تغيير في المصدر الخاص أو Keystore أو alias أو تنسيق النسخ الاحتياطي أو manifest أو مسار النشر.
+- لا حذف للجسر القديم، ولا دمج، ولا نشر.

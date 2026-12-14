@@ -56,7 +56,7 @@ jobs:
           EOF
       - name: Compile focused compatibility test
         working-directory: validation/android-migration-backup-source-parity
-        run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug
+        run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug -PmigrationBackupCompatAbi=x86_64
       - name: Run renameat2 compatibility test on Android API 28
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -67,4 +67,4 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1800
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.Renameat2KernelCompatibilityTest
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest -PmigrationBackupCompatAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.Renameat2KernelCompatibilityTest

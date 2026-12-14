@@ -94,14 +94,33 @@ final class Renameat2DurablePublisherCandidate {
     }
 
     interface ReadBackReader { byte[] read(File file) throws Exception; }
+    interface DirectoryCloser { int close(int directoryFd); }
+
+    static final class PublishedAndVerifiedCloseFailureException extends java.io.IOException {
+        private final File target;
+        PublishedAndVerifiedCloseFailureException(File target, Exception cause) {
+            super("backup was published and read-back verified, but directory descriptor close failed: " + cause.getMessage());
+            this.target = target;
+            initCause(cause);
+        }
+        File target() { return target; }
+    }
 
     static File writeExclusiveDurable(File directory, String operationId, byte[] bytes) throws Exception {
-        return writeExclusiveDurable(directory, operationId, bytes, Renameat2DurablePublisherCandidate::readFile);
+        return writeExclusiveDurable(directory, operationId, bytes,
+            Renameat2DurablePublisherCandidate::readFile, NoReplacePublicationProbe::closeDirectory);
     }
 
     static File writeExclusiveDurable(File directory, String operationId, byte[] bytes, ReadBackReader readBackReader) throws Exception {
+        return writeExclusiveDurable(directory, operationId, bytes,
+            readBackReader, NoReplacePublicationProbe::closeDirectory);
+    }
+
+    static File writeExclusiveDurable(File directory, String operationId, byte[] bytes,
+            ReadBackReader readBackReader, DirectoryCloser directoryCloser) throws Exception {
         if (directory == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
-                || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES || readBackReader == null) {
+                || bytes == null || bytes.length == 0 || bytes.length > MAX_STORED_BYTES
+                || readBackReader == null || directoryCloser == null) {
             throw new IllegalArgumentException("invalid candidate publication input");
         }
         if (!directory.isDirectory() || MukhbiriMigrationBackupPlugin.isSymbolicLink(directory)) {
@@ -114,6 +133,7 @@ final class Renameat2DurablePublisherCandidate {
         if (directoryFd < 0) throw new java.io.IOException("open directory errno=" + (-directoryFd));
         boolean published = false;
         boolean tempMayExist = false;
+        boolean readBackVerified = false;
         Exception primaryError = null;
         try {
             int createResult = NoReplacePublicationProbe.createAndSyncTracked(directoryFd, temporaryName, bytes);
@@ -131,6 +151,7 @@ final class Renameat2DurablePublisherCandidate {
             byte[] readBack = readBackReader.read(target);
             try {
                 if (!MessageDigest.isEqual(bytes, readBack)) throw new java.io.IOException("candidate read-back mismatch");
+                readBackVerified = true;
             } finally {
                 Arrays.fill(readBack, (byte) 0);
             }
@@ -152,12 +173,14 @@ final class Renameat2DurablePublisherCandidate {
             }
             throw error;
         } finally {
-            int closeError = NoReplacePublicationProbe.closeDirectory(directoryFd);
+            int closeError = directoryCloser.close(directoryFd);
             if (closeError != 0) {
                 java.io.IOException closeFailure =
                     new java.io.IOException("close directory descriptor errno=" + closeError);
                 if (primaryError != null) primaryError.addSuppressed(closeFailure);
-                else throw closeFailure;
+                else if (published && readBackVerified) {
+                    throw new PublishedAndVerifiedCloseFailureException(target, closeFailure);
+                } else throw closeFailure;
             }
         }
     }

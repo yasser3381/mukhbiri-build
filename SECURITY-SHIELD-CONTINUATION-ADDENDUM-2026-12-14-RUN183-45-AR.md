@@ -512,3 +512,18 @@
 - إضافة واختبار fault cases للـ candidate، والتحقق من unsupported errno دون fallback قابل للاستبدال، واختبار التنافس في طبقة النشر الكاملة.
 - توسيع توافق Android/ABI/filesystem/device؛ المحاكي API 35 وحده لا يكفي.
 - ثم مراجعة private source parity وتكامل PluginCall وOS lock وfencing/generation وlive-state revalidation وتأكيد المستخدم واختبارات الاستعادة والانقطاع. لا APK إنتاجي جديد أو موعد نشر موثوق.
+
+
+## 133. Run 15 — فشل تجميع Java بسبب فواصل أسطر حرفية وإصلاحها
+
+- GitHub Actions Run 15: **49342323554**، على commit **162df997c8ed84df3361efcb57e0d94004fc5a35**. النتيجة: **failure** في `:app:compileDebugJavaWithJavac`؛ لم يبدأ Android emulator ولا instrumentation. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49342323554 .
+- السبب المحدد من javac: دالة `readFile()` في `Renameat2DurablePublisherCandidate.java` احتوت على تسلسلات حرفية `\\n` بدلاً من newline characters، ما أنتج 32 أخطاء صياغة Java. هذه مشكلة توليد/تحرير ملف الاختبار المرشح، وليست فشلاً في renameat2 أو filesystem protocol.
+- تم تصحيح الدالة إلى أسطر Java فعلية، مع إبقاء القراءة مستقلة عن private plugin helper، ودون تغيير snapshot أو Plugin المصدر الخاص أو الاختبارات السابقة الناجحة.
+- لا نعيد Run 15 على commitه القديم. التشغيل التالي يجب أن يكون على commit الإصلاح فقط؛ لا توجد حتى الآن نتيجة runtime للـ candidate الكامل.
+- Run 13 ما زال يثبت نجاح primitive renameat2 وJNI close، مع بقاء exact-source Os.link EACCES عائقاً منفصلاً: https://github.com/yasser3381/mukhbiri-build/actions/runs/49312878899 .
+
+### 133.1 المتبقي حتى النشر
+
+- نجاح compile وتشغيل candidate الكامل، ثم التحقق من EEXIST وحفظ الهدف وتنظيف temp ومزامنة الدليل. بعدها fault-injection وrace test على مستوى candidate الكامل.
+- اختبار unsupported errno دون fallback إلى rename قابل للاستبدال، ومصفوفة توافق أجهزة/ABI/filesystems أوسع.
+- لا تغيير في التطبيق الخاص أو تفعيل الترحيل. لا يزال OS lock وfencing/generation وlive-state revalidation والتأكيد الصريح والاستعادة والانقطاع والتنافس وبناء/توقيع/اختبار تحديث 2.0.39 مطلوبة قبل النشر. لا موعد نشر موثوق.

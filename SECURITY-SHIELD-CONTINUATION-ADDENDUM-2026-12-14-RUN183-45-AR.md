@@ -882,3 +882,10 @@ Fault-injection coverage for post-open write/fsync/close and cleanup behavior is
 ### 152.1 المتبقي حتى النشر
 
 اختبار API 28 لا يغلق وحده توافق جميع الأجهزة، لكنه يضيف دليلاً على kernel أقدم من API 35. بعد نتيجته نحدد هل `renameat2` متاح على هذه البيئة أم يفشل fail-closed. لا يزال عائق `Os.link EACCES` في المصدر الأصلي قائماً، ولا تزال عملية نقل helper إلى native production API، strict JSON/UTF-8، OS lock/fencing، live-generation revalidation، تأكيد المستخدم، bridge، اختبارات الاستعادة والتزامن، ثم build/sign وموافقة النشر مطلوبة. لا تغيير في المستودع الخاص أو تفعيل الترحيل.
+
+
+### 152.2 حالة التشغيلين بعد بدء التحقق
+
+- Run 39 exact-source suite: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376947354 — job `151964810149`، انتهى إعداد Android API 35 والتحقق من source snapshots، وكان بناء Debug/Release جارياً. هذا التشغيل يضم الاختبار الجديد في مجموعة API35 ولا يعاد على نفس SHA.
+- API 28 compatibility Run 1: https://github.com/yasser3381/mukhbiri-build/actions/runs/49376976037 — job `151964916780`، اكتمل checkout وJava وGradle وتثبيت Capacitor، وكان تثبيت Android toolchain جارياً. لم يبدأ اختبار kernel بعد.
+- لا توجد نتيجة نجاح/فشل جديدة حتى هذه القراءة؛ التشغيلان ما زالا in_progress. رابط API28 هو المرجع الوحيد لإثبات syscall على Android 9/API28.

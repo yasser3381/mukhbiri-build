@@ -60,6 +60,29 @@ jobs:
       - name: Compile exact private plugin in Debug and Release
         working-directory: validation/android-migration-backup-source-parity
         run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug :app:assembleRelease
+      - name: Verify native fault injection exists only in Debug APK
+        shell: bash
+        working-directory: validation/android-migration-backup-source-parity
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "$DEBUG_APK"
+          test -f "$RELEASE_APK"
+          SYMBOL="Java_dz_mukhbiri_app_MigrationBackupSourceParityTest_setNativeFaults"
+          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+            ENTRY="lib/$ABI/libmigration_noreplace_parity.so"
+            DEBUG_SYMBOLS="$(unzip -p "$DEBUG_APK" "$ENTRY" | strings | grep "$SYMBOL" || true)"
+            RELEASE_SYMBOLS="$(unzip -p "$RELEASE_APK" "$ENTRY" | strings | grep "$SYMBOL" || true)"
+            test -n "$DEBUG_SYMBOLS"
+            if [ -n "$RELEASE_SYMBOLS" ]; then
+              echo "Release APK unexpectedly contains native test hook for $ABI"
+              exit 1
+            fi
+          done
+          echo "DEBUG_NATIVE_FAULT_HOOKS_PRESENT=PASS"
+          echo "RELEASE_NATIVE_FAULT_HOOKS_ABSENT=PASS"
+
       - name: Enable KVM when available or select supported TCG fallback
         shell: bash
         run: |

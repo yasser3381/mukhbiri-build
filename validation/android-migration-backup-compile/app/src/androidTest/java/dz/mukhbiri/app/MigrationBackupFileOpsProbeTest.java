@@ -259,6 +259,7 @@ public final class MigrationBackupFileOpsProbeTest {
             assertEquals("byte-array OOM must release read descriptor", fdWithRootOpen, fdCount());
             assertEquals("byte-array OOM must not change owned file handles",
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+            root.unlinkFile("payload.bin");
         }
         assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());
         assertTrue(anchor.delete());
@@ -292,6 +293,7 @@ public final class MigrationBackupFileOpsProbeTest {
             assertEquals("native-buffer OOM must release read descriptor", fdWithRootOpen, fdCount());
             assertEquals("native-buffer OOM must not change owned file handles",
                     ownedBaseline, NativeDirectoryOps.openFileHandleCountForTest());
+            root.unlinkFile("payload.bin");
         }
         assertEquals("all descriptors must return to baseline", fdBaseline, fdCount());
         assertTrue(anchor.delete());

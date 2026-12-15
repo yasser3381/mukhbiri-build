@@ -487,4 +487,60 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+    @Test
+    public void lockCandidateKeepsPersistentLockFileAcrossCloseAndReacquire() throws Exception {
+        File dir = newDirectory();
+        File lockFile = new File(dir, MigrationBackupLockCandidate.LOCK_FILE_NAME);
+        try {
+            MigrationBackupLockCandidate first = MigrationBackupLockCandidate.acquire(dir);
+            try {
+                first.assertCurrent();
+                assertTrue(lockFile.isFile());
+            } finally {
+                first.close();
+            }
+            assertTrue("closing a lock must never unlink its inode", lockFile.isFile());
+
+            MigrationBackupLockCandidate second = MigrationBackupLockCandidate.acquire(dir);
+            try {
+                second.assertCurrent();
+                assertTrue(lockFile.isFile());
+            } finally {
+                second.close();
+            }
+        } finally {
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void lockCandidateDetectsReplacementAndDemonstratesSplitLockRisk() throws Exception {
+        File dir = newDirectory();
+        MigrationBackupLockCandidate first = null;
+        MigrationBackupLockCandidate replacement = null;
+        try {
+            first = MigrationBackupLockCandidate.acquire(dir);
+            first.assertCurrent();
+
+            int unlinkError = NativeRenameNoReplace.unlinkAt(
+                first.directoryFd(), MigrationBackupLockCandidate.LOCK_FILE_NAME);
+            assertEquals(0, unlinkError);
+
+            // A new inode can be locked while the old inode is still flock-locked.
+            replacement = MigrationBackupLockCandidate.acquire(dir);
+            replacement.assertCurrent();
+
+            try {
+                first.assertCurrent();
+                fail("old lock handle must detect that its directory entry was replaced");
+            } catch (MigrationBackupLockCandidate.LockLostException expected) {
+                // Detection works, but fencing is still required before any protected commit.
+            }
+        } finally {
+            if (replacement != null) replacement.close();
+            if (first != null) first.close();
+            removeTree(dir);
+        }
+    }
+
 }

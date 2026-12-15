@@ -1443,3 +1443,12 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - الاختبار API24 يتخطى نفسه (Assume) على إصدارات API الأعلى حتى لا يفشل تشغيل API35 العام، والـ workflow يثبت ABI x86_64 فقط كما في بوابة API28. لم يظهر حتى الآن أي Actions run مرتبط بآخر commit 9c56948493e97eea15168186a49c9724e4b8d7ef؛ لذلك حالة API24 = لم تُختبر بعد، لا نجاح ولا فشل. لا نكرر تشغيلات سابقة ولا نزعم أن التشغيل بدأ.
 - ملفات/commits: workflow مبدئي 1e3f2500841c88d555fc9959cee9fe3ab9af890c ثم إصلاح workflow 93b74bb47df0f420093d94894a4b896dae4fb3b2؛ اختبار API24 90cb041aaee0ea3c34f202cfe95676a337a3cf1e ثم قصره على API24 مع workflow test target e0a287fea9b1d2688b0d759eefb623ebedf6c18b و9c56948493e97eea15168186a49c9724e4b8d7ef.
 - لا تعديل في المستودع الخاص أو الإنتاج. integrationEnabled يبقى false، ولا migration أو merge أو release.
+
+
+## 182 نتيجة بوابة API24 وتأكيد استمرار فشل Os.link في source parity
+
+- تحققنا من تشغيل API24 الفعلي رقم 49517389795 على commit 9c56948493e97eea15168186a49c9724e4b8d7ef. الحالة completed/success، والـ job renameat2-api24 انتهى conclusion=success. الرابط المباشر: https://github.com/yasser3381/mukhbiri-build/actions/runs/49517389795
+- هذا التشغيل يؤكد نجاح اختبار Renameat2Api24KernelCompatibilityTest على Android API24 emulator x86_64: البناء والتثبيت والتنفيذ نجحت، واختبار النشر الحصري وEEXIST وحفظ الهدف الأصلي اجتاز. النتيجة تثبت هذا الـ ABI والمحاكي فقط، ولا تثبت كل معماريات وأجهزة Android.
+- تشغيل source parity رقم 49517380401 على commit e0a287fea9b1d2688b0d759eefb623ebedf6c18 انتهى failure. Debug/Release build وRelease hook isolation نجحت؛ بدأت 27 instrumentation tests، والفشل الوحيد المبلغ عنه هو exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب android.system.ErrnoException: link failed: EACCES. marker HARDLINK_DIAG أكد errno=13. بقية 26 اختباراً، بما فيها native renameat2 candidate ومسارات fault/cleanup/error، اجتازت. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49517380401
+- القرار: بوابة توافق renameat2 على الحد الأدنى API24 مغلقة ضمن نطاق emulator x86_64. بوابة source parity للأصل لا تزال مفتوحة لأن Os.link يفشل في محاكي API35؛ لا نغير وصفها ولا نعدّ candidate بديلاً مدمجاً في plugin الأصلي. يلزم الآن إعداد adapted-source harness واضح يفصل التغيير الوحيد في primitive النشر، ثم اختبارات التكافؤ قبل أي نقل إلى plugin. لا نستخدم rename عادي كـ fallback.
+- لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو merge أو release. integrationEnabled يبقى false.

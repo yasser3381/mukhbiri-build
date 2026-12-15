@@ -2459,3 +2459,24 @@
 - فتح الدليل ما زال يعتمد على المسار المطلق وO_NOFOLLOW للمكوّن النهائي فقط؛ يلزم تثبيت/تحديد افتراضات مسار app-private directory ومكونات الآباء قبل وصفه بحماية كاملة.
 - لا يوجد بعد ربط داخل `MukhbiriMigrationBackupPlugin.status()` أو تغيير snapshot المصدر الخاص. لا تزال integrationEnabled=false، ولا توجد migration preview/confirmation/commit، ولا قفل OS شامل.
 - لا تعديل للمستودع الخاص، ولا دمج أو نشر، وإصدار التطبيق المعروف 2.0.39.
+
+
+## القسم 211 — نتائج API24/API35 لتغيير pinned-directory (15 ديسمبر 2026)
+
+### 211.1 نتائج CI النهائية
+- [API24 — Run 49649298257](https://github.com/yasser3381/mukhbiri-build/actions/runs/49649298257): نجاح مؤكد على التغيير الذي يضيف descriptor-relative enumeration؛ السجل يحتوي `BUILD SUCCESSFUL` و`OK (17 tests)` و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`. لذلك لا نعيد مجموعة API24 على commit نفسه.
+- [API35 — Run 49649298285](https://github.com/yasser3381/mukhbiri-build/actions/runs/49649298285): فشل قبل الحصول على نتيجة اختبار صالحة. السجل يحتوي `INSTRUMENTATION_RESULT: shortMsg=Process crashed` ولم يظهر `OK (17 tests)` أو علامة النجاح. لا يصنف كفشل assertion في الاختبار.
+- تشخيص API35: سجل ANR متكرر في `com.android.phone` بسبب عدم إكمال بدء التشغيل، ثم ANR في `dz.mukhbiri.app` مع فشل بدء العملية. ظهرت أيضاً أخطاء ADB متكررة أثناء جاهزية الحزم. هذا دليل على اضطراب/ضغط بيئة المحاكي، لكنه لا يثبت وحده أن التطبيق أو الاختبار غير مسؤول؛ لا تتوفر stack trace حاسمة تربط ANR بموضع محدد في اختبارنا.
+- القرار: لا نعيد API35 بالإعداد نفسه. قبل محاولة جديدة يجب تقليل الحمل أو تغيير صورة/إعداد المحاكي وجمع ANR stack كاملة، مع الإبقاء على شرط JUnit `OK (17 tests)` وعلامة PASS؛ لا يكفي exit code من adb.
+
+### 211.2 حالة التغيير
+- أصبح مسار API24 مثبتاً: تعداد الأسماء عبر directory FD، وقراءة ملفات `.mgbak` عبر `openat(O_NOFOLLOW)`، ثم تحقق AES-GCM والعقد على bytes المقروءة. الاختبار الـ17 يغطي نقل الدليل المفتوح واستبدال المسار وإعادة التعداد على FD نفسه.
+- نجاح API24 لا يعمم تلقائياً على API35 أو بقية إصدارات Android؛ نتيجة API35 ما زالت غير محسومة بسبب المحاكي.
+- الفرع العام كان عند HEAD `bc4edda50c9683782d94c34083833e56acff2cec` عند التوثيق. هذا القسم يوثق نتائج التشغيلين ولا يغيّر كود التطبيق.
+
+### 211.3 الخطوات التالية والحدود
+- الخطوة التالية: تشخيص runner API35 مرة واحدة بتغيير بيئة المحاكي/الانتظار وجمع ANR stack كاملة، لا إعادة تشغيل workflow نفسه دون تعديل.
+- بعد ذلك، اختبارات التزامن ما زالت مطلوبة لإثبات سلوك status إذا أضيف/حذف artifact أثناء التعداد؛ pinned FD يحمي هوية الدليل لكنه لا يوفر قفلاً أو snapshot ذرياً لمحتوياته.
+- ما زال مطلوباً OS lock مع fencing وإعادة تحقق يغطي backup/status/read/migration، ومراجعة مكونات مسار app-private directory.
+- لا يزال adapter معزولاً عن `MukhbiriMigrationBackupPlugin.status()`. `integrationEnabled=false` باقية، ولا migration تلقائي أو ربط UI أو preview/confirmation/commit.
+- لا تعديل للمستودع الخاص، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.

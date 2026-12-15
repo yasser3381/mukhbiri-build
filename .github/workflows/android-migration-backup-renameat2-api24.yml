@@ -1,0 +1,71 @@
+name: Android migration backup renameat2 minimum API24 compatibility
+
+on:
+  push:
+    branches:
+      - validation/daily-report-ledger-2026-12-11
+    paths:
+      - "validation/android-migration-backup-source-parity/**"
+      - ".github/workflows/android-migration-backup-renameat2-compat.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  renameat2-api24:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out isolated validation repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Install pinned Capacitor Android dependency
+        working-directory: validation/android-migration-backup-source-parity
+        run: npm install --no-audit --no-fund --no-save @capacitor/android@6.1.2
+      - name: Install Android API 35 compile platform and native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-28"
+      - name: Configure Google-hosted Maven Central mirror
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/central-mirror.init.gradle" <<'EOF'
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+              project.repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+          }
+          EOF
+      - name: Compile focused compatibility test
+        working-directory: validation/android-migration-backup-source-parity
+        run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug -PmigrationBackupCompatAbi=x86_64
+      - name: Run renameat2 compatibility test on Android API 24
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 24
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          disable-animations: false
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PmigrationBackupCompatAbi=x86_64 && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && adb shell am instrument -w -e class dz.mukhbiri.app.Renameat2KernelCompatibilityTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner

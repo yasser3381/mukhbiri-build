@@ -2622,3 +2622,14 @@
 - تغييرات workflow والاختبارات دُفعت على عدة commits متتابعة فتولدت بعض تشغيلات Actions وسيطة متكررة تلقائياً. لا تُستخدم تلك التشغيلات القديمة لإثبات نتيجة أحدث الكود؛ نعتمد التشغيلين أعلاه اللذين يشملان script النهائي لكل منصة.
 - حدود التصميم: الغلاف ينظم القفل وإدارة descriptor فقط. لا يثبت أن path ما زال يشير إلى inode المقصود بعد استبدال الدليل، ولا يوفر fencing token أو generation monotonicity، ولا يضمن أن جميع عمليات backup/status/preview/commit تمر عبر نفس handle. لا تستخدمه كضمان ترحيل إنتاجي قبل معالجة هذه النقاط.
 - لا تعديل للمستودع الخاص أو التطبيق الإنتاجي، ولا تغيير integrationEnabled، ولا ترحيل أو نشر.
+
+
+## القسم 219 — اعتماد نتيجة غلاف directory flock على API24 وAPI35
+
+- اكتمل التشغيلان النهائيان للقسم 218 على الفرع المعزول:
+  - API24، commit الاختبار/workflow `703441d1b7597e127f9bfd4efaca9176d4221cb9`: [GitHub Actions Run 49669127089](https://github.com/yasser3381/mukhbiri-build/actions/runs/49669127089) — `conclusion=success`، وظهر `BUILD SUCCESSFUL` و`OK (23 tests)` و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - API35، commit الاختبار/workflow `f6ad478a8698d0154491d74a0122c705897b546b`: [GitHub Actions Run 49669137385](https://github.com/yasser3381/mukhbiri-build/actions/runs/49669137385) — `conclusion=success`، وظهر `BUILD SUCCESSFUL` و`OK (23 tests)` و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- بذلك أصبح غلاف `DirectoryFlockLockCandidate` واختبارا الإغلاق/التسلسل ناجحين على محاكي API24 وAPI35 في هذا الـ harness.
+- تمت مراجعة واجهة القفل الحالية: الغلاف يثبت descriptor للدليل ويأخذ flock عليه، لكنه لا يثبت أن الدليل المفتوح هو نفسه مسار التخزين الحي المقصود بعد استبدال/نقل المسار، ولا يوفر generation أو fencing token. كما أن `NativeRenameNoReplacePublisher.publish()` ما زال يقبل المسار ويفتح descriptor مستقلاً، ولا يفرض امتلاك `DirectoryFlockLockCandidate` طوال النشر؛ لذلك لا يوجد حتى الآن ربط برمجي يضمن أن القفل يغطي عمليات النشر والتحقق والالتزام كلها.
+- الخطوة التالية المحددة: بناء واختبار عقد preview/commit مع generation متزايد ورفض commit عند تغير generation منذ preview، ثم ربطه بمقبض القفل نفسه بدلاً من فتح دليل مستقل داخل كل عملية. يجب أن يكون الاختبار قادراً على إثبات stale-preview rejection، وعدم إعادة استخدام fencing token قديم، وسلوك الاستئناف بعد crash. لا تُدّعى سلامة البروتوكول قبل إثبات هذه الحالات.
+- النطاق بقي كما هو: المستودع العام المعزول فقط؛ لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تغيير `integrationEnabled=false`، ولا تفعيل الترحيل، ولا دمج أو إصدار أو نشر.

@@ -64,7 +64,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          target: default
           emulator-boot-timeout: 1800
-          disable-animations: false
+          disable-animations: true
           script: bash "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity/run-exclusive-create-api35.sh"

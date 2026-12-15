@@ -1567,3 +1567,18 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 2. إذا نجح، اعتبره إثبات feasibility على API24 emulator فقط، ثم اختبر نفس candidate على API35 إذا لزم بعد تقييم نتيجة API24، دون إعادة source parity.
 3. قبل أي دمج مستقبلي، يلزم OS lock حقيقي + fencing/revalidation، واختبارات crash أثناء الكتابة وبعد fsync، وقراءة آمنة لا تقبل partial target، وآلية recovery لا تحذف ملفاً نشطاً.
 4. لم يتغير المستودع الخاص أو production plugin، ولم تتغير صيغة التخزين الإنتاجية، ولا migration أو release. `integrationEnabled=false` باقٍ. الإصدار المعروف ما زال `2.0.39` ولا يوجد تحديث منشور.
+
+
+## 189 إصلاح خطأ ترجمة candidate وانتظار تشغيلات التحقق الجديدة (15 ديسمبر 2026)
+
+- نتائج التشغيلات السابقة على commits `42f2722...` و`6e9bc34...` و`12ba249...` كشفت خطأ ترجمة واحداً في `ExclusiveCreatePublisherCandidate.java`: استدعاء `NativeRenameNoReplacePublisher.errno(...)` رغم أن الدالة `private`. لم تصل هذه التشغيلات إلى الاختبارات؛ لذلك لا تُصنّف كفشل في بروتوكول النشر.
+- أصلحنا السبب في commit `c4b8705b3904d899ea6c94befde3d0032ae650af` بإضافة errno helper محلي داخل candidate بدلاً من تغيير visibility في الناشر السابق. لم نغير JNI أو native syscall أو source plugin.
+- التشغيلات على commit الإصلاح:
+  - focused exclusive-create API24: [Run 49542111299](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111299) — in_progress وقت كتابة هذا القسم؛ setup جارٍ، ولم تبدأ compilation أو instrumentation بعد.
+  - API24 renameat2 compatibility: [Run 49542111348](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111348) — in_progress.
+  - API28 renameat2 compatibility: [Run 49542111352](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111352) — in_progress.
+  - exact-source parity: [Run 49542111417](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111417) — in_progress.
+- يوجد تشغيل focused أسبق على commit `22325bf...` [Run 49541864028](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541864028)، كما انتهى التشغيل الأسبق [Run 49541784822](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541784822) بالفشل المتوقع من خطأ visibility نفسه. لا نعيد تشغيل هذه النسخ؛ نعتمد على run commit الإصلاح للحكم على candidate.
+- بعض التشغيلات الآلية على commits المتتابعة انتهت compile failure بسبب السبب نفسه؛ لم تتكرر instrumentation. تم توثيق السبب مرة واحدة هنا حتى لا نخلط compile errors مع EACCES الأصلي.
+- لا تُعلن نتيجة candidate قبل ظهور `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS` في سجل run المركز. إذا فشل، أصلح فقط أول خطأ حقيقي، ولا تعِد تشغيل الاختبارات الناجحة على نفس commit.
+- جميع التغييرات ما زالت في harness العام. لم يتغير المصدر الخاص أو تنسيق backup الإنتاجي أو integrationEnabled=false، ولم تُفعّل migration أو يحدث merge/release. الإصدار المعروف ما زال `2.0.39`.

@@ -14,6 +14,8 @@ import org.junit.runner.RunWith;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -44,6 +46,16 @@ public final class BackupArtifactStatusClassifierTest {
             output.getFD().sync();
         }
         return file;
+    }
+
+    private byte[] readBytes(File file) throws Exception {
+        try (FileInputStream input = new FileInputStream(file); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            Arrays.fill(buffer, (byte) 0);
+            return output.toByteArray();
+        }
     }
 
     private void removeTree(File file) {
@@ -260,7 +272,7 @@ public final class BackupArtifactStatusClassifierTest {
         byte[] plain = validEnvelopeBytes(OPERATION_ID);
         try {
             File artifact = writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
-            byte[] stored = java.nio.file.Files.readAllBytes(artifact.toPath());
+            byte[] stored = readBytes(artifact);
             stored[stored.length - 1] ^= 0x01;
             write(dir, artifact.getName(), stored);
             Arrays.fill(stored, (byte) 0);

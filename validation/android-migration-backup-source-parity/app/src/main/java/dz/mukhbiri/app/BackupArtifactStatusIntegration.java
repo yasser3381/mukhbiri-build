@@ -15,7 +15,6 @@ final class BackupArtifactStatusIntegration {
 
     static BackupArtifactStatusClassifier.State classify(
         File directory, boolean keyUsable, SecretKey key) {
-        return BackupArtifactStatusClassifier.classify(directory, keyUsable,
-            artifact -> BackupArtifactVerifier.isRestorable(artifact, key));
+        return BackupArtifactStatusClassifier.classifyPinned(directory, keyUsable, key);
     }
 }

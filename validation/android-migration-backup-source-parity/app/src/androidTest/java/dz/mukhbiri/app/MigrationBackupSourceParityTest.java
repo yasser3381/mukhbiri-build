@@ -734,4 +734,24 @@ public final class MigrationBackupSourceParityTest {
         }
     }
 
+    @Test
+    public void productionShapedReadbackPreservesPrimaryAndCloseErrors() {
+        java.io.IOException combined = NativeRenameNoReplacePublisher.readFailureFromErrors(5, 9);
+        assertTrue("read error must remain primary",
+            combined != null && combined.getMessage().contains("errno=5"));
+        assertEquals("close error must be suppressed", 1, combined.getSuppressed().length);
+        assertTrue("suppressed close error must retain errno",
+            combined.getSuppressed()[0].getMessage().contains("errno=9"));
+
+        java.io.IOException closeOnly = NativeRenameNoReplacePublisher.readFailureFromErrors(0, 9);
+        assertTrue("close-only error must be visible",
+            closeOnly != null && closeOnly.getMessage().contains("errno=9"));
+        assertEquals("close-only error has no suppressed failures", 0, closeOnly.getSuppressed().length);
+
+        assertEquals("no errors must return null",
+            null, NativeRenameNoReplacePublisher.readFailureFromErrors(0, 0));
+        Log.i("MigrationBackupParity",
+            "PRODUCTION_SHAPED_READBACK_ERRORS primary=preserved close=suppressed close_only=visible PASS");
+    }
+
 }

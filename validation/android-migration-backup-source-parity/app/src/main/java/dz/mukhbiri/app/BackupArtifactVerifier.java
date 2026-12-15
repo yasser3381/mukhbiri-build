@@ -49,21 +49,29 @@ final class BackupArtifactVerifier {
     private BackupArtifactVerifier() {}
 
     static boolean isRestorable(File artifact, SecretKey key) throws Exception {
-        if (artifact == null || key == null) throw new IllegalArgumentException("artifact and key are required");
-        Matcher matcher = FILE_NAME.matcher(artifact.getName());
+        if (artifact == null) throw new IllegalArgumentException("artifact is required");
+        byte[] stored = readBoundedRegularFileNoFollow(artifact);
+        try {
+            return isRestorable(stored, artifact.getName(), key);
+        } finally {
+            Arrays.fill(stored, (byte) 0);
+        }
+    }
+
+    static boolean isRestorable(byte[] stored, String artifactName, SecretKey key) throws Exception {
+        if (stored == null || artifactName == null || key == null) {
+            throw new IllegalArgumentException("stored bytes, artifact name and key are required");
+        }
+        Matcher matcher = FILE_NAME.matcher(artifactName);
         if (!matcher.matches()) throw new IllegalArgumentException("invalid backup artifact name");
         String operationId = matcher.group(1);
-
-        byte[] stored = null;
         byte[] plain = null;
         try {
-            stored = readBoundedRegularFileNoFollow(artifact);
             plain = decryptStored(stored, operationId, key);
             String envelopeText = decodeUtf8Strict(plain);
             validateEnvelope(envelopeText, operationId);
             return true;
         } finally {
-            if (stored != null) Arrays.fill(stored, (byte) 0);
             if (plain != null) Arrays.fill(plain, (byte) 0);
         }
     }

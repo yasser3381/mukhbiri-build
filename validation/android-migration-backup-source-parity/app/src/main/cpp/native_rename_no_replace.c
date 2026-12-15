@@ -48,12 +48,12 @@ static int open_directory_nofollow(const char *path) {
 
     char *cursor = copy;
     while (*cursor == '/') cursor++;
-    while (*cursor != '\\0') {
+    while (*cursor != '\0') {
         char *component = cursor;
-        while (*cursor != '\\0' && *cursor != '/') cursor++;
-        if (*cursor == '/') { *cursor = '\\0'; cursor++; }
+        while (*cursor != '\0' && *cursor != '/') cursor++;
+        if (*cursor == '/') { *cursor = '\0'; cursor++; }
         while (*cursor == '/') cursor++;
-        if (component[0] == '\\0' || strcmp(component, ".") == 0
+        if (component[0] == '\0' || strcmp(component, ".") == 0
                 || strcmp(component, "..") == 0) {
             close(current); free(copy); errno = EINVAL; return -1;
         }

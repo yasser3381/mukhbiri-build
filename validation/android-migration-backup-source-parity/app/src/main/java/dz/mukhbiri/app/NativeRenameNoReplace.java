@@ -58,6 +58,13 @@ final class NativeRenameNoReplace {
     private static native int nativeCloseDirectory(int directoryFd);
     private static native byte[] nativeReadFileAt(int directoryFd, String name, int maxBytes) throws IOException;
     private static native String[] nativeListDirectory(int directoryFd) throws IOException;
+    static int acquireExclusiveLock(int directoryFd, String lockName) throws IOException {
+        return nativeAcquireExclusiveLock(directoryFd, lockName);
+    }
+
+    static int releaseExclusiveLock(int lockFd) {
+        return nativeReleaseExclusiveLock(lockFd);
+    }
     private static native int nativeAcquireExclusiveLock(int directoryFd, String lockName) throws IOException;
     private static native int nativeReleaseExclusiveLock(int lockFd);
 }

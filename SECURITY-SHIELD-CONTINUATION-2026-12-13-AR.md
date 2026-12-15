@@ -2582,3 +2582,26 @@
   - [Run 49661409165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661409165)
   وهي على commit أقدم من اختبار directory flock؛ لا تستخدم لإثبات نجاح الاختبار الجديد.
 - يجب انتظار نتائج 21 اختباراً قبل تقرير صلاحية flock على directory FD في Android API24/API35. إذا نجح، يكون مرشحاً أفضل من lockfile من ناحية split-lock، لكنه لا يحل وحده fencing أو استبدال/نقل الدليل نفسه، ولا يثبت أن جميع عمليات التطبيق تستخدم نفس directory inode والقفل.
+
+
+## القسم 217 — نتائج اختبار directory-inode flock ومعالجة تعثر محاكي API35
+
+### 217.1 نتائج مجموعة 21 اختباراً
+- API24: [Run 49661568332](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661568332) على commit اختبار directory flock 53b5c55dd4596453ec0b412872677b5abd6c7997: انتهى success، وظهر BUILD SUCCESSFUL وOK (21 tests) وBACKUP_ARTIFACT_STATUS_API24_TESTS=PASS. هذا يثبت primitive القفل على inode الدليل ضمن محاكي API24 x86_64 فقط.
+- API35: [Run 49661576411](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661576411) على commit f42482aebafc1c583f819749dd86cab63ffadbd2: انتهى failure. سجل الوظيفة يبين INSTRUMENTATION_RESULT: shortMsg=Process crashed. ولم يظهر OK (21 tests) ولا علامة النجاح. ظهرت ANR متكررة في com.android.bluetooth وcom.android.phone ثم ANR لتطبيق الاختبار dz.mukhbiri.app أثناء بدء Instrumentation. هذه نتيجة محاكي/نظام غير مستقرة، ولا تكفي لإسناد العطل إلى دالة flock أو إلى الاختبار نفسه.
+- مجموعة 20 اختباراً السابقة اجتازت على API24 وAPI35: [API24 Run 49661402645](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661402645) و[API35 Run 49661409165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661409165). هذه نتائج baseline سابقة ولا تثبت اختبار directory flock الجديد على API35.
+
+### 217.2 الإجراء التصحيحي لبيئة API35
+- مراجعة سجل API35 كشفت أن المحاكي كان على target default رغم تعطيل الرسوم، وأن خدمات النظام الهاتفية/البلوتوث دخلت في ANR قبل اكتمال Instrumentation.
+- تم تعديل workflow API35 في المستودع العام المعزول فقط، commit c6c4e784713b749ab21cf30de4547267a4924fdc:
+  - التحويل إلى صورة aosp_atd المخصصة لاختبارات Android الآلية لتقليل خدمات النظام غير المطلوبة.
+  - تحديد cores: 2 وram-size: 2048M وheap-size: 512M.
+  - تفعيل disable-spellchecker: true مع إبقاء الرسوم متوقفة.
+  - إضافة ملف workflow نفسه إلى path filters كي يصبح تغييره سبباً للتشغيل.
+- لم يظهر تشغيل Actions جديد مرتبط بهذا التعديل عند التحقق بعد حفظه؛ لذلك لا توجد نتيجة اختبار جديدة لهذا الإعداد حتى الآن. لا تُعد محاولة API35 ناجحة ولا تعِد تشغيل النسخة القديمة كما هي.
+
+### 217.3 الاستنتاج والحدود
+- اختبار directory flock مؤكد على API24 فقط حتى الآن. API35 يحتاج تشغيلًا ناجحًا على صورة AOSP ATD قبل اعتماد التوافق.
+- حتى بعد اجتياز API35، يبقى هذا اختبار primitive معزولاً؛ لا يثبت أن جميع عمليات backup/status/read/migration تستخدم نفس directory inode والقفل.
+- ما زال fencing token وgeneration/revalidation قبل commit، وربط القفل بالمسار الحرج الكامل، وواجهة preview ثم explicit confirm/commit غير منجزة.
+- لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل integrationEnabled، ولا ترحيل بيانات أو إصدار/نشر.

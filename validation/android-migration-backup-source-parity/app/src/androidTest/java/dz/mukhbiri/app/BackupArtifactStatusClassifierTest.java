@@ -629,6 +629,7 @@ public final class BackupArtifactStatusClassifierTest {
             java.util.concurrent.atomic.AtomicBoolean acquired = new java.util.concurrent.atomic.AtomicBoolean(false);
             final File sharedDirectory = dir;
             java.util.concurrent.Future<Boolean> contender = executor.submit(() -> {
+                attempting.countDown();
                 DirectoryFlockLockCandidate second = DirectoryFlockLockCandidate.acquire(sharedDirectory);
                 try {
                     acquired.set(true);
@@ -637,7 +638,7 @@ public final class BackupArtifactStatusClassifierTest {
                     second.close();
                 }
             });
-            attempting.countDown();
+            assertTrue(attempting.await(5, java.util.concurrent.TimeUnit.SECONDS));
             Thread.sleep(250);
             assertFalse("second candidate bypassed the held directory flock", acquired.get());
             first.close();

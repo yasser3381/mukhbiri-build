@@ -40,10 +40,24 @@ instrumentation_status=0
 adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$log_file" 2>&1 || instrumentation_status=$?
 cat "$log_file"
 if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$log_file"; then
-  echo "INSTRUMENTATION_FAILED_LOGCAT_BEGIN"
-  adb logcat -d -v threadtime -t 12000 >"$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || true
-  grep -E -A 35 -B 8 "FATAL EXCEPTION|Fatal signal|am_crash|Process .* has died|lowmemorykiller|lmkd|OutOfMemoryError|SIG(SEGV|ABRT|BUS)" "$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || tail -n 500 "$RUNNER_TEMP/exclusive-create-api35-logcat.txt"
-  echo "INSTRUMENTATION_FAILED_LOGCAT_END"
+  echo "INSTRUMENTATION_FAILED_DIAGNOSTICS_BEGIN"
+  echo "INSTRUMENTATION_STATUS=$instrumentation_status"
+  echo "=== LAST ANR ==="
+  adb shell dumpsys activity lastanr 2>&1 || true
+  echo "=== ACTIVITY PROCESSES ==="
+  adb shell dumpsys activity processes 2>&1 | tail -n 300 || true
+  echo "=== CPUINFO ==="
+  adb shell dumpsys cpuinfo 2>&1 | tail -n 160 || true
+  echo "=== MEMINFO ==="
+  adb shell dumpsys meminfo 2>&1 | tail -n 180 || true
+  echo "=== PROCESS LIST ==="
+  adb shell ps -A 2>&1 | tail -n 180 || true
+  echo "=== ANR DIRECTORY METADATA ==="
+  adb shell ls -la /data/anr 2>&1 || true
+  echo "=== ALL-BUFFER LOGCAT ==="
+  adb logcat -b all -d -v threadtime -t 20000 >"$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || true
+  grep -E -A 45 -B 12 "ANR in|am_anr|FATAL EXCEPTION|Fatal signal|am_crash|Process .* has died|lowmemorykiller|lmkd|OutOfMemoryError|SIG(SEGV|ABRT|BUS)|Input dispatching timed out" "$RUNNER_TEMP/exclusive-create-api35-logcat.txt" | tail -n 1200 || tail -n 800 "$RUNNER_TEMP/exclusive-create-api35-logcat.txt"
+  echo "INSTRUMENTATION_FAILED_DIAGNOSTICS_END"
   exit 1
 fi
 echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"

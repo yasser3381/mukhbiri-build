@@ -543,4 +543,50 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+    @Test
+    public void directoryInodeFlockSerializesIndependentOpens() throws Exception {
+        File dir = newDirectory();
+        int firstDirectoryFd = -1;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            firstDirectoryFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(firstDirectoryFd >= 0);
+            assertEquals(0, NativeRenameNoReplace.acquireDirectoryFlock(firstDirectoryFd));
+
+            final java.util.concurrent.CountDownLatch attempting = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicBoolean acquired = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final File lockDirectory = dir;
+            java.util.concurrent.Future<Boolean> contender = executor.submit(() -> {
+                int contenderDirectoryFd = NativeRenameNoReplace.openDirectory(lockDirectory);
+                try {
+                    assertTrue(contenderDirectoryFd >= 0);
+                    attempting.countDown();
+                    int error = NativeRenameNoReplace.acquireDirectoryFlock(contenderDirectoryFd);
+                    if (error != 0) throw new java.io.IOException("directory flock failed errno=" + error);
+                    acquired.set(true);
+                    return true;
+                } finally {
+                    if (acquired.get()) NativeRenameNoReplace.releaseDirectoryFlock(contenderDirectoryFd);
+                    NativeRenameNoReplace.closeDirectory(contenderDirectoryFd);
+                }
+            });
+
+            assertTrue(attempting.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            Thread.sleep(250);
+            assertFalse("second open bypassed flock on pinned directory inode", acquired.get());
+
+            assertEquals(0, NativeRenameNoReplace.releaseDirectoryFlock(firstDirectoryFd));
+            assertTrue("contender did not acquire directory inode lock after release",
+                contender.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(acquired.get());
+        } finally {
+            if (firstDirectoryFd >= 0) {
+                NativeRenameNoReplace.releaseDirectoryFlock(firstDirectoryFd);
+                NativeRenameNoReplace.closeDirectory(firstDirectoryFd);
+            }
+            executor.shutdownNow();
+            removeTree(dir);
+        }
+    }
+
 }

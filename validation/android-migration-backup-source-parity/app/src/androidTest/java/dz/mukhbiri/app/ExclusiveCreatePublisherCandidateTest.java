@@ -28,7 +28,15 @@ public final class ExclusiveCreatePublisherCandidateTest {
         return dir;
     }
 
-    private byte[] readBytes(File file) throws Exception {\n        try (FileInputStream input = new FileInputStream(file); ByteArrayOutputStream output = new ByteArrayOutputStream()) {\n            byte[] buffer = new byte[256]; int count;\n            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);\n            return output.toByteArray();\n        }\n    }\n\n    private void removeTree(File file) {
+    private byte[] readBytes(File file) throws Exception {
+        try (FileInputStream input = new FileInputStream(file); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[256]; int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            return output.toByteArray();
+        }
+    }
+
+    private void removeTree(File file) {
         if (file == null || !file.exists()) return;
         File[] children = file.listFiles();
         if (children != null) for (File child : children) removeTree(child);

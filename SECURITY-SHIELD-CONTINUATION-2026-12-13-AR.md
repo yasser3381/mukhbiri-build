@@ -2480,3 +2480,32 @@
 - ما زال مطلوباً OS lock مع fencing وإعادة تحقق يغطي backup/status/read/migration، ومراجعة مكونات مسار app-private directory.
 - لا يزال adapter معزولاً عن `MukhbiriMigrationBackupPlugin.status()`. `integrationEnabled=false` باقية، ولا migration تلقائي أو ربط UI أو preview/confirmation/commit.
 - لا تعديل للمستودع الخاص، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.
+
+
+## القسم 212 — نموذج قفل حصري عبر واصف الدليل (15 ديسمبر 2026)
+
+### 212.1 التغيير المعزول
+- أضيف إلى `NativeRenameNoReplace` واجها `acquireExclusiveLock(directoryFd, lockName)` و`releaseExclusiveLock(lockFd)` عبر JNI.
+- التنفيذ يفتح ملف القفل نسبياً إلى directory FD باستخدام `openat(O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600)`، ثم يتحقق عبر `fstat` أنه regular file، مملوك لهوية التطبيق، ذو رابط واحد، ولا يتيح صلاحيات group/other، ثم يأخذ `flock(LOCK_EX)` مع إعادة المحاولة عند EINTR.
+- الإطلاق ينفذ `LOCK_UN` ثم close، ويعيد أول خطأ بدلاً من إخفائه.
+- أضيف اختبار تنافس يستخدم فتحين مستقلين للدليل وthreadين: يمسك الأول القفل، ويتحقق أن الثاني لا يحصل عليه قبل تحرير الأول، ثم يتحقق أن الثاني يحصل عليه بعد التحرير.
+- هذه primitive مرشحة داخل harness فقط. لا توجد حتى الآن نقاط استدعاء في كل عمليات الكتابة والقراءة/status/migration، ولا fencing token أو generation. لذلك لا يصح وصفها بأنها قفل بروتوكول مكتمل أو حماية من stale actor.
+
+### 212.2 تشغيلات Actions
+- تغيير C الأصلي: commit `da27eb2ef245bea14c78b68970e2bc2ae60d9246`.
+- واجهة Java: commit `f9bac8fdb0a12d878df62a0c9a3fb0ff0fadc53a`.
+- اختبار القفل: commit `c91e32ddb74cc3c022ca57634708f02c1a944cb0`.
+- تم تحديث scripts لتشترط `OK (18 tests)`:
+  - API24 script commit `e7ce618785ab71f0f09f61e3d3dd2d5b54eb2227`.
+  - API35 script commit `0b2784a9a5c6642c01606a7ba689abfc0f61ebad`.
+- التشغيلان الأحدث على commit الاختبار `c91e32d...`:
+  - [API24 — Run 49655650816](https://github.com/yasser3381/mukhbiri-build/actions/runs/49655650816): قيد التنفيذ عند التوثيق.
+  - [API35 — Run 49655650790](https://github.com/yasser3381/mukhbiri-build/actions/runs/49655650790): قيد التنفيذ عند التوثيق.
+- تعديلات الملفات سببت تشغيلات إضافية تلقائية بسبب مرشحات مسارات واسعة؛ من ضمنها تشغيلات API24/API35 وسيطة على commits أقدم. لا تعِد تشغيلها يدوياً، واعتمد فقط نتائج commit الاختبار النهائي `c91e32d...` لهذا التغيير.
+- لا نعلن نجاح القفل حتى يظهر `OK (18 tests)` في API24، مع علامة `BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`. API35 مطلوب أيضاً لكن سجل ANR السابق يجعل نتيجة المحاكي غير محسومة.
+
+### 212.3 المراجعة والقيود
+- `flock` ينسق فقط المشاركين الذين يفتحون نفس ملف القفل ولا يحذفونه/يستبدلونه ويلتزمون بحيازته طوال العملية الحرجة. يلزم تثبيت هوية ملف القفل ومنع unlink/replace على مستوى البروتوكول.
+- لم تتم إضافة fencing token أو generation counter؛ لذلك لا تزال حماية stale actors وإعادة التحقق بعد استعادة القفل غير منجزة.
+- لم يربط القفل بعد بكل عمليات إنشاء backup والتحقق والقراءة وتصنيف الحالة والترحيل. لا يوجد ضمان snapshot ذري لمحتويات الدليل بمجرد تعدادها.
+- لا تعديل للمستودع الخاص، ولا ربط بـ `MukhbiriMigrationBackupPlugin.status()`، ولا تغيير `integrationEnabled=false`، ولا migration UI أو preview/confirmation/commit، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.

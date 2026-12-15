@@ -68,4 +68,4 @@ jobs:
           emulator-boot-timeout: 1800
           disable-animations: false
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && (adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/exclusive-create-api24.log") && grep -Fq "OK (3 tests)" "$RUNNER_TEMP/exclusive-create-api24.log"
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && (adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/exclusive-create-api24.log") && grep -Fq "OK (3 tests)" "$RUNNER_TEMP/exclusive-create-api24.log" && echo "EXCLUSIVE_CREATE_API24_TESTS=PASS"

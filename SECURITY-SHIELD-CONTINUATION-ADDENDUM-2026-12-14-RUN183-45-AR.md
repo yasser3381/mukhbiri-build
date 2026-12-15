@@ -1753,3 +1753,26 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 4. بعد حسم API35، تظل الخطوة الهندسية التالية adapted-source parity منفصلة مع الحفاظ على envelope والتشفير والقراءة والتحقق، ثم OS lock/fencing/generation revalidation/recovery، ثم مسار preview وموافقة المستخدم وcommit واختبارات PluginCall والاستعادة.
 
 - لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو التطبيق الإنتاجي؛ `integrationEnabled=false` باقٍ، ولم تُفعّل migration أو يحصل merge/release، ولم تُمس بيانات المستخدم أو Keystore/alias. الإصدار المعروف `2.0.39`، ولا يوجد تحديث جديد منشور. المتبقي للنشر هو إغلاق بوابات primitive والتوافق والتكامل والقفل والاستعادة والتأكيد، ثم build/sign/update verification وموافقة إصدار صريحة. لا يوجد موعد نشر موثوق.
+
+
+## 196 نتيجة فشل API35 بسبب انهيار عملية instrumentation وإضافة جمع logcat (15 ديسمبر 2026)
+
+### 196.1 نتيجة Run 49568474622
+- [Run 49568474622 — exclusive-create candidate API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49568474622): انتهى **completed / failure** على commit `26cdfc0f1e1105982ab9fadceebacd5e4c81021b`.
+- إعداد Java/Gradle وAndroid API35، وتجميع focused candidate test، وإقلاع المحاكي، وتثبيت APK التطبيق وAPK الاختبارات نجحت.
+- فشلت خطوة instrumentation برسالة `INSTRUMENTATION_RESULT: shortMsg=Process crashed.` ثم `INSTRUMENTATION_CODE: 0`، بينما خرج السكربت برمز 1 لعدم وجود `OK (3 tests)`.
+- هذا يثبت انهيار العملية أثناء instrumentation، لكنه لا يحدد السبب الجذري. سجل الخطوة لم يحفظ logcat عند الفشل، لذلك لا يمكن تصنيفه الآن على أنه OOM أو Java exception أو native signal. ولا توجد نتيجة اختبار candidate صالحة.
+
+### 196.2 تشخيص موجه بدلاً من إعادة تشغيل غير مفيدة
+- تم تعديل `validation/android-migration-backup-source-parity/run-exclusive-create-api35.sh` في commit `5837dc26efa68fa63f2f320327860bb1d571a126` ليحفظ logcat بحد أقصى 12000 سطر عند فشل instrumentation، ويطبع مقاطع حول `FATAL EXCEPTION` و`Fatal signal` و`am_crash` و`lmkd` و`OutOfMemoryError`، مع tail احتياطي.
+- تم تعديل path filter في `.github/workflows/android-migration-backup-exclusive-create-api35.yml` في commit `3ee5de2d3a5142f805150d2cc7018b212068dec7` بحيث يؤدي تغيير سكربت التشخيص إلى تشغيل API35 focused workflow.
+- لم يتغير Java candidate أو JNI/native code أو الاختبارات، ولم يُعد تشغيل API24/API28 أو source parity. التعديل تشخيص CI فقط.
+- التشغيل التلقائي الناتج: [Run 49598434779 — API35 logcat diagnostics](https://github.com/yasser3381/mukhbiri-build/actions/runs/49598434779). عند تدوين هذا القسم كانت الحالة `queued`؛ لا توجد نتيجة أو logs نهائية بعد.
+
+### 196.3 نقطة الاستئناف
+1. افحص Run 49598434779 أولاً. إذا فشل instrumentation، استخرج logcat المطبوع وحدد أول FATAL EXCEPTION أو native signal أو OOM قبل تغيير أي كود.
+2. إذا لم يظهر crash marker واضح، احتفظ بالسجل كاملاً ولا تفترض أن السبب من candidate؛ افحص هل المحاكي/النظام أنهى العملية.
+3. لا تعاود تشغيل نفس الاختبار دون تغيير يستهدف السبب المثبت. لا تكرر API24 أو API28 الناجحين سابقاً.
+4. معيار نجاح candidate على API35 يظل `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`. نجاحه لا يحل exact-source `Os.link EACCES` ولا يثبت crash recovery أو OS lock/fencing/revalidation.
+
+- المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولم تُفعّل migration أو merge أو release، ولم تُمس بيانات المستخدم أو Keystore/alias. الإصدار المعروف `2.0.39`. المتبقي للنشر: حسم primitive متوافق وآمن API24+، adapted-source parity، OS lock/fencing/generation revalidation/recovery، preview ثم تأكيد المستخدم وcommit، اختبارات التكامل والاستعادة، build/sign/update verification وموافقة إصدار صريحة. لا يوجد موعد نشر موثوق.

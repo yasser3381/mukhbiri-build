@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <stdint.h>
@@ -34,10 +35,9 @@ static int openat_retry(int dirfd, const char *name, int flags, mode_t mode) {
     return result;
 }
 
-/*
- * Resolve an absolute directory path one component at a time. O_NOFOLLOW on
- * openat protects every component, not merely the final component as it does
- * when passed to open(absolute_path).
+/* O_NOFOLLOW protects the final directory component only. Parent path
+ * components are trusted by this isolated app-private-directory prototype.
+ * Once opened, all artifact enumeration and reads use the pinned descriptor.
  */
 static int open_directory_nofollow(const char *path) {
     if (path == NULL || path[0] != '/') { errno = EINVAL; return -1; }
@@ -294,5 +294,89 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeReadFileAt(
     if (result != NULL) (*env)->SetByteArrayRegion(env, result, 0, (jsize) expected, (const jbyte *) buffer);
     memset(buffer, 0, expected);
     free(buffer);
+    return result;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeListDirectory(
+        JNIEnv *env, jclass clazz, jint dirfd) {
+    (void) clazz;
+    int duplicate = dup(dirfd);
+    if (duplicate < 0) {
+        throw_io(env, "duplicate directory descriptor", errno);
+        return NULL;
+    }
+    DIR *stream = fdopendir(duplicate);
+    if (stream == NULL) {
+        int saved = errno;
+        close(duplicate);
+        throw_io(env, "open directory stream", saved);
+        return NULL;
+    }
+
+    char **names = NULL;
+    size_t count = 0;
+    size_t capacity = 0;
+    int error_number = 0;
+    errno = 0;
+    for (;;) {
+        struct dirent *entry = readdir(stream);
+        if (entry == NULL) {
+            if (errno != 0) error_number = errno;
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        if (count == capacity) {
+            size_t next_capacity = capacity == 0 ? 16 : capacity * 2;
+            if (next_capacity > 65536 || next_capacity < capacity) {
+                error_number = EOVERFLOW;
+                break;
+            }
+            char **next = (char **) realloc(names, next_capacity * sizeof(char *));
+            if (next == NULL) {
+                error_number = ENOMEM;
+                break;
+            }
+            names = next;
+            capacity = next_capacity;
+        }
+        names[count] = strdup(entry->d_name);
+        if (names[count] == NULL) {
+            error_number = ENOMEM;
+            break;
+        }
+        count++;
+        errno = 0;
+    }
+    if (closedir(stream) < 0 && error_number == 0) error_number = errno;
+
+    jclass string_class = NULL;
+    jobjectArray result = NULL;
+    if (error_number == 0) {
+        string_class = (*env)->FindClass(env, "java/lang/String");
+        if (string_class != NULL) {
+            result = (*env)->NewObjectArray(env, (jsize) count, string_class, NULL);
+        }
+        if (result != NULL) {
+            for (size_t i = 0; i < count; i++) {
+                jstring name = (*env)->NewStringUTF(env, names[i]);
+                if (name == NULL) {
+                    result = NULL;
+                    break;
+                }
+                (*env)->SetObjectArrayElement(env, result, (jsize) i, name);
+                (*env)->DeleteLocalRef(env, name);
+                if ((*env)->ExceptionCheck(env)) {
+                    result = NULL;
+                    break;
+                }
+            }
+        }
+    } else {
+        throw_io(env, "enumerate directory", error_number);
+    }
+
+    for (size_t i = 0; i < count; i++) free(names[i]);
+    free(names);
     return result;
 }

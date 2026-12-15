@@ -2362,3 +2362,25 @@
 3. API24 workflow الحالي يراقب ملفي workflow والسكربت؛ يجب توسيع path filters إلى ملفات المصنف واختباراته عند أول تغيير فعلي لهما، بالتزامن مع مراجعة مرشحات workflows الأخرى لتقليل fan-out دون إسقاط dependencies.
 4. لا تعِد API35 أو exact-source parity دون تغيير يزيل سبب الفشل. سبب exact-source parity ما زال Os.link/EACCES.
 5. لا تعديل للمستودع الخاص، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر. الإصدار المعروف 2.0.39.
+
+## القسم 207 — التحقق التشفيري الفعلي لمصنف حالة النسخ (15 ديسمبر 2026)
+
+### 207.1 نتيجة التشغيل
+- [Run 49644826182 — Artifact Status Classifier API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644826182) اكتمل بنجاح.
+- السجل المؤكد: `BUILD SUCCESSFUL`، ثم `OK (16 tests)`، ثم `BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- هذا التشغيل يتضمن اختبارات المصنف السبعة السابقة، إضافة إلى اختبارات verifier حقيقي يستخدم AES-GCM بمفتاح اختبار، والتحقق من envelope وSHA-256 وoperationId وstrict UTF-8 ورفض ciphertext المعدّل والمبتور، duplicate keys، extra fields، decimal version، ونوع sourceBytes الخاطئ.
+- لا حاجة لإعادة هذه الاختبارات على نفس commit.
+
+### 207.2 مطابقة عقد التشفير مع snapshot المصدر
+- راجعت تنفيذ `MukhbiriMigrationBackupPlugin.java` المحفوظ في مجلد source-parity، وتأكدت أن verifier المعزول يستخدم نفس بنية الملف: MAGIC ثم VERSION ثم operationId ثنائي 16 بايت ثم IV بطول 12 بايت ثم AES-GCM ciphertext/tag.
+- AAD المستخدمة مطابقة للنص الموجود في المصدر: `dz.mukhbiri.app|migration-backup|v1|<operationId>`.
+- حقول envelope الأساسية وخوارزمية SHA-256 واسم الملف `daily-report-migration-<operationId>.mgbak` متوافقة مع snapshot المصدر.
+- أضاف verifier رفضاً أشد من المصدر الحالي لبعض الحالات (exact key set وduplicate JSON keys والأنواع الرقمية الصارمة). هذا hardening في نسخة التحقق المعزولة، وليس دليلاً على أن private source قد تغير أو أن التوافق الإنتاجي اكتمل.
+- اختبار API24 يثبت سلوك verifier المعزول فقط؛ لم يتم توصيله بـ Plugin status/read، ولم يُثبت بعد أنه يعمل على API35.
+
+### 207.3 ما بقي
+1. إعادة تشغيل الاختبارات الـ16 على API35 في تشغيل مستقل غير متزامن مع مصفوفة workflows الأخرى؛ تشغيل API35 السابق تعثر بسبب ANR وضغط المحاكي، وليس نتيجة اختبار verifier.
+2. مراجعة verifier مقابل جميع حالات التوافق للملفات القديمة، خصوصاً تمثيل JSON canonicalization وترتيب الحقول/التسلسل، قبل اعتباره متوافقاً نهائياً مع ملفات موجودة.
+3. معالجة TOCTOU: القراءة الحالية تستخدم مسار File مع O_NOFOLLOW للملف النهائي، لكنها لا تثبت هوية كل مكونات المسار ولا تربط تعداد الدليل وفتح الملفات بمرجع directory FD مثبت.
+4. توصيل المصنف بالـ plugin لا يبدأ إلا بعد تحقق موحد يطابق مسار read، ثم يلزم OS lock وfencing وإعادة قراءة generation قبل أي ترحيل.
+5. لا تعديل للمستودع الخاص، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.

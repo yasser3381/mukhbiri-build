@@ -630,6 +630,29 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void productionShapedDirectoryOpenRejectsIntermediateSymbolicLink() throws Exception {
+        File root = newDirectory();
+        File realParent = new File(root, "real-parent");
+        File realChild = new File(realParent, "child");
+        File alias = new File(root, "parent-alias");
+        assertTrue(realParent.mkdir());
+        assertTrue(realChild.mkdir());
+        int realFd = -1;
+        try {
+            Os.symlink(realParent.getAbsolutePath(), alias.getAbsolutePath());
+            int throughAlias = NativeRenameNoReplace.openDirectory(new File(alias, "child"));
+            assertEquals("an intermediate symbolic link must be rejected with ELOOP", -40, throughAlias);
+            realFd = NativeRenameNoReplace.openDirectory(realChild);
+            assertTrue("the actual app-private directory must still open", realFd >= 0);
+            Log.i("MigrationBackupParity",
+                "PRODUCTION_SHAPED_OPEN intermediate_symlink=REJECTED real_path=PASS");
+        } finally {
+            if (realFd >= 0) NativeRenameNoReplace.closeDirectory(realFd);
+            removeTree(root);
+        }
+    }
+
+    @Test
     public void productionShapedPublisherPublishesDurablyAndNeverReplaces() throws Exception {
         File dir = newDirectory();
         String operationId = "71000000000000000000000000000001";

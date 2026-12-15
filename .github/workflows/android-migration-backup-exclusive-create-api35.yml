@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - ".github/workflows/android-migration-backup-exclusive-create-api35.yml"
+      - "validation/android-migration-backup-source-parity/run-exclusive-create-api35.sh"
 
 permissions:
   contents: read

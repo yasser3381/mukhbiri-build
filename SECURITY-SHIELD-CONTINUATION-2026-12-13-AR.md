@@ -2384,3 +2384,16 @@
 3. معالجة TOCTOU: القراءة الحالية تستخدم مسار File مع O_NOFOLLOW للملف النهائي، لكنها لا تثبت هوية كل مكونات المسار ولا تربط تعداد الدليل وفتح الملفات بمرجع directory FD مثبت.
 4. توصيل المصنف بالـ plugin لا يبدأ إلا بعد تحقق موحد يطابق مسار read، ثم يلزم OS lock وfencing وإعادة قراءة generation قبل أي ترحيل.
 5. لا تعديل للمستودع الخاص، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.
+
+## القسم 208 — اختبار مسار تصنيف الحالة عبر adapter موحد (15 ديسمبر 2026)
+
+- أضيف `BackupArtifactStatusIntegration.java` في نسخة التحقق المعزولة. هذه الطبقة تربط `BackupArtifactStatusClassifier` مباشرة بـ `BackupArtifactVerifier.isRestorable(...)`، وتمرر مفتاح التشفير المتاح إلى نفس التحقق الفعلي المستخدم في اختبارات القراءة.
+- أعيد توجيه ثلاثة اختبارات موجودة إلى adapter بدلاً من استدعاء المصنف والمتحقق كلٌّ على حدة: backup موثق ومصادق عليه، ciphertext معدل، ومفتاح غير متاح. حافظنا على عدد الاختبارات 16 لتجنب تغيير توقعات عدّاد الاختبارات في scripts.
+- هذا يثبت تركيب المصنف مع verifier في adapter المعزول فقط. لم نعدّل snapshot `MukhbiriMigrationBackupPlugin.java` ولم نصل adapter إلى method `status()` في plugin، لذلك لا نصفه بأنه تكامل إنتاجي أو إصلاح للمصدر الخاص.
+- التشغيلات التي تزامنت بسبب commits متتابعة ومرشحات Actions القديمة:
+  - [API35 run 49646311767](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646311767) — مجموعة 16 اختباراً قبل adapter، كانت قيد التنفيذ عند التوثيق.
+  - [API35 run 49646657699](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646657699) — على commit الاختبارات الأخير، قيد التنفيذ عند التوثيق.
+  - [API24 run 49646533835](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646533835) — تشغيل وسيط على commit adapter قبل إعادة توجيه الاختبارات، قيد التنفيذ عند التوثيق.
+  - [API24 run 49646593062](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646593062) — تشغيل وسيط على مجموعة الاختبارات قبل تثبيت العدد عند 16، قيد التنفيذ عند التوثيق.
+- لا تعِد أيّاً من هذه التشغيلات يدوياً. انتظر النتائج، ثم اعتمد فقط التشغيل الذي يطابق HEAD النهائي والاختبارات الستة عشر المتكاملة. مرشحات API24/API35 أصبحت محددة بملفات المصنف والمتحقق والـ adapter والاختبارات، لتقليل fan-out مستقبلاً.
+- ما زال فحص TOCTOU/تثبيت directory FD، والربط الفعلي داخل plugin، وقفل OS مع fencing، ثم preview/confirmation/commit migration خارج النطاق المنجز. لا تعديل للمستودع الخاص أو تفعيل migration أو دمج/نشر.

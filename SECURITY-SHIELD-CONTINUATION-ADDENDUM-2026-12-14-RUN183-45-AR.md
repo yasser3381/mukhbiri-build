@@ -1224,3 +1224,20 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - قرار المتابعة: لا نغيّر assertion أو نعطل exact-source test لتجميل النتيجة. نبقي فشل Os.link ظاهراً كحاجز توافق حقيقي في نسخة المصدر التي اختُبرت. API28 لا يعاد حتى يتغير الكود أو سبب فشل البيئة؛ نجاح Run22 يظل آخر دليل API28 صالحاً، مع التنبيه إلى أن Run23 لم يصل إلى الاختبار.
 - لم يحدث تعديل في مستودع التطبيق الخاص، ولم يتم تفعيل الترحيل أو الدمج أو الإصدار أو تغيير مفاتيح التوقيع.
 - بوابات النشر ما زالت كما هي: استبدال مسار Os.link في مصدر الإنتاج بآلية no-replace التي تمت مراجعتها، نقل JNI/Java إلى التطبيق مع تغطية ABIs الفعلية، قفل OS/fencing وإعادة قراءة generation، تأكيد المستخدم قبل commit، bridge wiring، strict JSON/UTF-8 parity في المصدر الخاص، اختبارات crash/concurrency/recovery، اختبارات أجهزة فعلية، ترقية موقعة من 2.0.39، وموافقة صريحة على الدمج والإصدار. لا يوجد تقدير زمني موثوق بعد.
+
+## 174. تصحيح حالة close بعد نجاح confirmPublished
+
+- أثناء مراجعة NativeRenameNoReplacePublisher.confirmPublished() ظهر خلل محدد: بعد نجاح fsync وإعادة القراءة ومطابقة البايتات، كان فشل closeDirectory() يُرمى كـ IOException عام. هذا لا يميز بين فشل التحقق وفشل الإغلاق بعد تحقق ناجح، بخلاف مسار publish() الذي يملك حالة صريحة PublishedAndVerifiedCloseFailureException.
+- عولج الخلل في فرع التحقق العام فقط:
+  1. إضافة حالة readBackVerified لمسار confirmPublished().
+  2. عند نجاح المقارنة ثم فشل إغلاق directory FD، تُرمى PublishedAndVerifiedCloseFailureException مع target نفسه وسبب errno واضح.
+  3. إذا فشل sync/read-back أولاً ثم فشل الإغلاق، يبقى الخطأ الأول هو الأساسي ويضاف خطأ الإغلاق كـ suppressed.
+  4. إضافة helper واختبار instrumentation مستقل يؤكد أن حالة النسخة المتحقق منها والهدف وسبب فشل الإغلاق ظاهرة بوضوح.
+- commits: Java fix bc0810b575ca15cd863015c28333ef74c24c172f؛ instrumentation test 6ecdc99e811ac0858d10c0f3c79fe1270678f108. أحدث HEAD وقت هذا التوثيق هو commit الاختبار 6ecdc99e811ac0858d10c0f3c79fe1270678f108.
+- Actions على commit الاختبار:
+  - Private-source parity Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49480924083
+  - API28 compatibility Run: https://github.com/yasser3381/mukhbiri-build/actions/runs/49480924091
+  - كلاهما بدأ، ولم تكن النتيجة النهائية قد ظهرت وقت كتابة هذا القسم. لا يُعد هذا الاختبار ناجحاً حتى تؤكد السجلات تشغيل instrumentation وظهور marker PRODUCTION_SHAPED_CONFIRM_CLOSE.
+- توجد أيضاً تشغيلات وسيطة على commit Java السابق bc0810b بسبب ترتيب تحديث الملفين؛ لا يُعاد أي تشغيل مكتمل على نفس commit. يُعتمد تشغيل commit الاختبار النهائي 6ecdc99 لتقييم التغيير كاملاً.
+- لا يوجد أي تعديل على مستودع التطبيق الخاص أو production plugin، ولا تفعيل للترحيل أو دمج أو إصدار. اختبار المصدر الأصلي Os.link يبقى دون تعطيل، وفشله السابق EACCES يظل حاجز توافق قائماً.
+- بوابات النشر لم تتغير: استبدال آلية Os.link في مصدر الإنتاج بآلية no-replace معتمدة؛ دمج JNI/Java فعلياً ضمن التطبيق وABIs المستهدفة؛ OS lock/fencing وإعادة قراءة generation؛ تأكيد المستخدم قبل commit؛ bridge wiring؛ strict JSON/UTF-8 parity؛ crash/concurrency/recovery؛ اختبار الأجهزة الفعلية والترقية الموقعة من 2.0.39؛ وموافقة صريحة على الدمج والإصدار. لا يوجد تقدير زمني موثوق بعد.

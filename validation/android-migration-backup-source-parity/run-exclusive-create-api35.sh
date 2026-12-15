@@ -36,15 +36,14 @@ install_with_retry app/build/outputs/apk/debug/app-debug.apk
 install_with_retry app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 log_file="$RUNNER_TEMP/exclusive-create-api35.log"
-if adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$log_file" 2>&1; then
-  cat "$log_file"
-else
-  cat "$log_file"
+instrumentation_status=0
+adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$log_file" 2>&1 || instrumentation_status=$?
+cat "$log_file"
+if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$log_file"; then
   echo "INSTRUMENTATION_FAILED_LOGCAT_BEGIN"
   adb logcat -d -v threadtime -t 12000 >"$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || true
   grep -E -A 35 -B 8 "FATAL EXCEPTION|Fatal signal|am_crash|Process .* has died|lowmemorykiller|lmkd|OutOfMemoryError|SIG(SEGV|ABRT|BUS)" "$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || tail -n 500 "$RUNNER_TEMP/exclusive-create-api35-logcat.txt"
   echo "INSTRUMENTATION_FAILED_LOGCAT_END"
   exit 1
 fi
-grep -Fq "OK (3 tests)" "$log_file"
 echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"

@@ -1495,3 +1495,37 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - تشغيل التحقق من إصلاح workflow فقط: API24 run 49535647433، https://github.com/yasser3381/mukhbiri-build/actions/runs/49535647433 (كان in_progress عند هذا التوثيق).
 - التشغيلات على commit الاختبار الموسع a77bedc258dbeeeff2690af84f7db0e06c4b9165: API24 run 49535837106 https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837106؛ API28 run 49535837046 https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837046؛ source parity run 49535837056 https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837056. كانت جميعها in_progress عند كتابة هذا القسم؛ لا نسجل نجاحاً أو فشلاً قبل قراءة نتائج الاختبارات والسجلات.
 - تبقى بوابة source parity للأصل محجوبة بخطأ Os.link EACCES في المحاكي API35. وحتى لو نجح bundle candidate على API24، فذلك لا يثبت recovery protocol كاملاً أو OS lock/fencing أو التكافؤ مع قارئ النسخ الحالي. لا تغيير في المستودع الخاص أو الإنتاج، ولا migration أو merge أو release؛ integrationEnabled يظل false.
+
+
+## 187 حسم تشغيلات API24/API28 وفشل مطابقة المصدر الأصلي (15 ديسمبر 2026)
+
+### 187.1 نتائج التشغيلات التي كانت معلّقة في القسم 186
+- API24 workflow fix: [Run 49535647433](https://github.com/yasser3381/mukhbiri-build/actions/runs/49535647433) — completed / success على commit `f663ed63b03f3397e678248a05760196b9b828da`. سجل الاختبار المستهدف انتهى صراحة بـ `OK (1 test)`. بذلك ثبت أن إصلاح مسار log verification أزال فشل workflow السابق.
+- API24 expanded bundle protocol: [Run 49535837106](https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837106) — completed / success على commit `a77bedc258dbeeeff2690af84f7db0e06c4b9165`. سجل الاختبار المستهدف انتهى بـ `OK (1 test)`. الاختبار يغطي marker المرتبط بـ operationId والحجم وSHA-256، رفض marker أو payload المعدّل/المبتور، حالة bundle بلا COMPLETE، وحسم تنافس mkdirat بفائز واحد وEEXIST للطرف الآخر.
+- API28 renameat2: [Run 49535837046](https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837046) — completed / success على commit `a77bedc258dbeeeff2690af84f7db0e06c4b9165`. سجل الاختبار انتهى بـ `OK (1 test)`.
+- لا حاجة لإعادة هذه الاختبارات على نفس commit؛ نتائجها حُسمت وموثقة.
+
+### 187.2 فشل source parity المتكرر — السبب لم يتغير
+- [Run 49535837056](https://github.com/yasser3381/mukhbiri-build/actions/runs/49535837056) — completed / failure على commit `a77bedc258dbeeeff2690af84f7db0e06c4b9165`.
+- تحقق workflow من source snapshots، ونجح Debug/Release compilation، ونجح فحص عزل test hooks عن Release APK. فشل job في Android instrumentation فقط.
+- سجل الاختبار يحدد فشلاً واحداً: `MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces`، والاستثناء `android.system.ErrnoException: link failed: EACCES (Permission denied)`. سجل التشخيص يؤكد `HARDLINK_DIAG result=FAIL errno=13`.
+- هذا هو العائق المعروف نفسه في `Os.link(temp,target)` داخل المصدر الأصلي. لم يتغير primitive في المصدر الذي اختُبر، ولذلك لا نعيد تشغيل exact-source parity كما هو ولا نعتبر اختبارات الناشر البديل إصلاحاً له.
+- تحذيرات emulator/ADB ظهرت أثناء الإعداد، لكن workflow استعاد الاتصال وأكمل إلى instrumentation؛ الفشل النهائي المسجل هو EACCES وليس مجرد تحذير ADB.
+
+### 187.3 ما ثبت وما لم يثبت
+- ثبتت على محاكي x86_64: primitives وبروتوكول bundle-directory candidate مع COMPLETE marker والتحقق من operationId/length/SHA-256 والتنافس على إنشاء المجلد حصرياً في API24؛ كما ثبت renameat2 no-replace على API28.
+- لم يثبت دعم bundle candidate على أجهزة فعلية أو كل ABI/إصدارات Android، ولم يثبت بعد recovery متكامل بعد الانقطاع، أو cleanup آمن تحت OS lock، أو fencing/revalidation، أو تكافؤ القراءة والاستعادة مع صيغة backup الحالية.
+- لم يُصلح `Os.link EACCES` في الإضافة الأصلية. ولا يجوز وصف candidate بأنه إصلاح للمصدر الخاص.
+- لا fallback إلى `rename()` العادي؛ لأنه قد يستبدل الهدف الموجود. كما لا نعتمد تغيير bundle-directory storage format قبل مراجعة reader/recovery والتوافق الخلفي.
+
+### 187.4 نقطة الاستئناف
+1. لا تعِد تشغيل API24/API28 tests أو source parity على commit `a77bedc...` دون تغيير يعالج سبباً محدداً.
+2. الخطوة الفنية التالية في harness العام: بناء adapted-source parity محدود يبدّل primitive النشر فقط إلى خيار مدعوم على API24+، مع إبقاء بقية شروط المصدر الأصلي ثابتة، ثم مقارنة no-replace والـ durability والـ cleanup والـ read-back ودلالات الأخطاء. يجب أن يكون الفرق صريحاً ومراجعاً، وألا يُعرض كاختبار للمصدر الأصلي.
+3. قبل اعتماد bundle-directory، أكمل recovery state machine تحت OS lock/fencing: التمييز بين incomplete وcomplete، التعامل مع crash قبل/بعد marker، منع حذف bundle نشط، وإعادة التحقق من digest والـ generation قبل commit.
+4. حدّث المذكرة بعد كل نتيجة مثبتة، ولا تشغّل full suite إلا بعد اجتياز الاختبار المستهدف.
+
+### 187.5 حدود المستودعات والإصدار
+- جميع هذه التغييرات والاختبارات في `yasser3381/mukhbiri-build`، الفرع `validation/daily-report-ledger-2026-12-11` فقط.
+- لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو فرع التطوير الخاص أو `main)، ولم يحدث merge أو release.
+- `integrationEnabled=false` يبقى كما هو؛ لم يتم ربط migration أو تشغيلها، ولم تُمس بيانات المستخدم أو Keystore/alias الإنتاجي.
+- الإصدار المعروف للمستخدم ما زال `2.0.39`، ولا يوجد تحديث جديد منشور. لا يمكن إعطاء موعد نشر موثوق قبل إغلاق source parity، والتكامل المرحلي الآمن، واختبارات recovery/locking، ومراجعة مسار الإصدار.

@@ -67,4 +67,8 @@ final class NativeRenameNoReplace {
     }
     private static native int nativeAcquireExclusiveLock(int directoryFd, String lockName) throws IOException;
     private static native int nativeReleaseExclusiveLock(int lockFd);
+    static boolean isExclusiveLockCurrent(int directoryFd, int lockFd, String lockName) throws IOException {
+        return nativeIsExclusiveLockCurrent(directoryFd, lockFd, lockName);
+    }
+    private static native boolean nativeIsExclusiveLockCurrent(int directoryFd, int lockFd, String lockName) throws IOException;
 }

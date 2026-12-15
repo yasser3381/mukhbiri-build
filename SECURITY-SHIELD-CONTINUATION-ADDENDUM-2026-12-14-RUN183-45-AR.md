@@ -1255,3 +1255,21 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
   - https://github.com/yasser3381/mukhbiri-build/actions/runs/49480924091
 - الخلاصة: إصلاح حالة إغلاق confirmation ناجح في الاختبار المضاف، وAPI28 compatibility ناجح؛ لكن مجموعة parity الكاملة ما زالت حمراء بسبب عيب Os.link في plugin الأصلي. لا يجوز وصف البناء/التحقق الكلي بأنه ناجح.
 - لا تغييرات على المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل أو دمج أو إصدار. الخطوة الهندسية التالية ليست إعادة الاختبار نفسه؛ بل إعداد patch إنتاجي مضبوط لاستبدال hard-link publication بـ descriptor-relative renameat2(RENAME_NOREPLACE) مع توصيل JNI production library فعلياً، ثم مراجعة ABI/device support وإغلاق lock/fencing/confirmation/bridge gates قبل أي تشغيل ترحيل.
+
+
+## 176. الحفاظ على حالة النشر عند أخطاء JVM القاتلة
+
+- المراجعة الإضافية كشفت أن مساري publish() وconfirmPublished() كانا يلتقطان Exception فقط. أخطاء JVM التي ترث Error (ومنها OutOfMemoryError) قد تتجاوز مسار cleanup/تسجيل حالة النشر، كما قد يسمح خطأ close في finally بحجب الخطأ القاتل الأصلي.
+- في فرع التحقق العام فقط، تم تعديل الناشر بحيث:
+  1. يلتقط Throwable للحفاظ على bookkeeping والتنظيف، ثم يعيد رمي Exception أو Error الأصلي بنوعه دون تحويل Error إلى نجاح.
+  2. إذا وقع Error بعد نجاح renameat2، يبقى Error هو الخطأ الأساسي ويُرفق به marker من نوع PublishedButUnconfirmedException يحدد target، دون إنشاء حلقة cause.
+  3. أخطاء cleanup تُضاف كـ suppressed ولا تحجب السبب الأصلي.
+  4. confirmPublished() يحافظ على Error الأصلي أيضاً، مع إبقاء close error suppressed عند وجود خطأ سابق.
+- Java implementation commit: 00ea9ea4ed9b6126d42d853035739f4a772595aa.
+- Instrumentation test commit: 94e0a4bbcfb28972b529b4954fe80dd53595af53. يختبر helper الخاص بحالة fatal Error: بقاء AssertionError هو الأساسي، وإرفاق marker يحمل target دون cause دائري. هذا اختبار لحالة إدارة الاستثناءات، وليس محاكاة OOM حقيقي أو إثبات cleanup تحت نفاد الذاكرة.
+- Actions للـ HEAD النهائي 94e0a4bb:
+  - Source parity: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487462201
+  - API28 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487462267
+  - التشغيلان كانا قيد التنفيذ وقت كتابة هذا القسم؛ لا تُعلن النتيجة حتى اكتمال instrumentation وفحص السجلات.
+- توجد تشغيلات إضافية على commit Java السابق 00ea9ea؛ لا تُكرر اختبارات ناجحة على أي commit، ويُعتمد HEAD 94e0a4bb لتقييم التغيير مع الاختبار الجديد.
+- لم يُعدّل المستودع الخاص أو كود الإنتاج، ولم يُفعّل الترحيل أو الدمج أو الإصدار. اختبار Os.link الأصلي لا يزال مطلوباً ولا يُعطّل.

@@ -27,6 +27,52 @@ final class BackupArtifactStatusClassifier {
 
     private BackupArtifactStatusClassifier() {}
 
+    static State classifyPinned(File directory, boolean keyUsable,
+                                javax.crypto.SecretKey key) {
+        if (directory == null) return State.RECOVERY_REQUIRED;
+        int directoryFd = NativeRenameNoReplace.openDirectory(directory);
+        if (directoryFd < 0) return State.RECOVERY_REQUIRED;
+        State state;
+        try {
+            state = classifyPinnedDirectoryFd(directoryFd, keyUsable, key);
+        } finally {
+            int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
+            if (closeError != 0) state = State.RECOVERY_REQUIRED;
+        }
+        return state;
+    }
+
+    static State classifyPinnedDirectoryFd(int directoryFd, boolean keyUsable,
+                                           javax.crypto.SecretKey key) {
+        if (directoryFd < 0) return State.RECOVERY_REQUIRED;
+        try {
+            String[] names = NativeRenameNoReplace.listDirectory(directoryFd);
+            boolean foundArtifact = false;
+            boolean foundRestorableBackup = false;
+            for (String name : names) {
+                boolean backup = name.endsWith(".mgbak");
+                boolean temporary = name.endsWith(".tmp");
+                if (!backup && !temporary) continue;
+                foundArtifact = true;
+                if (temporary || !keyUsable || key == null) return State.RECOVERY_REQUIRED;
+                byte[] stored = NativeRenameNoReplace.readFileAt(
+                    directoryFd, name, BackupArtifactVerifier.MAX_STORED_BYTES);
+                try {
+                    if (!BackupArtifactVerifier.isRestorable(stored, name, key)) {
+                        return State.RECOVERY_REQUIRED;
+                    }
+                } finally {
+                    java.util.Arrays.fill(stored, (byte) 0);
+                }
+                foundRestorableBackup = true;
+            }
+            if (!foundArtifact) return State.EMPTY;
+            return foundRestorableBackup ? State.BACKUPS_PRESENT : State.RECOVERY_REQUIRED;
+        } catch (Exception error) {
+            return State.RECOVERY_REQUIRED;
+        }
+    }
+
     static State classify(File directory, boolean keyUsable, ArtifactVerifier verifier) {
         if (directory == null || verifier == null) return State.RECOVERY_REQUIRED;
         try {

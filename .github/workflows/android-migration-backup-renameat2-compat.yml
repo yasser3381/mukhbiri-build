@@ -66,5 +66,6 @@ jobs:
           arch: x86_64
           target: google_apis
           emulator-boot-timeout: 1800
+          disable-animations: false
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PmigrationBackupCompatAbi=x86_64 && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && adb shell am instrument -w -e class dz.mukhbiri.app.Renameat2KernelCompatibilityTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner

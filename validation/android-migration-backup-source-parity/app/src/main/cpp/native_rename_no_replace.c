@@ -245,11 +245,19 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeReadFileAt(
             || before.st_ctim.tv_nsec != after.st_ctim.tv_nsec
             || offset != expected)) error_number = EAGAIN;
 
-    if (fd >= 0 && close(fd) < 0 && error_number == 0) error_number = errno;
+    int close_error = 0;
+    if (fd >= 0 && close(fd) < 0) close_error = errno;
     (*env)->ReleaseStringUTFChars(env, name_value, name);
-    if (error_number != 0) {
+    if (error_number != 0 || close_error != 0) {
         if (buffer != NULL) { memset(buffer, 0, expected); free(buffer); }
-        throw_io(env, "descriptor-relative read-back", error_number);
+        jclass publisher = (*env)->FindClass(env, "dz/mukhbiri/app/NativeRenameNoReplacePublisher");
+        if (publisher == NULL) return NULL;
+        jmethodID make_failure = (*env)->GetStaticMethodID(env, publisher,
+                "readFailureFromErrors", "(II)Ljava/io/IOException;");
+        if (make_failure == NULL) return NULL;
+        jobject failure = (*env)->CallStaticObjectMethod(env, publisher, make_failure,
+                (jint) error_number, (jint) close_error);
+        if (failure != NULL) (*env)->Throw(env, (jthrowable) failure);
         return NULL;
     }
 

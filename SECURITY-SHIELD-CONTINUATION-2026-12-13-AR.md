@@ -2605,3 +2605,9 @@
 - حتى بعد اجتياز API35، يبقى هذا اختبار primitive معزولاً؛ لا يثبت أن جميع عمليات backup/status/read/migration تستخدم نفس directory inode والقفل.
 - ما زال fencing token وgeneration/revalidation قبل commit، وربط القفل بالمسار الحرج الكامل، وواجهة preview ثم explicit confirm/commit غير منجزة.
 - لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل integrationEnabled، ولا ترحيل بيانات أو إصدار/نشر.
+
+
+### 217.4 تشغيل التحقق بعد تخفيف صورة API35
+- بعد تحديث workflow، ظهر تشغيل جديد تلقائي على commit c6c4e784713b749ab21cf30de4547267a4924fdc: [Run 49666893259](https://github.com/yasser3381/mukhbiri-build/actions/runs/49666893259).
+- الحالة عند آخر فحص: in_progress. اكتملت خطوات إعداد Java وGradle وCapacitor وتثبيت Android SDK، وكان تجميع Instrumentation جارياً؛ لم يبدأ اختبار المحاكي بعد.
+- لا توجد نتيجة نجاح/فشل نهائية لهذا التشغيل وقت هذا التحديث. يجب التحقق من BUILD SUCCESSFUL وOK (21 tests) وعلامة BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS قبل اعتبار API35 متحققاً.

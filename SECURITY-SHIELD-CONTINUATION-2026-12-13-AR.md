@@ -2292,3 +2292,28 @@
 - لم أغير كود plugin أو المرشح في هذه المراجعة؛ التغيير توثيقي فقط.
 - لم يتغير المستودع الخاص، وما زال `integrationEnabled=false`. لا migration، لا دمج، ولا نشر.
 - نقطة الاستئناف التالية: بناء مصنف حالة موثوق واختبارات له في harness المعزول، مع عدم إعادة تشغيل API24/API28/API35 الناجحة ما لم يتغير كود يعتمد عليها.
+
+
+## القسم 204 — إضافة مصنف محافظ لحالة ملفات النسخ واختباره (15 ديسمبر 2026)
+
+### 204.1 التغيير المعزول
+- أضيف `BackupArtifactStatusClassifier.java` في مشروع `android-migration-backup-source-parity`، دون تعديل النسخة الحرفية من `MukhbiriMigrationBackupPlugin.java`.
+- حالات المصنف: `EMPTY` عند عدم وجود أي أثر نسخ؛ `BACKUPS_PRESENT` فقط إذا كان هناك ملف `.mgbak` قبله verifier الممرر؛ و`RECOVERY_REQUIRED` عند وجود `.tmp`، أو ملف مبتور/غير عادي/رابط رمزي، أو غياب المفتاح مع وجود أثر، أو فشل الفحص/التحقق.
+- لا يحذف المصنف ملفات ولا يستبدلها. عند تعذر فحص المجلد أو الملف يغلق الحالة على `RECOVERY_REQUIRED`.
+- عقد المصنف يتطلب أن يكون verifier هو نفسه تحقق القراءة الفعلي (bounded read + AES-GCM authentication + strict UTF-8 + envelope validation). الاختبارات الحالية تستخدم verifier اصطناعياً للتحقق من تصنيف الحالة فقط؛ لا تدّعي أنها اختبرت فك التشفير الحقيقي أو تكامل PluginCall.
+
+### 204.2 الاختبارات المضافة
+- أضيفت `BackupArtifactStatusClassifierTest` بسبع حالات: مجلد فارغ؛ ملف قبله verifier؛ ملف مبتور؛ ملف مؤقت يتيم حتى مع وجود نسخة أخرى؛ مفتاح غير صالح/مفقود مع وجود ملف؛ verifier يرمي خطأ؛ ورابط رمزي لملف النسخة.
+- عُدّل `run-exclusive-create-api35.sh` لتشغيل مجموعة المصنف بشكل منفصل بعد اختبارات الناشر الثلاثة، ويتطلب `OK (7 tests)` و`BACKUP_ARTIFACT_STATUS_TESTS=PASS`.
+- Workflow المختار: [Run 49633492156 — API35 Exclusive Create + Status Classifier](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492156). عند آخر فحص كان في مرحلة تثبيت منصة Android/NDK قبل التجميع؛ لا توجد نتيجة اختبار نهائية بعد.
+
+### 204.3 ملاحظة CI ومنع التكرار
+- بسبب path filters الواسعة في workflows القديمة داخل مجلد `android-migration-backup-source-parity/**`، أدى إضافة ملفات المصنف إلى تشغيل تلقائي إضافي لكل من API24 Exclusive Create وAPI24/API28 renameat2 وexact-source parity، إضافة إلى API35. هذه تشغيلات تلقائية وليست إعادة تشغيل يدوية.
+- الروابط التي ظهرت: [API24 Exclusive Create 49633492303](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492303)، [renameat2 API24 49633492017](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492017)، [renameat2 API28 49633492019](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492019)، [exact-source parity 49633492274](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492274). لا تعِد تشغيلها يدوياً؛ افحص نتائجها الحالية فقط، وضيّق path filters لاحقاً بعد تدقيق الاعتماديات حتى لا تتكرر هذه الـ fan-out.
+- المصنف الحالي لا يزيل TOCTOU بين تعداد الملفات وفحصها/فتحها؛ لا يستخدم بعد directory-FD pinned descriptor-relative verification. لذلك هو طبقة تصنيف محافظة للاختبار، وليس حلاً أمنياً نهائياً لمنافسة العمليات.
+
+### 204.4 الحدود والخطوة التالية
+1. انتظر نتيجة API35 وراجع logs؛ النجاح المطلوب لمجموعة المصنف هو `OK (7 tests)` و`BACKUP_ARTIFACT_STATUS_TESTS=PASS`.
+2. بعد نجاحها، اربط classifier بمسار plugin معدل في نسخة adapted-source منفصلة، واجعل verifier يعيد نفس تحقق `read()` الحقيقي، ثم اختبر Plugin-level حالات البيانات المشفرة والمفتاح المفقود.
+3. عالج TOCTOU بقفل OS وعمليات descriptor-relative قبل اعتماد أي حالة كدليل على قابلية الاستعادة.
+4. لا تعديل للمستودع الخاص، لا تفعيل للترحيل، لا دمج ولا نشر. `integrationEnabled=false` مستمرة، والإصدار المعروف `2.0.39`.

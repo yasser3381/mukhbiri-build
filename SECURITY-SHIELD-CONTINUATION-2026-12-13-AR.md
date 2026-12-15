@@ -2671,3 +2671,11 @@
 - التشغيلان الناتجان عن هذا commit ما زالا قيد التنفيذ عند تحرير هذا القسم: API24 [Run 49677839424](https://github.com/yasser3381/mukhbiri-build/actions/runs/49677839424)، وAPI35 [Run 49677839420](https://github.com/yasser3381/mukhbiri-build/actions/runs/49677839420). لا تعتمد النتيجة حتى يكتمل البناء وتظهر `OK (29 tests)` وعلامة PASS لكل منصة.
 - حدود لم تُغلق بعد: لم تُختبر بعد نقاط الانقطاع بين fsync الملف وfsync الدليل باختبارات fault injection، ولا محاكاة قتل العملية أثناء الكتابة، ولا التنافس بين عمليتين مستقلتين على ledger نفسه. المرشح يعمل فقط عندما يلتزم جميع المستدعين بالقفل نفسه؛ كما لم يُربط بعد بناشر النسخ الاحتياطي، وما زال الناشر يفتح directory FD خاصاً به. لذلك لا يمثل هذا بعد بروتوكولاً إنتاجياً متكاملاً.
 - لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل `integrationEnabled`، ولا استدعاء الترحيل، ولا دمج أو نشر.
+
+
+### ملحق القسم 222.1 — رفض fencing token الذي تجاوزه حجز أحدث
+
+- أثناء مراجعة منطق fencing قبل اعتماد نتائج CI، ظهر أن قبول أي fence أكبر من آخر committed fence لا يكفي: يمكن لمعاينة أقدم أن تلتزم بعد إصدار fence أحدث، وهذا يخالف معنى fencing.
+- تم تشديد `commitIfCurrent()` بحيث لا يقبل إلا `fence == lastIssuedFence`، إضافة إلى اشتراط أن يكون أكبر من آخر committed fence وموجوداً في السجل. وأضيف assertion إلى اختبار `durableLedgerRejectsStaleGenerationAndStaleFence` يثبت رفض fence الأقدم قبل commit الـ fence الأحدث.
+- الإصلاح في commit `f5e42d25ef3160ccd955510ca7e9cdb576a3ff02`.
+- التشغيلان الأحدث اللذان يحتويان هذا الإصلاح: API24 [Run 49678037398](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037398)، وAPI35 [Run 49678037408](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037408). كلاهما in_progress عند هذا التحديث؛ لا نعتمد نتيجة تشغيل commit الأسبق df083 كتحقق نهائي للإصلاح الأخير.

@@ -413,4 +413,28 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+    @Test
+    public void pinnedDirectoryDescriptorIgnoresReplacementAtOriginalPath() throws Exception {
+        File original = newDirectory();
+        File moved = new File(original.getParentFile(), original.getName() + "-moved");
+        int directoryFd = -1;
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            writeRealArtifact(original, OPERATION_ID, OPERATION_ID, plain);
+            directoryFd = NativeRenameNoReplace.openDirectory(original);
+            assertTrue("directory open failed", directoryFd >= 0);
+            assertTrue("could not move opened directory", original.renameTo(moved));
+            assertTrue("could not create replacement directory", original.mkdir());
+            write(original, "replacement.tmp", new byte[] {1, 2, 3});
+
+            assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
+                BackupArtifactStatusClassifier.classifyPinnedDirectoryFd(directoryFd, true, TEST_KEY));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            if (directoryFd >= 0) assertEquals(0, NativeRenameNoReplace.closeDirectory(directoryFd));
+            removeTree(original);
+            removeTree(moved);
+        }
+    }
+
 }

@@ -1797,3 +1797,19 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 3. لا تعاود API24/API28 أو source parity المحسومة، ولا تغيّر candidate قبل ظهور دليل يربط الفشل به.
 
 - المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولا migration أو merge أو release. الإصدار المعروف `2.0.39`. المتبقي للنشر كما في القسم 196؛ لا يوجد موعد موثوق.
+
+
+## 198 اكتشاف التشغيلات التلقائية الخمسة على commit 83f27dc (15 ديسمبر 2026)
+
+- بعد التحقق الصحيح باستخدام GitHub commit workflow runs على حدث push، ظهر أن commit `83f27dc1cefd8cabc56c0f00e07c323d575f0eef` أطلق خمسة Workflows، وليس API35 وحده. كانت نتيجة check-runs الفارغة التي فُحصت سابقاً لا تعني عدم وجود تشغيلات؛ كان ذلك استعلاماً غير كافٍ.
+- التشغيلات الخمسة:
+  - [Run 49610299336 — exclusive-create API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299336)
+  - [Run 49610299323 — exclusive-create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299323)
+  - [Run 49610299325 — renameat2 API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299325)
+  - [Run 49610299345 — renameat2 API28](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299345)
+  - [Run 49610299350 — private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299350)
+- في آخر فحص كانت جميعها `in_progress`. وصلت الأربعة focused API24/API28/API35 إلى مرحلة `Compile focused ... test`، أما source parity فوصل إلى `Compile exact private plugin in Debug and Release` بعد نجاح source snapshot verification. لم تظهر نتائج اختبار أو نجاح/فشل نهائي بعد.
+- هذا fan-out سببه path filters واسعة في workflows تستجيب لتغييرات ضمن مجلد validation نفسه، وليس دليلاً على حاجة إعادة الاختبارات الناجحة. لا تبدأ أي تشغيل إضافي حتى تُجمع نتائج التشغيلات الخمسة الحالية.
+- الإجراء التصحيحي القادم بعد اكتمالها: تضييق path filters لكل workflow إلى ملفاته ومصادره الخاصة فعلاً، أو استخدام workflow_dispatch/inputs موجهة، ثم اختبار عدم تشغيل الجيران على تغيير سكربت API35 فقط. لا تُعدّل filters الآن بينما هذه التشغيلات تعمل حتى لا تنشأ موجة أخرى.
+- لم يُعدّل المرشح أو JNI/native بسبب هذه التشغيلات. لم يتغير المستودع الخاص أو التطبيق الإنتاجي، ولا تزال `integrationEnabled=false`. معيار API35 يظل `OK (3 tests)` مع marker، ونتيجة source parity تظل منفصلة عن نتيجة المرشح.
+- نقطة الاستئناف: استعلم عن jobs الخمسة نفسها حتى تنتهي، واجمع logs لكل job فاشل أو markers لكل job ناجح. بعد ذلك وثّق النتائج الفعلية، ثم أصلح fan-out في commit مستقل دون إطلاق مصطنع لباقي workflows. المتبقي للنشر كما في القسم 196؛ لا موعد موثوق.

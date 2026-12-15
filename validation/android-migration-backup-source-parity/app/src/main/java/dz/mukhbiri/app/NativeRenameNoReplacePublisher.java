@@ -155,6 +155,21 @@ final class NativeRenameNoReplacePublisher {
     }
 
 
+    /** Builds read-back failure with the primary errno and any secondary close errno. */
+    static IOException readFailureFromErrors(int primaryError, int closeError) {
+        if (primaryError < 0 || closeError < 0) {
+            return new IOException("native read-back returned an invalid error status");
+        }
+        if (primaryError == 0 && closeError == 0) return null;
+        IOException failure = errno(
+                primaryError != 0 ? "descriptor-relative read-back" : "close read-back descriptor",
+                primaryError != 0 ? primaryError : closeError);
+        if (primaryError != 0 && closeError != 0) {
+            failure.addSuppressed(errno("close read-back descriptor", closeError));
+        }
+        return failure;
+    }
+
     /** Converts {primary errno, close errno, created flag} without hiding either failure. */
     static IOException createFailureFromResult(int[] result) {
         if (result == null || result.length != 3 || result[0] < 0 || result[1] < 0

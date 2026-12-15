@@ -40,7 +40,7 @@ final class BackupArtifactVerifier {
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
     private static final int MAX_PLAIN_BYTES = 27 * 1024 * 1024;
-    private static final int MAX_STORED_BYTES = MAX_PLAIN_BYTES + 1024;
+    static final int MAX_STORED_BYTES = MAX_PLAIN_BYTES + 1024;
     private static final byte[] MAGIC =
         "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern FILE_NAME = Pattern.compile(

@@ -439,4 +439,52 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+
+    @Test
+    public void exclusiveLockSerializesIndependentDirectoryOpens() throws Exception {
+        File dir = newDirectory();
+        int firstDirectoryFd = -1;
+        int firstLockFd = -1;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            firstDirectoryFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(firstDirectoryFd >= 0);
+            firstLockFd = NativeRenameNoReplace.acquireExclusiveLock(firstDirectoryFd, ".migration-backup.lock");
+            assertTrue(firstLockFd >= 0);
+
+            final java.util.concurrent.CountDownLatch attempting = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicBoolean acquired = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final File lockDirectory = dir;
+            java.util.concurrent.Future<Boolean> contender = executor.submit(() -> {
+                int contenderDirectoryFd = NativeRenameNoReplace.openDirectory(lockDirectory);
+                int contenderLockFd = -1;
+                try {
+                    attempting.countDown();
+                    contenderLockFd = NativeRenameNoReplace.acquireExclusiveLock(
+                        contenderDirectoryFd, ".migration-backup.lock");
+                    acquired.set(true);
+                    return true;
+                } finally {
+                    if (contenderLockFd >= 0) NativeRenameNoReplace.releaseExclusiveLock(contenderLockFd);
+                    NativeRenameNoReplace.closeDirectory(contenderDirectoryFd);
+                }
+            });
+
+            assertTrue(attempting.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            Thread.sleep(250);
+            assertFalse("second independent open bypassed exclusive flock", acquired.get());
+
+            assertEquals(0, NativeRenameNoReplace.releaseExclusiveLock(firstLockFd));
+            firstLockFd = -1;
+            assertTrue("contender did not acquire after release",
+                contender.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(acquired.get());
+        } finally {
+            if (firstLockFd >= 0) NativeRenameNoReplace.releaseExclusiveLock(firstLockFd);
+            if (firstDirectoryFd >= 0) NativeRenameNoReplace.closeDirectory(firstDirectoryFd);
+            executor.shutdownNow();
+            removeTree(dir);
+        }
+    }
+
 }

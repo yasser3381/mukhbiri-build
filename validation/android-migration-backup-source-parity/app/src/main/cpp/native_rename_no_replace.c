@@ -34,6 +34,43 @@ static int openat_retry(int dirfd, const char *name, int flags, mode_t mode) {
     return result;
 }
 
+/*
+ * Resolve an absolute directory path one component at a time. O_NOFOLLOW on
+ * openat protects every component, not merely the final component as it does
+ * when passed to open(absolute_path).
+ */
+static int open_directory_nofollow(const char *path) {
+    if (path == NULL || path[0] != '/') { errno = EINVAL; return -1; }
+    char *copy = strdup(path);
+    if (copy == NULL) { errno = ENOMEM; return -1; }
+    int current = open_retry("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (current < 0) { free(copy); return -1; }
+
+    char *cursor = copy;
+    while (*cursor == '/') cursor++;
+    while (*cursor != '\\0') {
+        char *component = cursor;
+        while (*cursor != '\\0' && *cursor != '/') cursor++;
+        if (*cursor == '/') { *cursor = '\\0'; cursor++; }
+        while (*cursor == '/') cursor++;
+        if (component[0] == '\\0' || strcmp(component, ".") == 0
+                || strcmp(component, "..") == 0) {
+            close(current); free(copy); errno = EINVAL; return -1;
+        }
+        int next = openat_retry(current, component,
+                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC, 0);
+        if (next < 0) {
+            int saved = errno; close(current); free(copy); errno = saved; return -1;
+        }
+        if (close(current) < 0) {
+            int saved = errno; close(next); free(copy); errno = saved; return -1;
+        }
+        current = next;
+    }
+    free(copy);
+    return current;
+}
+
 static int fsync_retry(int fd) {
     int result;
     do { result = fsync(fd); } while (result < 0 && errno == EINTR);
@@ -70,7 +107,7 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectory(
         (*env)->ReleaseStringUTFChars(env, path_value, path);
         return -EINVAL;
     }
-    int fd = open_retry(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = open_directory_nofollow(path);
     int saved = fd < 0 ? errno : 0;
     (*env)->ReleaseStringUTFChars(env, path_value, path);
     return fd < 0 ? -saved : fd;

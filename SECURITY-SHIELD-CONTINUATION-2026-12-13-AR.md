@@ -2177,3 +2177,30 @@
 2. إذا فشل packaging أو ELF، اقرأ أول خطوة فاشلة وسجلها وحدد الخلل قبل تعديل السكربت.
 3. إذا نجح APK/ELF وInstrumentation، اعتبر harness package-level متحققاً على ABIs الأربع، مع بقاء تشغيل emulator الفعلي x86_64 فقط.
 4. بعد ذلك ابدأ تصميم دمج native library في المصدر الخاص: CMake/NDK wiring بعد Capacitor sync، System.loadLibrary، ABIs النهائية، وربط PluginCall write/read integration tests. لا تفعّل migration ولا تمس بيانات أو مفاتيح الإنتاج.
+
+
+## القسم 199 — حسم التشغيلات المتفرعة على commit 83f27dc (15 ديسمبر 2026)
+
+### 199.1 النتيجة النهائية للتشغيلات الخمسة
+جميع التشغيلات الخمسة التي انطلقت تلقائياً بسبب تداخل path filters اكتملت:
+
+- Exclusive Create API 24: [Run 49610299323](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299323) — success. خطوة Instrumentation اكتملت بنجاح.
+- renameat2 API 24: [Run 49610299325](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299325) — success. اختبار التوافق المحدد اكتمل.
+- renameat2 API 28: [Run 49610299345](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299345) — success. اختبار التوافق المحدد اكتمل.
+- Exclusive Create API 35: [Run 49610299336](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299336) — failure في Instrumentation بعد نجاح compilation وبناء APK وتثبيته. خرجت الأداة برسالة `Process crashed` و`INSTRUMENTATION_CODE: 0` دون marker نجاح الاختبارات. Logcat الملتقط أظهر `Fatal signal 6 (SIGABRT)` في عملية نظام Bluetooth (`droid.bluetooth`، thread `bt_stack_manage`)، ولم يظهر ضمن المقتطف استثناء Java من المرشح. يصنف كتعطل محاكي/خدمة نظام محتمل، لا كإثبات نجاح المرشح ولا كفشل assertion محدد فيه. يحتاج عزل بيئة المحاكي قبل إعادة الاختبار.
+- Private Source Parity: [Run 49610299350](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299350) — failure واحد من 32 اختباراً. snapshot verification، Debug/Release compilation، وRelease test-hook isolation نجحت. الفشل الوحيد هو اختبار المصدر الخاص عند `Os.link` مع `EACCES (Permission denied)`. تشخيص الصلاحيات أظهر نفس UID للمجلد والملف؛ هذه إعادة تأكيد للمشكلة المعروفة في المحاكي، وليست إصلاحاً للمصدر الخاص. اختبارات المرشحات الأخرى في المجموعة سجلت نجاحاً.
+
+### 199.2 ما تثبته النتائج وما لا تثبته
+- تثبت تشغيلات API24/API28 المحددة أن اختبارات التوافق والمرشح الخاصة بها نجحت على المحاكيات المستخدمة.
+- لا تثبت أن Exclusive Create API35 اجتاز Instrumentation؛ لا يوجد marker نجاح لأن عملية الاختبار انهارت.
+- لا تثبت نتيجة Source Parity نجاح plugin الخاص؛ ما زال مسار `Os.link` يفشل بـ EACCES في بيئة الاختبار.
+- لا يوجد دليل على إصلاح التكامل في التطبيق الخاص أو تشغيل backup قبل migration.
+- لم يتغير مستودع التطبيق الخاص، ولم تُفعّل `integrationEnabled`، ولم يحدث دمج أو نشر.
+
+### 199.3 نقطة الاستئناف
+1. لا تعِد تشغيل API24/API28 الناجحة على commit نفسه.
+2. لا تكرر Source Parity بلا تغيير primitive المصدر؛ سبب EACCES معروف ولم يتغير.
+3. قبل إعادة API35، اعزل تعطل Bluetooth في المحاكي أو غيّر إعداد/صورة المحاكي بما يعالج سبب التعطل، ثم شغّل الاختبار المركز فقط وتحقق من marker `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`.
+4. راجع path filters لكل workflow لتقليل fan-out؛ لا تنشئ commit يسبب إعادة غير لازمة للاختبارات السابقة.
+5. تبقى بوابات الدمج إلى التطبيق الخاص كما هي: تصميم OS lock/fencing وإعادة التحقق من generation وتأكيد المستخدم، تكامل PluginCall الفعلي، استعادة الانقطاع، والتحقق على ABIs وأجهزة فعلية. لا تفعّل migration أو تنشر إصداراً.
+6. الإصدار المعروف للمستخدم ما زال `2.0.39`؛ لا يوجد إصدار جديد أو موعد نشر مثبت.

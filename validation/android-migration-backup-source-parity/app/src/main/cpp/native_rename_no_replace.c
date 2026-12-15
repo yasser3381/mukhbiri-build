@@ -183,6 +183,25 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeSyncDirectory(
 }
 
 JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeMkdirAt(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value, jint mode) {
+    (void) clazz;
+    if (name_value == NULL) return EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return ENOMEM;
+    int result;
+    if (!valid_component(name)) {
+        result = EINVAL;
+    } else if (mkdirat(dirfd, name, (mode_t) mode) == 0) {
+        result = 0;
+    } else {
+        result = errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    return result;
+}
+
+JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeUnlinkAt(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value) {
     (void) clazz;

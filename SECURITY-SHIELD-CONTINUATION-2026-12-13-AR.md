@@ -2633,3 +2633,17 @@
 - تمت مراجعة واجهة القفل الحالية: الغلاف يثبت descriptor للدليل ويأخذ flock عليه، لكنه لا يثبت أن الدليل المفتوح هو نفسه مسار التخزين الحي المقصود بعد استبدال/نقل المسار، ولا يوفر generation أو fencing token. كما أن `NativeRenameNoReplacePublisher.publish()` ما زال يقبل المسار ويفتح descriptor مستقلاً، ولا يفرض امتلاك `DirectoryFlockLockCandidate` طوال النشر؛ لذلك لا يوجد حتى الآن ربط برمجي يضمن أن القفل يغطي عمليات النشر والتحقق والالتزام كلها.
 - الخطوة التالية المحددة: بناء واختبار عقد preview/commit مع generation متزايد ورفض commit عند تغير generation منذ preview، ثم ربطه بمقبض القفل نفسه بدلاً من فتح دليل مستقل داخل كل عملية. يجب أن يكون الاختبار قادراً على إثبات stale-preview rejection، وعدم إعادة استخدام fencing token قديم، وسلوك الاستئناف بعد crash. لا تُدّعى سلامة البروتوكول قبل إثبات هذه الحالات.
 - النطاق بقي كما هو: المستودع العام المعزول فقط؛ لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تغيير `integrationEnabled=false`، ولا تفعيل الترحيل، ولا دمج أو إصدار أو نشر.
+
+
+## القسم 220 — نموذج preview/commit مع generation وfencing (اختبارات العقد)
+
+- أضيف في مستودع التحقق العام فقط الصنف `MigrationGenerationGateCandidate.java`، commit `498b201d36d7743dc7637816565555d59cef2bfb`.
+- ينشئ `createPreview()` معاينة تحمل source generation وoperationId وSHA-256 digest ورمز fencing محجوزاً من GenerationLedger، مع اشتراط بقاء DirectoryFlockLockCandidate مفتوحاً.
+- يرفض `commit()` التنفيذ دون explicit confirmation، ثم يمرر expected generation ورمز fencing وoperationId والـ digest إلى `commitIfCurrent()`. عقد دفتر الأجيال يشترط أن يكون حجز الرمز monotonic/durable وأن يكون compare-and-commit ذرياً ودائماً.
+- أضيف اختباران: رفض المعاينة بعد تغيير generation، ورفض الالتزام دون تأكيد صريح مع التحقق من تزايد رموز fencing. ارتفع عدد اختبارات مجموعة classifier من 23 إلى 25، وتحدثت scripts وworkflows لتطلب `OK (25 tests)`.
+- التشغيلان المرتبطان بالـ commit الجديد:
+  - API24 [Run 49673424822](https://github.com/yasser3381/mukhbiri-build/actions/runs/49673424822).
+  - API35 [Run 49673424771](https://github.com/yasser3381/mukhbiri-build/actions/runs/49673424771).
+  - الحالة عند تدوين هذا القسم: كلاهما in_progress؛ لا تُعتمد نتيجة نجاح حتى يكتمل BUILD وظهور `OK (25 tests)` وعلامة PASS الخاصة بكل منصة.
+- قيد جوهري: الاختبارات الحالية تستخدم `InMemoryGenerationLedger` داخل الاختبار لإثبات عقد الحالة فقط. لم يُنفذ بعد دفتر أجيال دائم على القرص، ولا atomic compare-and-set عبر العمليات، ولا استرداد fencing بعد crash. لذلك لا يمثل هذا الكود بروتوكول ترحيل إنتاجياً ولا يثبت الحماية من عمليات متعددة أو إعادة تشغيل التطبيق.
+- لم يتم ربط هذا المرشح بمسار backup أو migration في التطبيق الخاص؛ لا تعديل للمستودع الخاص، ولا تغيير `integrationEnabled=false`، ولا ترحيل أو دمج أو نشر.

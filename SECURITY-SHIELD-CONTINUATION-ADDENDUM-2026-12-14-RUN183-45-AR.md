@@ -1241,3 +1241,17 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - توجد أيضاً تشغيلات وسيطة على commit Java السابق bc0810b بسبب ترتيب تحديث الملفين؛ لا يُعاد أي تشغيل مكتمل على نفس commit. يُعتمد تشغيل commit الاختبار النهائي 6ecdc99 لتقييم التغيير كاملاً.
 - لا يوجد أي تعديل على مستودع التطبيق الخاص أو production plugin، ولا تفعيل للترحيل أو دمج أو إصدار. اختبار المصدر الأصلي Os.link يبقى دون تعطيل، وفشله السابق EACCES يظل حاجز توافق قائماً.
 - بوابات النشر لم تتغير: استبدال آلية Os.link في مصدر الإنتاج بآلية no-replace معتمدة؛ دمج JNI/Java فعلياً ضمن التطبيق وABIs المستهدفة؛ OS lock/fencing وإعادة قراءة generation؛ تأكيد المستخدم قبل commit؛ bridge wiring؛ strict JSON/UTF-8 parity؛ crash/concurrency/recovery؛ اختبار الأجهزة الفعلية والترقية الموقعة من 2.0.39؛ وموافقة صريحة على الدمج والإصدار. لا يوجد تقدير زمني موثوق بعد.
+
+
+## 175. نتائج تشغيل confirmPublished close-state — Run 24 / parity
+
+- فُحصت النتائج الفعلية للـ commit 6ecdc99e811ac0858d10c0f3c79fe1270678f108، دون إعادة تشغيل أي اختبار على commit نفسه.
+- Private-source parity Run 49480924083: فشل إجمالي الاختبارات، لكن خطوات التحقق من source snapshots نجحت، وبناء Debug وRelease نجح، وفحص عزل native fault hooks في Release نجح. بدأ Android API35 instrumentation ونفّذ 24 اختباراً؛ 23 نجحت واختبار واحد فقط فشل.
+- الاختبار الجديد confirm-close ظهر ناجحاً في سجل الجهاز: PRODUCTION_SHAPED_CONFIRM_CLOSE published_verified=EXPLICIT close_error=VISIBLE PASS. كما ظهرت نجاحات create/readback error preservation، descriptor-relative bounded no-follow readback، publisher collision/reconciliation، concurrency exactly-one-winner، unsupported syscall fail-closed، وfault cleanup.
+- الفشل الوحيد المتبقي في suite هو اختبار exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب ErrnoException: link failed: EACCES من Os.link في المصدر الأصلي. تشخيص التشغيل أكد أن المجلد والملف يملكان UID التطبيق نفسه وبصلاحيات app-private، ومع ذلك أعاد link EACCES. لم يُعطل الاختبار ولم تُخفف شروطه.
+- API28 compatibility Run 49480924091: SUCCESS. بنيت APKs وثُبتا مباشرة عبر ADB، ثم انتهى Renameat2KernelCompatibilityTest بـ OK (1 test). هذا يؤكد renameat2(RENAME_NOREPLACE) على Android 9/API28 x86_64 emulator فقط؛ لا يثبت جميع الأجهزة أو ABIs.
+- الروابط المباشرة:
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49480924083
+  - https://github.com/yasser3381/mukhbiri-build/actions/runs/49480924091
+- الخلاصة: إصلاح حالة إغلاق confirmation ناجح في الاختبار المضاف، وAPI28 compatibility ناجح؛ لكن مجموعة parity الكاملة ما زالت حمراء بسبب عيب Os.link في plugin الأصلي. لا يجوز وصف البناء/التحقق الكلي بأنه ناجح.
+- لا تغييرات على المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل أو دمج أو إصدار. الخطوة الهندسية التالية ليست إعادة الاختبار نفسه؛ بل إعداد patch إنتاجي مضبوط لاستبدال hard-link publication بـ descriptor-relative renameat2(RENAME_NOREPLACE) مع توصيل JNI production library فعلياً، ثم مراجعة ABI/device support وإغلاق lock/fencing/confirmation/bridge gates قبل أي تشغيل ترحيل.

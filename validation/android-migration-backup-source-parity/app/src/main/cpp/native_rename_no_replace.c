@@ -301,9 +301,11 @@ JNIEXPORT jobjectArray JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeListDirectory(
         JNIEnv *env, jclass clazz, jint dirfd) {
     (void) clazz;
-    int duplicate = dup(dirfd);
+    /* openat(".") creates an independent open-file description. dup(dirfd)
+     * would share the directory offset and make a second enumeration appear empty. */
+    int duplicate = openat_retry(dirfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
     if (duplicate < 0) {
-        throw_io(env, "duplicate directory descriptor", errno);
+        throw_io(env, "open pinned directory stream", errno);
         return NULL;
     }
     DIR *stream = fdopendir(duplicate);

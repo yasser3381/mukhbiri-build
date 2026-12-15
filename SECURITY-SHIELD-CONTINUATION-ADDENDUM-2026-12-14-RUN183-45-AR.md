@@ -1680,3 +1680,28 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - `integrationEnabled=false` باقٍ، ولا توجد migration فعالة أو merge أو release. لم تمس بيانات المستخدم أو Keystore/alias.
 - الإصدار المعروف ما زال `2.0.39`، ولا يوجد تحديث جديد منشور.
 - الخطوة التالية: حسم Run 49556187282 من سجل الاختبارات؛ ثم بناء adapted-source parity منفصل إذا نجح المرشح، مع تبديل primitive النشر فقط ومقارنة semantics دون الادعاء أن ذلك يختبر private source الأصلي. بعدها يلزم إغلاق OS lock/fencing/revalidation/recovery، ثم preview-confirm-commit وتكامل PluginCall واختبارات الاستعادة، وبناء وتوقيع الإصدار والتحقق من التحديث. لا يوجد موعد نشر موثوق قبل إغلاق هذه البوابات.
+
+
+## 193 تشخيص فشل تشغيل API35 الأول ومعالجة جاهزية محاكي CI (15 ديسمبر 2026)
+
+### 193.1 نتيجة Run 49556187282
+- [Run 49556187282 — exclusive-create candidate API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49556187282): **completed / failure**.
+- مرحلة إعداد Java/Gradle وAndroid API35، ثم خطوة Compile focused candidate test نجحت؛ لا يوجد خطأ compile في المرشح.
+- فشل التشغيل في خطوة تثبيت APK قبل بدء instrumentation. سجل ADB أظهر:
+  - cmd: Failure calling service activity: Broken pipe (32) أثناء broadcast متعلق بالمحاكي.
+  - ثم adb install app-debug.apk فشل برسالة cmd: Failure calling service package: Broken pipe (32).
+- لم يظهر OK (3 tests) ولا EXCLUSIVE_CREATE_API35_TESTS=PASS؛ لذلك هذا التشغيل لا يثبت نجاح أو فشل منطق exclusive-create candidate على API35. التصنيف الصحيح: تعطل/عدم استقرار خدمة Package Manager في المحاكي قبل الاختبارات، وليس assertion أو خطأ بروتوكول.
+- لا نعيد تشغيل run نفسه على حاله ولا نكرر API24 الذي ثبت نجاحه. المطلوب معالجة readiness/retry في workflow ثم تشغيل focused API35 فقط.
+
+### 193.2 تعديل CI محدود
+- تم تحديث .github/workflows/android-migration-backup-exclusive-create-api35.yml فقط، في harness العام، commit 031b280dca165385002dff712375d2e58c77507f.
+- قبل تثبيت APK أصبح workflow ينتظر adb wait-for-device ثم يفحص جاهزية Package Manager عبر adb shell pm list packages مع مهلة محددة. أضيفت إعادة محاولة محدودة لتثبيت كل APK، مع انتظار الجهاز بين المحاولات.
+- لم يتغير Java candidate أو JNI/native code أو الاختبارات أو source snapshot أو أي ملف في المستودع الخاص. هذا تعديل لاستقرار بيئة CI فقط، ولا يغير دلالة البروتوكول.
+- التشغيل التلقائي الجديد: [Run 49559000158 — exclusive-create candidate API35 retry](https://github.com/yasser3381/mukhbiri-build/actions/runs/49559000158). الحالة عند تحديث المذكرة: in_progress. ننتظر التثبيت ثم instrumentation؛ معيار النجاح هو OK (3 tests) وEXCLUSIVE_CREATE_API35_TESTS=PASS.
+
+### 193.3 نقطة الاستئناف والحدود
+1. افحص Run 49559000158 أولاً، وراجع job logs والنتائج الفعلية، لا الحالة العامة فقط.
+2. إذا اكتملت API35 بنجاح، تكون صلاحية candidate مثبتة بثلاثة اختبارات focused على API24 وAPI35 فقط؛ لا يعني ذلك أنه إصلاح لـ Os.link EACCES في exact private source ولا يثبت crash recovery أو تكافؤ atomicity.
+3. إذا فشل تثبيت APK مجدداً، افصل فشل emulator/ADB عن instrumentation ولا تكرر اختبار البروتوكول دون وصوله إلى runner.
+4. بعد نجاح API35، الخطوة التالية مراجعة تصميم adapted-source parity لتغيير primitive النشر فقط مع الحفاظ على envelope/auth/read/verify، ثم اختبارات crash/recovery وOS lock/fencing/revalidation. لا تنقل التغيير إلى private repo.
+- لا تغيير في yasser3381/mukhbiri أو التطبيق الإنتاجي؛ integrationEnabled=false، ولا migration أو merge أو release. الإصدار المعروف 2.0.39. لا يوجد موعد نشر موثوق؛ لا يزال يتبقى حسم primitive API24+، adapted-source parity، lock/fencing/recovery، مسار preview ثم user confirmation/commit وإعادة التحقق من generation، ثم تكامل واختبارات نهائية وتوقيع ونشر بموافقة صريحة.

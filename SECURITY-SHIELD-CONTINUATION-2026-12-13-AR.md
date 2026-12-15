@@ -2509,3 +2509,22 @@
 - لم تتم إضافة fencing token أو generation counter؛ لذلك لا تزال حماية stale actors وإعادة التحقق بعد استعادة القفل غير منجزة.
 - لم يربط القفل بعد بكل عمليات إنشاء backup والتحقق والقراءة وتصنيف الحالة والترحيل. لا يوجد ضمان snapshot ذري لمحتويات الدليل بمجرد تعدادها.
 - لا تعديل للمستودع الخاص، ولا ربط بـ `MukhbiriMigrationBackupPlugin.status()`، ولا تغيير `integrationEnabled=false`، ولا migration UI أو preview/confirmation/commit، ولا دمج أو نشر. إصدار التطبيق المعروف 2.0.39.
+
+
+## القسم 213 — تشخيص فشل تجميع اختبار القفل وإصلاح واجهة Java
+
+- تمت مراجعة التشغيلين الناتجين عن commit `c91e32ddb74cc3c022ca57634708f02c1a944cb0`:
+  - API24: [Run 49655650816](https://github.com/yasser3381/mukhbiri-build/actions/runs/49655650816) — فشل في `:app:compileDebugAndroidTestJavaWithJavac`.
+  - API35: [Run 49655650790](https://github.com/yasser3381/mukhbiri-build/actions/runs/49655650790) — فشل في مرحلة التجميع نفسها.
+- السبب الجذري: صنف `NativeRenameNoReplace` أعلن الدالتين الأصليتين الخاصتين `nativeAcquireExclusiveLock` و`nativeReleaseExclusiveLock` لكنه لم يوفّر غلافي Java المرئيين للاختبار `acquireExclusiveLock` و`releaseExclusiveLock`. لذلك لم تُنفّذ اختبارات القفل أصلاً. ليست هذه مشكلة محاكي ولا فشلاً في سلوك `flock`.
+- أضيف الغلافان في commit `9ace1efdc29422e61441737203b7532b2cd425ae` في المستودع العام المعزول فقط.
+- بعد هذا الإصلاح، GitHub Actions أنشأ تلقائياً تشغيلات بسبب مرشحات المسارات:
+  - API24 artifact status: [Run 49657269097](https://github.com/yasser3381/mukhbiri-build/actions/runs/49657269097)
+  - API35 artifact status: [Run 49657268966](https://github.com/yasser3381/mukhbiri-build/actions/runs/49657268966)
+  - renameat2 API24: [Run 49657268993](https://github.com/yasser3381/mukhbiri-build/actions/runs/49657268993)
+  - renameat2 API28: [Run 49657269004](https://github.com/yasser3381/mukhbiri-build/actions/runs/49657269004)
+  - exclusive-create API24: [Run 49657269007](https://github.com/yasser3381/mukhbiri-build/actions/runs/49657269007)
+- جميع هذه التشغيلات كانت قيد التنفيذ عند توثيق هذا القسم. لا تُعلن نتائجها قبل فحص conclusion وسجلات الاختبار.
+- لم يُعد تشغيل أي workflow يدوياً؛ التشغيلات الخمسة نتجت تلقائياً من تحديث مسار Java المشترك.
+- النطاق لا يزال مرشح قفل معزولاً: لا يثبت بعد احتفاظ القفل عبر جميع مسارات القراءة/الكتابة/الترحيل، ولا يمنع split-lock إذا حُذف ملف القفل واستُبدل، ولا يضيف fencing/generation.
+- لم يحدث أي تعديل في المستودع الخاص أو تطبيق الإنتاج، ولم تُفعّل ميزة الترحيل أو يُنشأ إصدار Release.

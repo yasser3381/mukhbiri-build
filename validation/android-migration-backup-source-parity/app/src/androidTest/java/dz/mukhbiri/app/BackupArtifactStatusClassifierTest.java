@@ -7,15 +7,29 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import android.system.Os;
 
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.UUID;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 @RunWith(AndroidJUnit4.class)
 public final class BackupArtifactStatusClassifierTest {
+    private static final String OPERATION_ID = "0123456789abcdef0123456789abcdef";
+    private static final String OTHER_OPERATION_ID = "fedcba9876543210fedcba9876543210";
+    private static final byte[] MAGIC = "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
+    private static final SecretKeySpec TEST_KEY = new SecretKeySpec(new byte[32], "AES");
+
     private File newDirectory() {
         File dir = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
             "backup-status-classifier-" + UUID.randomUUID());
@@ -39,8 +53,94 @@ public final class BackupArtifactStatusClassifierTest {
         file.delete();
     }
 
+    // This fake verifier tests only the classifier contract, not cryptographic restorability.
     private BackupArtifactStatusClassifier.ArtifactVerifier acceptsNonEmptyFiles() {
         return file -> file.isFile() && file.length() >= 8;
+    }
+
+    private BackupArtifactStatusClassifier.ArtifactVerifier realVerifier() {
+        return file -> BackupArtifactVerifier.isRestorable(file, TEST_KEY);
+    }
+
+    private BackupArtifactStatusClassifier.State classifyWithRealVerifier(File dir) {
+        return BackupArtifactStatusClassifier.classify(dir, true, realVerifier());
+    }
+
+    private byte[] validEnvelopeBytes(String operationId) throws Exception {
+        String sourceText = "{\"settings\":{},\"reference\":{}}";
+        byte[] source = sourceText.getBytes(StandardCharsets.UTF_8);
+        String sourceSha = hex(MessageDigest.getInstance("SHA-256").digest(source));
+        String createdAt = "2026-12-15T20:00:00.000Z";
+
+        JSONObject unsigned = new JSONObject();
+        unsigned.put("app", "mukhbiri");
+        unsigned.put("format", "mukhbiri-daily-report-migration-backup");
+        unsigned.put("version", 1);
+        unsigned.put("operationId", operationId);
+        unsigned.put("createdAt", createdAt);
+        unsigned.put("sourceEncoding", "utf-8");
+        unsigned.put("sourceBytes", source.length);
+        unsigned.put("sourceSha256", sourceSha);
+        unsigned.put("sourceText", sourceText);
+        String envelopeSha = hex(MessageDigest.getInstance("SHA-256")
+            .digest(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
+
+        JSONObject envelope = new JSONObject();
+        envelope.put("app", "mukhbiri");
+        envelope.put("format", "mukhbiri-daily-report-migration-backup");
+        envelope.put("version", 1);
+        envelope.put("operationId", operationId);
+        envelope.put("createdAt", createdAt);
+        envelope.put("sourceEncoding", "utf-8");
+        envelope.put("sourceBytes", source.length);
+        envelope.put("sourceSha256", sourceSha);
+        envelope.put("sourceText", sourceText);
+        envelope.put("envelopeSha256", envelopeSha);
+        Arrays.fill(source, (byte) 0);
+        return envelope.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] encrypt(String operationId, byte[] plain) throws Exception {
+        byte[] iv = new byte[12];
+        Arrays.fill(iv, (byte) 0x2a);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, TEST_KEY, new GCMParameterSpec(128, iv));
+        cipher.updateAAD(("dz.mukhbiri.app|migration-backup|v1|" + operationId)
+            .getBytes(StandardCharsets.UTF_8));
+        byte[] ciphertext = cipher.doFinal(plain);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        output.write(MAGIC);
+        output.write(1);
+        output.write(hexToBytes(operationId));
+        output.write(iv);
+        output.write(ciphertext);
+        Arrays.fill(ciphertext, (byte) 0);
+        Arrays.fill(iv, (byte) 0);
+        return output.toByteArray();
+    }
+
+    private File writeRealArtifact(File dir, String fileOperationId, String storedOperationId,
+                                   byte[] plain) throws Exception {
+        byte[] stored = encrypt(storedOperationId, plain);
+        try {
+            return write(dir, "daily-report-migration-" + fileOperationId + ".mgbak", stored);
+        } finally {
+            Arrays.fill(stored, (byte) 0);
+        }
+    }
+
+    private static byte[] hexToBytes(String value) {
+        byte[] result = new byte[value.length() / 2];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = (byte) Integer.parseInt(value.substring(i * 2, i * 2 + 2), 16);
+        }
+        return result;
+    }
+
+    private static String hex(byte[] value) {
+        StringBuilder result = new StringBuilder(value.length * 2);
+        for (byte item : value) result.append(String.format(java.util.Locale.ROOT, "%02x", item & 0xff));
+        return result.toString();
     }
 
     @Test
@@ -58,7 +158,7 @@ public final class BackupArtifactStatusClassifierTest {
     public void verifierAcceptedArtifactCanBeReportedPresent() throws Exception {
         File dir = newDirectory();
         try {
-            write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
                 new byte[] {1,2,3,4,5,6,7,8});
             assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
                 BackupArtifactStatusClassifier.classify(dir, true, acceptsNonEmptyFiles()));
@@ -71,7 +171,7 @@ public final class BackupArtifactStatusClassifierTest {
     public void truncatedArtifactRequiresRecovery() throws Exception {
         File dir = newDirectory();
         try {
-            write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
                 new byte[] {1,2,3});
             assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
                 BackupArtifactStatusClassifier.classify(dir, true, acceptsNonEmptyFiles()));
@@ -84,9 +184,9 @@ public final class BackupArtifactStatusClassifierTest {
     public void orphanTemporaryFileRequiresRecoveryEvenBesideValidBackup() throws Exception {
         File dir = newDirectory();
         try {
-            write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
                 new byte[] {1,2,3,4,5,6,7,8});
-            write(dir, ".daily-report-migration-0123456789abcdef0123456789abcdef.tmp",
+            write(dir, ".daily-report-migration-" + OPERATION_ID + ".tmp",
                 new byte[] {1,2,3,4});
             assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
                 BackupArtifactStatusClassifier.classify(dir, true, acceptsNonEmptyFiles()));
@@ -99,7 +199,7 @@ public final class BackupArtifactStatusClassifierTest {
     public void missingOrUnusableKeyRequiresRecoveryWhenArtifactExists() throws Exception {
         File dir = newDirectory();
         try {
-            write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
                 new byte[] {1,2,3,4,5,6,7,8});
             assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
                 BackupArtifactStatusClassifier.classify(dir, false, acceptsNonEmptyFiles()));
@@ -112,7 +212,7 @@ public final class BackupArtifactStatusClassifierTest {
     public void verifierFailureRequiresRecovery() throws Exception {
         File dir = newDirectory();
         try {
-            write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
                 new byte[] {1,2,3,4,5,6,7,8});
             BackupArtifactStatusClassifier.ArtifactVerifier verifier = file -> {
                 throw new java.io.IOException("simulated authentication failure");
@@ -130,13 +230,174 @@ public final class BackupArtifactStatusClassifierTest {
         File outside = new File(dir.getParentFile(), "outside-" + UUID.randomUUID());
         try {
             write(outside.getParentFile(), outside.getName(), new byte[] {1,2,3,4,5,6,7,8});
-            File link = new File(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak");
+            File link = new File(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak");
             Os.symlink(outside.getAbsolutePath(), link.getAbsolutePath());
             assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
                 BackupArtifactStatusClassifier.classify(dir, true, acceptsNonEmptyFiles()));
         } finally {
             removeTree(dir);
             outside.delete();
+        }
+    }
+
+    @Test
+    public void authenticatedArtifactIsReportedPresent() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+            assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
+                classifyWithRealVerifier(dir));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void modifiedCiphertextRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            File artifact = writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+            byte[] stored = java.nio.file.Files.readAllBytes(artifact.toPath());
+            stored[stored.length - 1] ^= 0x01;
+            write(dir, artifact.getName(), stored);
+            Arrays.fill(stored, (byte) 0);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                classifyWithRealVerifier(dir));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void truncatedAuthenticatedArtifactRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            byte[] stored = encrypt(OPERATION_ID, plain);
+            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
+                Arrays.copyOf(stored, stored.length - 1));
+            Arrays.fill(stored, (byte) 0);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                classifyWithRealVerifier(dir));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void malformedUtf8PlaintextRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] malformed = new byte[] {(byte) 0xc3, (byte) 0x28};
+        try {
+            writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, malformed);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                classifyWithRealVerifier(dir));
+        } finally {
+            Arrays.fill(malformed, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void duplicateEnvelopeKeyRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] valid = validEnvelopeBytes(OPERATION_ID);
+        try {
+            String json = new String(valid, StandardCharsets.UTF_8);
+            String duplicate = json.replaceFirst("\\\"version\\\":1,", "\\\"version\\\":1,\\\"version\\\":1,");
+            assertNotEquals(json, duplicate);
+            byte[] plain = duplicate.getBytes(StandardCharsets.UTF_8);
+            try {
+                writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+                assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                    classifyWithRealVerifier(dir));
+            } finally {
+                Arrays.fill(plain, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(valid, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void extraEnvelopeFieldRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] valid = validEnvelopeBytes(OPERATION_ID);
+        try {
+            String json = new String(valid, StandardCharsets.UTF_8);
+            String extra = json.substring(0, json.length() - 1) + ",\"unexpected\":true}";
+            byte[] plain = extra.getBytes(StandardCharsets.UTF_8);
+            try {
+                writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+                assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                    classifyWithRealVerifier(dir));
+            } finally {
+                Arrays.fill(plain, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(valid, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void decimalVersionRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] valid = validEnvelopeBytes(OPERATION_ID);
+        try {
+            String json = new String(valid, StandardCharsets.UTF_8).replaceFirst("\\\"version\\\":1,", "\\\"version\\\":1.0,");
+            byte[] plain = json.getBytes(StandardCharsets.UTF_8);
+            try {
+                writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+                assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                    classifyWithRealVerifier(dir));
+            } finally {
+                Arrays.fill(plain, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(valid, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void stringSourceBytesRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] valid = validEnvelopeBytes(OPERATION_ID);
+        try {
+            String json = new String(valid, StandardCharsets.UTF_8);
+            String wrongType = json.replaceFirst("\\\"sourceBytes\\\":([0-9]+)", "\\\"sourceBytes\\\":\\\"$1\\\"");
+            byte[] plain = wrongType.getBytes(StandardCharsets.UTF_8);
+            try {
+                writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+                assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                    classifyWithRealVerifier(dir));
+            } finally {
+                Arrays.fill(plain, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(valid, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void filenameOperationIdMismatchRequiresRecovery() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OTHER_OPERATION_ID);
+        try {
+            writeRealArtifact(dir, OPERATION_ID, OTHER_OPERATION_ID, plain);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                classifyWithRealVerifier(dir));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
         }
     }
 }

@@ -44,7 +44,7 @@ log_file="$RUNNER_TEMP/backup-artifact-status-api35.log"
 instrumentation_status=0
 adb shell am instrument -w -e class dz.mukhbiri.app.BackupArtifactStatusClassifierTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$log_file" 2>&1 || instrumentation_status=$?
 cat "$log_file"
-if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (7 tests)" "$log_file"; then
+if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (16 tests)" "$log_file"; then
   echo "BACKUP_ARTIFACT_STATUS_DIAGNOSTICS_BEGIN"
   echo "INSTRUMENTATION_STATUS=$instrumentation_status"
   adb shell dumpsys activity lastanr 2>&1 || true
@@ -56,4 +56,4 @@ if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (7 tests)" "$log_file
   echo "BACKUP_ARTIFACT_STATUS_DIAGNOSTICS_END"
   exit 1
 fi
-echo "BACKUP_ARTIFACT_STATUS_TESTS=PASS"
+echo "BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS"

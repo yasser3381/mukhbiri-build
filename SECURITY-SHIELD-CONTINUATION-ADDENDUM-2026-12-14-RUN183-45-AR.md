@@ -1422,3 +1422,14 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - هذا يعيد توافق فتح app-private directory، لكنه لا يدعي حماية مكونات المسار الوسيطة من الروابط الرمزية. يجب أن يظل مدخل المسار محصوراً في filesDir موثوق يحدده التطبيق، وألا يكون مساراً يتحكم به المستخدم. لا نعتبر اختبار رفض intermediate symlink بوابة مغلقة.
 - لم يظهر حتى الآن تشغيل Actions مرتبط بالـ commits التصحيحية؛ لا أضع رابط تشغيل غير موجود ولا أكرر تشغيلات قديمة. الخطوة التالية هي التحقق من HEAD/workflow triggers ثم تشغيل تحقق على النسخة المصححة إذا لم يبدأ تلقائياً.
 - لا تغيير في المستودع الخاص أو الإنتاج، ولا migration أو دمج أو نشر.
+
+
+## 180 نتائج التشغيل بعد التراجع عن اجتياز المسار
+
+- تحققنا من branch HEAD: 0f656200eca9f510dc91ae425bba0b54f08b5447. تشغيلات Actions كانت قد بدأت تلقائياً على commits الآباء قبل تحديث المذكرة، لذلك لم نكررها.
+- API28 Run34 على native commit 9650e2fc160cd38202a9005d89c5f549d0f2f724 نجح: كل خطوات البناء والتثبيت واختبار renameat2 kernel compatibility انتهت بنجاح. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49512660945
+- API35 Run67 على commit نفسه: Debug/Release builds وRelease test-hook isolation نجحت؛ 26 اختباراً بدأت. فشل اختبار intermediate symlink القديم بسبب EACCES بدلاً من ELOOP، وفشل اختبار exact-source plugin عند Os.link بـ EACCES. بقية candidate tests اجتازت. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49512661035
+- API28 Run35 على test-removal commit 2398e2b48bc4533d05a536823adcab26926fcd2f نجح كذلك: focused API28 test `OK (1 test)`. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49512667431
+- API35 Run68 على commit حذف اختبار intermediate symlink: Debug/Release builds وRelease hook isolation نجحت؛ 25 اختباراً بدأت، وفشل اختبار واحد فقط: exact-source plugin `Os.link` EACCES. بذلك أزيل فشل الاختبار غير الصالح، وبقيت بقية 24 اختباراً ناجحة. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49512667370
+- الخلاصة: native publisher candidate وعمليات descriptor-relative readback وcollision/race/cleanup/error semantics اجتازت في هذا harness؛ API28 renameat2 اجتاز. لكن workflow source-parity ما زال أحمر حصراً بسبب Os.link في نسخة plugin الأصلية، وهو السلوك الذي يمنع اعتماد مسار النشر الأصلي على بيئة الاختبار. لا نعتبر فشل Os.link دليلاً عاماً على كل أجهزة Android، لكنه يمنع ادعاء نجاح source parity.
+- لا توجد حاجة لإعادة أي من هذه التشغيلات. لم يحدث تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو دمج أو إصدار.

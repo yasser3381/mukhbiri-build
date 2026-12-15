@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -381,4 +382,62 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeListDirectory(
     for (size_t i = 0; i < count; i++) free(names[i]);
     free(names);
     return result;
+}
+
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeAcquireExclusiveLock(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring lock_name) {
+    (void) clazz;
+    if (lock_name == NULL) {
+        throw_io(env, "lock name is null", EINVAL);
+        return -1;
+    }
+    const char *name = (*env)->GetStringUTFChars(env, lock_name, NULL);
+    if (name == NULL) return -1;
+    if (!valid_component(name)) {
+        (*env)->ReleaseStringUTFChars(env, lock_name, name);
+        throw_io(env, "invalid lock name", EINVAL);
+        return -1;
+    }
+    int fd = openat_retry(dirfd, name, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int saved = errno;
+    (*env)->ReleaseStringUTFChars(env, lock_name, name);
+    if (fd < 0) {
+        throw_io(env, "open exclusive lock", saved);
+        return -1;
+    }
+    struct stat metadata;
+    if (fstat_retry(fd, &metadata) < 0) {
+        saved = errno;
+        close(fd);
+        throw_io(env, "stat exclusive lock", saved);
+        return -1;
+    }
+    if (!S_ISREG(metadata.st_mode) || metadata.st_uid != geteuid()
+            || metadata.st_nlink != 1 || (metadata.st_mode & 0077) != 0) {
+        close(fd);
+        throw_io(env, "unsafe exclusive lock file", EPERM);
+        return -1;
+    }
+    int result;
+    do { result = flock(fd, LOCK_EX); } while (result < 0 && errno == EINTR);
+    if (result < 0) {
+        saved = errno;
+        close(fd);
+        throw_io(env, "acquire exclusive lock", saved);
+        return -1;
+    }
+    return fd;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeReleaseExclusiveLock(
+        JNIEnv *env, jclass clazz, jint lockfd) {
+    (void) env;
+    (void) clazz;
+    int first_error = 0;
+    if (flock(lockfd, LOCK_UN) < 0) first_error = errno;
+    if (close(lockfd) < 0 && first_error == 0) first_error = errno;
+    return first_error;
 }

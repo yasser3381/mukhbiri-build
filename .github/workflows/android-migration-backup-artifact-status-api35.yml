@@ -5,6 +5,7 @@ on:
     branches:
       - validation/daily-report-ledger-2026-12-11
     paths:
+      - ".github/workflows/android-migration-backup-artifact-status-api35.yml"
       - ".github/scripts/run-backup-artifact-status-api35.sh"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/BackupArtifactStatusClassifier.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/BackupArtifactVerifier.java"
@@ -69,7 +70,11 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: default
+          target: aosp_atd
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
           emulator-boot-timeout: 1800
           disable-animations: true
+          disable-spellchecker: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/run-backup-artifact-status-api35.sh"

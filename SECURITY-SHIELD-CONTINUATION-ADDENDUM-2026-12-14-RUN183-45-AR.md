@@ -1705,3 +1705,28 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 3. إذا فشل تثبيت APK مجدداً، افصل فشل emulator/ADB عن instrumentation ولا تكرر اختبار البروتوكول دون وصوله إلى runner.
 4. بعد نجاح API35، الخطوة التالية مراجعة تصميم adapted-source parity لتغيير primitive النشر فقط مع الحفاظ على envelope/auth/read/verify، ثم اختبارات crash/recovery وOS lock/fencing/revalidation. لا تنقل التغيير إلى private repo.
 - لا تغيير في yasser3381/mukhbiri أو التطبيق الإنتاجي؛ integrationEnabled=false، ولا migration أو merge أو release. الإصدار المعروف 2.0.39. لا يوجد موعد نشر موثوق؛ لا يزال يتبقى حسم primitive API24+، adapted-source parity، lock/fencing/recovery، مسار preview ثم user confirmation/commit وإعادة التحقق من generation، ثم تكامل واختبارات نهائية وتوقيع ونشر بموافقة صريحة.
+
+
+## 194 تشخيص فشل API35 الثاني وإصلاح shell في خطوة المحاكي (15 ديسمبر 2026)
+
+### 194.1 نتيجة Run 49559000158
+- [Run 49559000158 — exclusive-create candidate API35 retry](https://github.com/yasser3381/mukhbiri-build/actions/runs/49559000158): **completed / failure**.
+- نجحت إعدادات Java/Gradle وAndroid API35، ونجح Compile focused candidate test؛ إذن compilation لم يكن سبب الفشل.
+- نجح إقلاع المحاكي هذه المرة، ووصل السجل إلى خطوة تنفيذ script، ثم فشل فوراً قبل readiness check أو تثبيت APK بسبب:
+  `/usr/bin/sh: 1: set: Illegal option -o pipefail`.
+- السبب: خاصية `script` في reactivecircus/android-emulator-runner نُفذت بواسطة `/usr/bin/sh` وليس Bash؛ لذلك خيار `pipefail` غير مدعوم. لا يوجد أي instrumentation result ولا حكم على candidate.
+- هذا خطأ في workflow نفسه، وليس مشكلة Package Manager أو بروتوكول التخزين. لا نعيد تشغيل هذا run كما هو.
+
+### 194.2 تصحيح shell
+- تم تحديث workflow API35 وحده في commit `2158fd1fe1bffb7274da90268f049d43bf5bb8c6`.
+- استبدلنا `set -euo pipefail` بـ `set -eu` المتوافق مع POSIX shell، وأزلنا استخدام `local` داخل الدالة، واستبدلنا pipeline `adb ... | tee` بتسجيل stdout/stderr إلى ملف ثم عرض السجل وفحص نتيجة الأمر وعلامة الاختبار. هذا يحافظ على فشل الخطوة عند فشل instrumentation دون الاعتماد على pipefail.
+- لم يتغير كود Java candidate أو JNI/native أو الاختبارات أو private source. تعديل workflow فقط.
+- التشغيل التلقائي الجديد: [Run 49564940370 — API35 POSIX-shell corrected](https://github.com/yasser3381/mukhbiri-build/actions/runs/49564940370). الحالة عند تحديث المذكرة: `in_progress`. ننتظر compilation ثم إقلاع emulator والتثبيت ونتيجة `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`.
+
+### 194.3 نقطة الاستئناف
+1. افحص Run 49564940370 أولاً، وخاصة آخر خطوة emulator script وسجل instrumentation.
+2. لا تكرر API24/API28 أو source parity المحسومة؛ هذا workflow مستهدف لـ API35 فقط.
+3. إذا نجحت API35، تظل النتيجة إثباتاً محدوداً لثلاثة اختبارات candidate على API24 وAPI35، ولا تثبت crash recovery أو lock/fencing أو إصلاح exact-source `Os.link EACCES`.
+4. بعد حسمها، ابدأ مراجعة adapted-source parity بشكل مستقل، مع الحفاظ على envelope والتشفير والتحقق والقراءة، وتبديل primitive النشر فقط في harness. لا تنقل إلى private repo.
+
+- المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولا migration أو merge أو release. الإصدار المعروف `2.0.39`. لا يوجد موعد نشر موثوق. المتبقي للنشر كما سبق: primitive متوافق وآمن API24+، adapted-source parity، OS lock/fencing/revalidation/recovery، preview ثم user confirmation/commit، اختبارات التكامل والاستعادة، build/sign/update verification وموافقة الإصدار.

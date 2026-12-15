@@ -1175,3 +1175,15 @@ The work is still in validation/prototype stage, not release-candidate stage. Th
 ### 169.1. Current gate
 
 Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create `EBADF` test reports no temp file, production-shaped create-error tests pass, the API28 focused test launches, and Release remains free of test hooks. Then review native read-back close-error handling before adding any new test seam.
+
+
+## 170. Run54/Run20 results and native read-back close-error review
+
+- Inspected the completed GitHub Actions job results and full logs; no rerun was performed:
+  - Run54: https://github.com/yasser3381/mukhbiri-build/actions/runs/49421624422 — failed at the known exact-source Os.link EACCES test. Debug/Release compilation and packaging completed; Android instrumentation ran 22 tests, 21 passed. The production-shaped markers PRODUCTION_SHAPED_READBACK, PRODUCTION_SHAPED_CREATE_PRECREATE, PRODUCTION_SHAPED_CREATE_ERRORS, and PRODUCTION_SHAPED_PUBLISHER passed. Candidate protocol, race, unsupported-syscall fail-closed and cleanup tests also passed.
+  - Run20: https://github.com/yasser3381/mukhbiri-build/actions/runs/49421624476 — succeeded on API28; direct ADB installation succeeded and Renameat2KernelCompatibilityTest reported OK (1 test).
+- Method review of native_rename_no_replace.c found a remaining error-reporting gap in nativeReadFileAt(): if read/stat/validation already failed and the subsequent file-descriptor close() also fails, the close errno is currently discarded. The primary error is preserved, but the secondary close failure is not attached/surfaced as suppressed information. This is a fault-path observability/descriptor-lifecycle gap to close before promoting this prototype.
+- Next work: add a narrow native error-reporting path that preserves both primary read-back errno and close errno without replacing the primary failure; add deterministic instrumentation coverage if a safe Debug-only seam can be isolated, and verify Release contains no fault hooks. Do not repeat the completed API28 compatibility test on unchanged code.
+- The exact-source Os.link EACCES remains the sole failing test in the exact-source suite. The production-shaped renameat2 publisher is still validation-only and is not wired into the private application.
+- All changes/results above remain confined to public validation branch validation/daily-report-ledger-2026-12-11. The private app repository, production plugin, migration enablement, signing material, stable/main branches, merge, and release remain untouched.
+- Release remains blocked by production-source publisher replacement/integration, migration OS lock/fencing/live-generation checks, explicit user confirmation, bridge wiring, strict contract/UTF-8 parity in the private source, crash/concurrency/recovery coverage, shipped-device/ABI validation, signed upgrade validation from app 2.0.39, and explicit merge/release approval. No reliable calendar estimate is available.

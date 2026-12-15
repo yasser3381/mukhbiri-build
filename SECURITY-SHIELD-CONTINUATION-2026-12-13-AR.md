@@ -2563,3 +2563,22 @@
   - تظل نتيجة المراجعة السابقة قائمة: plugin/bridge موجودان جزئياً، لكن لا يوجد استدعاء مثبت لمسار الترحيل من واجهة التطبيق؛ `integrationEnabled=false` ولا يجوز تفعيله قبل إغلاق بوابات القفل والموافقة وإعادة التحقق.
 - الاستنتاج المشترك: لا يجوز اعتبار Windows أو Android مكتمل التكامل لمجرد وجود backup store أو adapter. المطلوب API/IPC مرحلي واضح (preview ثم confirm/commit) يربط الواجهة بمسار persistence ويضمن backup verification والقفل وإعادة قراءة المصدر/generation قبل الكتابة.
 - لا تغييرات في private repo، لا تفعيل للترحيل، لا تعديل لبيانات المستخدم، ولا إصدار أو نشر.
+
+
+## القسم 216 — اختبار القفل مباشرة على inode الدليل (بديل بلا lockfile)
+
+- مراجعة القسم214 بينت أن lockfile قابل للحذف والاستبدال، وأن فحص inode يكشف الانقسام بعد وقوعه لكنه لا يمنعه من نقطة الفحص وحدها.
+- أضيفت دالتا JNI `nativeAcquireDirectoryFlock` و`nativeReleaseDirectoryFlock` في commit `51f8a2e4b689c553c5a5cfe747500aea3fd47fa5`. تستخدمان `flock(LOCK_EX/LOCK_UN)` مباشرة على directory FD المثبت، بدلاً من ملف قفل قابل للاستبدال.
+- أضيفت أغلفة Java في commit `61eef05f7ca9c9dcc814160efaad04e69fb34bd2`.
+- أضيف اختبار `directoryInodeFlockSerializesIndependentOpens` في commit `833b61de136d41615d56dfd09ef8b6ad67ea944c`: يفتح الدليل مرتين عبر واصفين مستقلين، ويتحقق من حجب القفل الثاني حتى تحرير الأول.
+- تم رفع توقع مجموعة اختبارات تصنيف النسخ إلى 21:
+  - API24 script: commit `53b5c55dd4596453ec0b412872677b5abd6c7997`.
+  - API35 script: commit `f42482aebafc1c583f819749dd86cab63ffadbd2`.
+- Actions النهائية على تغييرات اختبار 21:
+  - API24: [Run 49661568332](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661568332) — queued عند آخر فحص.
+  - API35: [Run 49661576411](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661576411) — queued عند آخر فحص.
+- تشغيلات مجموعة 20 اختباراً السابقة ما زالت in_progress:
+  - [Run 49661402645](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661402645)
+  - [Run 49661409165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661409165)
+  وهي على commit أقدم من اختبار directory flock؛ لا تستخدم لإثبات نجاح الاختبار الجديد.
+- يجب انتظار نتائج 21 اختباراً قبل تقرير صلاحية flock على directory FD في Android API24/API35. إذا نجح، يكون مرشحاً أفضل من lockfile من ناحية split-lock، لكنه لا يحل وحده fencing أو استبدال/نقل الدليل نفسه، ولا يثبت أن جميع عمليات التطبيق تستخدم نفس directory inode والقفل.

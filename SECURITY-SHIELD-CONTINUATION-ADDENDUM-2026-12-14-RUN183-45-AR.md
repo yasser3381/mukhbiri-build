@@ -1305,3 +1305,26 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - لا تكرر الاختبارات على commits السابقة. افحص هذين التشغيلين فقط، ثم تحقق من marker `PRODUCTION_SHAPED_FATAL_ERROR` في Android instrumentation ومن نتيجة API28 المركزة.
 - ما زال فشل `Os.link` في exact-source plugin بوابة مستقلة غير مغلقة من التشغيلات السابقة؛ لا يُعطّل ولا يُعتبر محلولاً بتصحيح compile الخاص بالاختبار.
 - لا تعديل على مستودع التطبيق الخاص أو الإنتاج، ولا تفعيل للترحيل أو الدمج أو الإصدار.
+
+
+## 176.3 نتائج التشغيلين على commit إصلاح JUnit
+
+- اكتمل التشغيلان على HEAD الكودي `8439506f968f48f706a7ccc49babb87d47961655`.
+- Source parity Run 49489534346: فشل إجمالي suite بسبب فشل واحد فقط من 25 اختباراً:
+  - exact-source test `exactSourcePluginPublishesExclusivelyAndNeverReplaces` فشل عند `Os.link` برسالة `EACCES (Permission denied)`.
+  - source snapshot verification نجح.
+  - Debug وRelease compile/package نجحا.
+  - فحص native fault hooks في Release نجح، وفحص JNI الإنتاجي في ABIs الأربعة نجح.
+  - شغّل Android API35 instrumentation الاختبارات الـ25؛ 24 منها نجحت.
+  - marker الاختبار الجديد ظهر صراحة: `PRODUCTION_SHAPED_FATAL_ERROR primary=preserved published_state=visible PASS`.
+  - نجحت كذلك production-shaped publisher، descriptor-relative readback، close/error preservation، fault cleanup، unsupported syscall fail-closed، وrace/collision tests.
+  - النتيجة: الإصلاح الجديد لاختبار fatal Error ناجح؛ الفشل الوحيد المتبقي في suite هو hard-link behavior للمصدر الأصلي، ولا يُعطل الاختبار.
+  - الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49489534346
+- API28 compatibility Run 49489534301:
+  - compile/build للـ focused compatibility test نجح.
+  - المحاكي أقلع، لكن فشل workflow قبل تثبيت/تشغيل الاختبار عند أمر تعطيل animation scale، بسبب `cmd: Failure calling service settings: Failed transaction (2147483646)`.
+  - لم يبدأ `Renameat2KernelCompatibilityTest`، لذا لا توجد نتيجة syscall جديدة ولا يصح تسجيله نجاحاً أو فشلاً في كود renameat2.
+  - الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49489534301
+- commit JUnit fix: `8439506f968f48f706a7ccc49babb87d47961655`. لم تتغير ملفات الناشر أو native code في هذا التصحيح.
+- الخطوة التالية: معالجة تعطل أمر إعداد المحاكي في workflow API28 دون تغيير الاختبار نفسه، مع تجنب إعادة تشغيل source parity suite كاملة على commit نفسه؛ لأن الاختبارات الـ24 الناجحة لا ينبغي تكرارها، والفشل الوحيد معروف ومثبت.
+- لا تعديل على المستودع الخاص أو تطبيق الإنتاج، ولا تفعيل migration أو الدمج أو الإصدار.

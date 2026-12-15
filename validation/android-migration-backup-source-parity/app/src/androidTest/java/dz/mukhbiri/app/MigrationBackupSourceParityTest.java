@@ -740,7 +740,7 @@ public final class MigrationBackupSourceParityTest {
         AssertionError fatal = new AssertionError("simulated fatal JVM failure after publish");
         Throwable propagated =
             NativeRenameNoReplacePublisher.publicationFailurePreservingFatalError(target, fatal);
-        assertSame("fatal JVM error must remain the primary throwable", fatal, propagated);
+        assertTrue("fatal JVM error must remain the primary throwable", fatal == propagated);
         assertEquals("fatal error must carry one publication-state marker", 1,
             fatal.getSuppressed().length);
         assertTrue("suppressed marker must identify published-but-unconfirmed state",
@@ -749,7 +749,7 @@ public final class MigrationBackupSourceParityTest {
         NativeRenameNoReplacePublisher.PublishedButUnconfirmedException state =
             (NativeRenameNoReplacePublisher.PublishedButUnconfirmedException) fatal.getSuppressed()[0];
         assertEquals("state marker must retain the target path", target, state.target());
-        assertNull("state marker must not create a circular cause reference", state.getCause());
+        assertTrue("state marker must not create a circular cause reference", state.getCause() == null);
         Log.i("MigrationBackupParity",
             "PRODUCTION_SHAPED_FATAL_ERROR primary=preserved published_state=visible PASS");
     }

@@ -1273,3 +1273,16 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
   - التشغيلان كانا قيد التنفيذ وقت كتابة هذا القسم؛ لا تُعلن النتيجة حتى اكتمال instrumentation وفحص السجلات.
 - توجد تشغيلات إضافية على commit Java السابق 00ea9ea؛ لا تُكرر اختبارات ناجحة على أي commit، ويُعتمد HEAD 94e0a4bb لتقييم التغيير مع الاختبار الجديد.
 - لم يُعدّل المستودع الخاص أو كود الإنتاج، ولم يُفعّل الترحيل أو الدمج أو الإصدار. اختبار Os.link الأصلي لا يزال مطلوباً ولا يُعطّل.
+
+
+## 176.1 تصحيح خطأ الترجمة بعد توسيع نوع الخطأ الأساسي
+
+- تشغيل HEAD السابق `94e0a4bbcfb28972b529b4954fe80dd53595af53` كشف فشل ترجمة Java، وليس فشل اختبار: الحقل `primaryError` كان معلناً كـ `Exception` بينما مسار الالتقاط الجديد يخزن `Throwable`. لذلك توقف Debug compilation قبل instrumentation؛ وتشغيل API28 توقف في خطوة compile أيضاً. لم تُنفذ اختبارات Android في هذين التشغيلين.
+- سجل المصدر parity: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487462201
+- سجل API28: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487462267
+- صُحح الإعلانان إلى `Throwable primaryError` في commit `27b52cfc2160ccf39fcd7dcd3cc12fd64a0c44a0`، بعد التأكد من وجود إعلانين فقط ومن خلو الملف من الإعلان القديم.
+- التشغيلان الجديدان على HEAD المصحح:
+  - Source parity: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487900298
+  - API28 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487900250
+  - كلاهما كان في مرحلة إعداد Gradle عند تحديث هذا القسم؛ النتيجة غير محسومة حتى الآن.
+- لا نعيد تشغيل الاختبارات على commit سابق؛ ننتظر نتيجة التشغيلين على HEAD المصحح، ثم نفحص logs ونتائج instrumentation تحديداً.

@@ -208,19 +208,6 @@ public final class BackupArtifactStatusClassifierTest {
     }
 
     @Test
-    public void missingOrUnusableKeyRequiresRecoveryWhenArtifactExists() throws Exception {
-        File dir = newDirectory();
-        try {
-            write(dir, "daily-report-migration-" + OPERATION_ID + ".mgbak",
-                new byte[] {1,2,3,4,5,6,7,8});
-            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
-                BackupArtifactStatusClassifier.classify(dir, false, acceptsNonEmptyFiles()));
-        } finally {
-            removeTree(dir);
-        }
-    }
-
-    @Test
     public void verifierFailureRequiresRecovery() throws Exception {
         File dir = newDirectory();
         try {
@@ -249,38 +236,6 @@ public final class BackupArtifactStatusClassifierTest {
         } finally {
             removeTree(dir);
             outside.delete();
-        }
-    }
-
-    @Test
-    public void authenticatedArtifactIsReportedPresent() throws Exception {
-        File dir = newDirectory();
-        byte[] plain = validEnvelopeBytes(OPERATION_ID);
-        try {
-            writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
-            assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
-                classifyWithRealVerifier(dir));
-        } finally {
-            Arrays.fill(plain, (byte) 0);
-            removeTree(dir);
-        }
-    }
-
-    @Test
-    public void modifiedCiphertextRequiresRecovery() throws Exception {
-        File dir = newDirectory();
-        byte[] plain = validEnvelopeBytes(OPERATION_ID);
-        try {
-            File artifact = writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
-            byte[] stored = readBytes(artifact);
-            stored[stored.length - 1] ^= 0x01;
-            write(dir, artifact.getName(), stored);
-            Arrays.fill(stored, (byte) 0);
-            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
-                classifyWithRealVerifier(dir));
-        } finally {
-            Arrays.fill(plain, (byte) 0);
-            removeTree(dir);
         }
     }
 

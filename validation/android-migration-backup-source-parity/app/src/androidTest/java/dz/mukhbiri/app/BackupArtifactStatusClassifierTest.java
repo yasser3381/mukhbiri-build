@@ -55,7 +55,7 @@ public final class BackupArtifactStatusClassifierTest {
     }
 
     @Test
-    public void authenticatedArtifactCanBeReportedPresent() throws Exception {
+    public void verifierAcceptedArtifactCanBeReportedPresent() throws Exception {
         File dir = newDirectory();
         try {
             write(dir, "daily-report-migration-0123456789abcdef0123456789abcdef.mgbak",

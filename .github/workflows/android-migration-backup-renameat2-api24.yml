@@ -5,8 +5,15 @@ on:
     branches:
       - validation/daily-report-ledger-2026-12-11
     paths:
-      - "validation/android-migration-backup-source-parity/**"
-      - ".github/workflows/android-migration-backup-renameat2-api24.yml"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/ExclusiveDirectoryBundleProtocolCandidate.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/ExclusiveDirectoryApi24CompatibilityTest.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/cpp/CMakeLists.txt"
+      - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
+      - "validation/android-migration-backup-source-parity/app/build.gradle"
+      - "validation/android-migration-backup-source-parity/build.gradle"
+      - "validation/android-migration-backup-source-parity/settings.gradle"
+      - "validation/android-migration-backup-source-parity/app/src/main/AndroidManifest.xml"
 
 permissions:
   contents: read

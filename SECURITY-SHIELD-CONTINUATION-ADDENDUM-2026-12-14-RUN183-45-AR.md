@@ -1328,3 +1328,14 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - commit JUnit fix: `8439506f968f48f706a7ccc49babb87d47961655`. لم تتغير ملفات الناشر أو native code في هذا التصحيح.
 - الخطوة التالية: معالجة تعطل أمر إعداد المحاكي في workflow API28 دون تغيير الاختبار نفسه، مع تجنب إعادة تشغيل source parity suite كاملة على commit نفسه؛ لأن الاختبارات الـ24 الناجحة لا ينبغي تكرارها، والفشل الوحيد معروف ومثبت.
 - لا تعديل على المستودع الخاص أو تطبيق الإنتاج، ولا تفعيل migration أو الدمج أو الإصدار.
+
+
+## 176.4 تجاوز تعطل إعداد الرسوم المتحركة في محاكي API28
+
+- سبب توقف API28 Run 49489534301 كان أمر إعداد من action المحاكي لتعطيل animation scales، والذي فشل بخطأ Android Settings service `Failed transaction` قبل تشغيل سكربت الاختبار. لا يدل هذا على فشل renameat2.
+- عُدّل workflow فقط، بإضافة `disable-animations: false` إلى إعداد `android-emulator-runner` لتجاوز أوامر تغيير إعدادات الرسوم المتحركة غير الضرورية. لم يتغير مصدر الاختبار أو JNI أو ABI.
+- Workflow-only commit: `36ee8c12f77a277631c55273804e7671ab32889f`.
+- أُطلق تشغيل API28 جديد: https://github.com/yasser3381/mukhbiri-build/actions/runs/49490838633
+- الحالة عند تسجيل المذكرة: `in_progress`؛ النتيجة النهائية غير معروفة. ننتظر تثبيت APK وتشغيل `Renameat2KernelCompatibilityTest` قبل الحكم.
+- لا نعيد source parity suite على HEAD نفسه؛ اختبارات 24/25 الناجحة في Run 49489534346 موثقة، وفشل Os.link الأصلي باقٍ كحاجز مستقل.
+- لم يُعدّل التطبيق الخاص أو الإنتاج، ولم يُفعّل الترحيل أو الدمج أو الإصدار.

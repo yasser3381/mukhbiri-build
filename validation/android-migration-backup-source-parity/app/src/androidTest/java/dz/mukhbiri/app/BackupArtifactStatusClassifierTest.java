@@ -589,4 +589,67 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+
+    @Test
+    public void directoryFlockCandidateCloseIsIdempotentAndInvalidatesHandle() throws Exception {
+        File dir = newDirectory();
+        try {
+            DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir);
+            int pinnedFd = lock.directoryFd();
+            assertTrue(pinnedFd >= 0);
+            lock.assertOpen();
+            lock.close();
+            lock.close();
+            try {
+                lock.directoryFd();
+                fail("closed directory flock must not expose its descriptor");
+            } catch (IllegalStateException expected) {
+                // Closed handles cannot be reused.
+            }
+
+            DirectoryFlockLockCandidate next = DirectoryFlockLockCandidate.acquire(dir);
+            try {
+                assertTrue(next.directoryFd() >= 0);
+            } finally {
+                next.close();
+            }
+        } finally {
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void directoryFlockCandidateSerializesAndReleasesOnClose() throws Exception {
+        File dir = newDirectory();
+        DirectoryFlockLockCandidate first = null;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            first = DirectoryFlockLockCandidate.acquire(dir);
+            java.util.concurrent.CountDownLatch attempting = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicBoolean acquired = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final File sharedDirectory = dir;
+            java.util.concurrent.Future<Boolean> contender = executor.submit(() -> {
+                DirectoryFlockLockCandidate second = DirectoryFlockLockCandidate.acquire(sharedDirectory);
+                try {
+                    acquired.set(true);
+                    return second.directoryFd() >= 0;
+                } finally {
+                    second.close();
+                }
+            });
+            attempting.countDown();
+            Thread.sleep(250);
+            assertFalse("second candidate bypassed the held directory flock", acquired.get());
+            first.close();
+            first = null;
+            assertTrue("contender did not acquire after close released flock",
+                contender.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(acquired.get());
+        } finally {
+            if (first != null) first.close();
+            executor.shutdownNow();
+            removeTree(dir);
+        }
+    }
+
 }

@@ -2397,3 +2397,37 @@
   - [API24 run 49646593062](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646593062) — تشغيل وسيط على مجموعة الاختبارات قبل تثبيت العدد عند 16، قيد التنفيذ عند التوثيق.
 - لا تعِد أيّاً من هذه التشغيلات يدوياً. انتظر النتائج، ثم اعتمد فقط التشغيل الذي يطابق HEAD النهائي والاختبارات الستة عشر المتكاملة. مرشحات API24/API35 أصبحت محددة بملفات المصنف والمتحقق والـ adapter والاختبارات، لتقليل fan-out مستقبلاً.
 - ما زال فحص TOCTOU/تثبيت directory FD، والربط الفعلي داخل plugin، وقفل OS مع fencing، ثم preview/confirmation/commit migration خارج النطاق المنجز. لا تعديل للمستودع الخاص أو تفعيل migration أو دمج/نشر.
+
+## القسم 209 — تدقيق حالة Actions بعد توحيد adapter (15 ديسمبر 2026)
+
+### الحالة المرجعية للفرع
+- آخر commit مسجل عند إعداد هذا القسم: `2dc101117a71f441c30736c5d214ea6572ff678b`، وهو تحديث المذكرة السابقة؛ آخر تغيير اختباري قبله هو `cbd2edad0b8d6d23614d1548add976dc7dc4ee23` الذي أعاد توجيه اختبارات status إلى `BackupArtifactStatusIntegration`.
+- عدد اختبارات المصنف ما زال 16. اختبارات النجاح، تعديل ciphertext، وفقدان المفتاح أصبحت تمر عبر adapter نفسه؛ لم نضف تكراراً لنفس السيناريوهات.
+- لا تعتبر نتيجة API24 السابقة [49644826182](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644826182) دليلاً على commit adapter الأخير؛ ذلك التشغيل أثبت النسخة السابقة من verifier والمصنف فقط.
+
+### تشغيلات مرتبطة بالتغييرات
+- [API35 — 49646657699](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646657699): على commit الاختبارات النهائي `cbd2edad...`؛ التجميع اكتمل، ومرحلة instrumentation كانت ما تزال قيد التنفيذ عند آخر فحص.
+- [API24 — 49646657643](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646657643): على commit الاختبارات النهائي نفسه؛ مرحلة instrumentation كانت قيد التنفيذ.
+- تشغيلات أقدم على commits وسيطة، لا تستخدم كحكم نهائي على HEAD:
+  - [API35 — 49646593200](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646593200)
+  - [API24 — 49646593062](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646593062)
+  - [API24 — 49646533835](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646533835)
+  - [API35 — 49646311767](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646311767)
+- [API24 renameat2 — 49644806614](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644806614) اكتمل بنجاح؛ هذا تشغيل توافق kernel API24 وليس اختبار مصنف status.
+- API28 renameat2 بقيت ثلاث تشغيلات قديمة متزامنة في مرحلة instrumentation:
+  - [49644806642](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644806642)
+  - [49644643963](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644643963)
+  - [49644484797](https://github.com/yasser3381/mukhbiri-build/actions/runs/49644484797)
+  هذه تشغيلات على commits أقدم ولا تعالج سؤال adapter الحالي؛ لا نعيد تشغيلها ولا نعتمدها لإثبات تكامل status.
+
+### قرار منع التكرار
+- لا تشغّل يدوياً أي workflow من القائمة أعلاه. انتظر نتيجة API24 وAPI35 على commit `cbd2edad...` فقط.
+- إذا طال بقاء محاكي Actions في مرحلة instrumentation أو انتهت المهلة، صنّفها مشكلة runner/emulator أولاً، وافحص السجل وANR قبل أي تعديل. لا تكرر الاختبار بلا تغيير تشخيصي محدد.
+- نجاح 16 اختباراً سابقاً على API24 موثق في القسم 207، لكنه لا يغطي adapter الأخير؛ ولا يوجد بعد حكم نهائي على API35 للـ verifier.
+
+### ما لم يتغير
+- `BackupArtifactStatusIntegration` طبقة معزولة، وليست موصولة داخل `MukhbiriMigrationBackupPlugin.status()`.
+- لا يوجد بعد حل TOCTOU عبر directory FD مثبت وتعداد/فتح descriptor-relative.
+- لا يوجد OS lock مع fencing يغطي backup والتحقق والترحيل وإعادة التحقق.
+- لا توجد واجهة preview/confirmation/commit موصولة بمسار UI. لذلك `integrationEnabled` يبقى false، ولا يُسمح بالترحيل التلقائي أو تفعيل migration.
+- لم يتغير المستودع الخاص، ولم يحدث دمج أو نشر. إصدار التطبيق المعروف 2.0.39.

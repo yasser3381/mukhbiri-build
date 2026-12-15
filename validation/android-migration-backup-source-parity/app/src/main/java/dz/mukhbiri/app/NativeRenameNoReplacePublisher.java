@@ -129,6 +129,7 @@ final class NativeRenameNoReplacePublisher {
         if (directoryFd < 0) throw errno("open backup directory for confirmation", -directoryFd);
 
         Exception primaryError = null;
+        boolean readBackVerified = false;
         try {
             int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
             if (syncError != 0) throw errno("fsync directory during confirmation", syncError);
@@ -137,6 +138,7 @@ final class NativeRenameNoReplacePublisher {
                 if (!MessageDigest.isEqual(expectedBytes, readBack)) {
                     throw new IOException("published backup does not match expected bytes");
                 }
+                readBackVerified = true;
             } finally {
                 Arrays.fill(readBack, (byte) 0);
             }
@@ -147,11 +149,21 @@ final class NativeRenameNoReplacePublisher {
         } finally {
             int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
             if (closeError != 0) {
-                IOException closeFailure = errno("close confirmation directory", closeError);
-                if (primaryError != null) primaryError.addSuppressed(closeFailure);
-                else throw closeFailure;
+                if (primaryError != null) {
+                    primaryError.addSuppressed(errno("close confirmation directory", closeError));
+                } else if (readBackVerified) {
+                    throw confirmationCloseFailure(target, closeError);
+                } else {
+                    throw errno("close confirmation directory", closeError);
+                }
             }
         }
+    }
+
+    /** Reports a verified existing publication when only the confirmation FD close fails. */
+    static PublishedAndVerifiedCloseFailureException confirmationCloseFailure(File target, int closeError) {
+        return new PublishedAndVerifiedCloseFailureException(
+                target, errno("close confirmation directory", closeError));
     }
 
 

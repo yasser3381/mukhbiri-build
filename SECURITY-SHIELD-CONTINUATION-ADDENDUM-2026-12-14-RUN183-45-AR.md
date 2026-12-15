@@ -1641,3 +1641,13 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - API24 bundle-directory وAPI28 renameat2 نتائج feasibility منفصلة، ولا تحسم وحدها compatibility/storage design للأجهزة المستهدفة.
 - لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو التطبيق الإنتاجي، وبقي `integrationEnabled=false`. لم تُفعّل migration ولم يحدث merge أو release، ولم تُمس بيانات المستخدم أو Keystore/alias الإنتاجي.
 - الإصدار المعروف للمستخدم ما زال `2.0.39`. لا يوجد تحديث جديد منشور. المتبقي للنشر: حسم primitive نشر آمن ومتوافق عبر API24+، adapted-source parity، OS lock/fencing/recovery، ربط مرحلي يتضمن preview ثم confirmation/commit وإعادة التحقق من generation، اختبارات التكامل والاستعادة، ثم build/sign/update verification ومراجعة إصدار بموافقة صريحة. لا يوجد موعد نشر موثوق حالياً.
+
+
+### 191.5 تشغيلات التحقق الناتجة عن تصحيح الاختبار
+- بعد commit الاختبار `be2fa8e6de7941fedf2eb24107c379a83e8858e2` بدأت GitHub Actions تلقائياً أربعة workflows:
+  - [Run 49552389027 — focused exclusive-create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552389027).
+  - [Run 49552388859 — renameat2 API24 compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388859).
+  - [Run 49552388829 — renameat2 API28 compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388829).
+  - [Run 49552388854 — private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388854).
+- عند تحديث هذا القسم كانت التشغيلات الأربعة `in_progress` على commit الاختبار `be2fa8e...`. لم تبدأ بعد نتيجة نهائية، ولا نسجل نجاحاً قبل مراجعة job logs ونتائج instrumentation.
+- تشغيلات API24/API28 compatibility أعيدت آلياً بسبب path filters، رغم أن نتائج commit السابق كانت ناجحة؛ لا حاجة إلى تكرارها مستقبلاً على نفس commit بعد اكتمال هذه التشغيلات. التركيز الأساسي هو focused exclusive-create ونتيجة source parity بعد إصلاح assertion.

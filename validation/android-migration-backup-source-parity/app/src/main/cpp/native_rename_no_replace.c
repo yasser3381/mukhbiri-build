@@ -491,3 +491,24 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeIsExclusiveLockCurrent(
     return (opened.st_dev == current.st_dev && opened.st_ino == current.st_ino)
             ? JNI_TRUE : JNI_FALSE;
 }
+
+/* Advisory locking on the pinned directory inode avoids a replaceable lockfile. */
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeAcquireDirectoryFlock(
+        JNIEnv *env, jclass clazz, jint dirfd) {
+    (void) env;
+    (void) clazz;
+    int result;
+    do { result = flock(dirfd, LOCK_EX); } while (result < 0 && errno == EINTR);
+    return result == 0 ? 0 : errno;
+}
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeReleaseDirectoryFlock(
+        JNIEnv *env, jclass clazz, jint dirfd) {
+    (void) env;
+    (void) clazz;
+    int result;
+    do { result = flock(dirfd, LOCK_UN); } while (result < 0 && errno == EINTR);
+    return result == 0 ? 0 : errno;
+}

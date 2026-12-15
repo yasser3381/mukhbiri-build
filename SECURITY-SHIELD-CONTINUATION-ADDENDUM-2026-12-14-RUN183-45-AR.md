@@ -1529,3 +1529,41 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو فرع التطوير الخاص أو `main)، ولم يحدث merge أو release.
 - `integrationEnabled=false` يبقى كما هو؛ لم يتم ربط migration أو تشغيلها، ولم تُمس بيانات المستخدم أو Keystore/alias الإنتاجي.
 - الإصدار المعروف للمستخدم ما زال `2.0.39`، ولا يوجد تحديث جديد منشور. لا يمكن إعطاء موعد نشر موثوق قبل إغلاق source parity، والتكامل المرحلي الآمن، واختبارات recovery/locking، ومراجعة مسار الإصدار.
+
+
+## 188 نموذج نشر بديل باستخدام O_EXCL على الاسم النهائي — قيد التحقق (15 ديسمبر 2026)
+
+### 188.1 سبب فتح هذا المسار
+- بعد ثبوت ENOSYS لـ `renameat2(RENAME_NOREPLACE)` على API24، وEACCES لـ `Os.link` في المصدر الأصلي على API35، اختبرنا خياراً ثالثاً لا يستخدم link أو rename: إنشاء الاسم النهائي مباشرةً عبر native `openat(O_CREAT|O_EXCL|O_NOFOLLOW)` ثم الكتابة وfsync.
+- primitive `createAndSyncTracked` موجود مسبقاً في JNI المعزول؛ لذلك لم نضف syscall جديداً ولم نغيّر المكتبة الأصلية.
+
+### 188.2 التغيير المعزول
+- أضيف `ExclusiveCreatePublisherCandidate.java` في commit `42f272233c3098c0e07caddd2a3c23fff2467005`.
+- الناشر يستخدم directory FD مثبتاً، وينشئ الهدف النهائي حصرياً، ثم fsync للمجلد، ثم read-back descriptor-relative ومقارنة constant-time للبايتات.
+- إذا فشل الإنشاء بعد وجود الهدف، يرفع `IncompleteTargetException` ولا يحذف الملف ولا يستبدله. وإذا نجح إنشاء الملف لكن تعذر تأكيد fsync/read-back، يسجل حالة PublishedButUnconfirmed. توجد دالة `confirmExisting` للمصالحة دون إعادة نشر أو حذف.
+- أضيفت ثلاثة اختبارات instrumentation: نجاح الكتابة والمصالحة ومنع الاستبدال؛ إبقاء الهدف الجزئي غير مقبول وعدم استبداله؛ والتنافس المتزامن مع فائز واحد فقط.
+- تم تعديل الاختبار لإزالة الاعتماد على `java.nio.file.Files` حتى لا يمنع تشغيله على API24.
+- أضيف workflow مستقل `.github/workflows/android-migration-backup-exclusive-create-api24.yml` لتشغيل الاختبارات الثلاثة المستهدفة على محاكي API24 x86_64 فقط، دون إعادة تشغيل exact-source parity.
+
+### 188.3 حدود التصميم
+- هذا المسار يخلق الاسم النهائي قبل اكتمال كتابة المحتوى؛ لذلك قد يرى القارئ ملفاً جزئياً أثناء الكتابة أو بعد crash. يجب ألا يقبل القارئ الملف إلا بعد تحقق envelope الكامل وAES-GCM authentication وoperationId، كما يجب أن تتوفر recovery procedure تحت OS lock/fencing.
+- لا يجوز حذف الهدف الجزئي أو إعادة الكتابة فوقه تلقائياً؛ يلزم reconciliation آمن يميز عملية نشطة من عملية متوقفة، مع generation/fencing. لا يوجد هذا القفل في candidate الحالي.
+- لذلك لا يعد هذا مكافئاً ذرياً لتسلسل temp+link، ولا إصلاحاً للمصدر الخاص، ولا تغييراً معتمداً لتنسيق backup.
+
+### 188.4 CI الجاري
+- focused API24 candidate run: [Run 49541864028](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541864028) — in_progress على commit workflow `22325bf5d581e887e5eaa95205f396fe0256a35f` وقت التوثيق. يلزم انتظار `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS` قبل تسجيل النجاح.
+- يوجد تشغيل focused أسبق [Run 49541784822](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541784822) ناتج عن إضافة workflow أول مرة؛ لا نحتاج إعادة أي تشغيل بعد اكتمال أحدث واحد.
+- تغييرات ملفات candidate أدت آلياً إلى بدء عدة workflows أقدم بسبب اتساع path filters في ملفات workflow السابقة. هذه تشغيلات تلقائية على commits متتابعة وليست طلباً لإعادة الاختبارات يدوياً. لن ننشئ commits أخرى ضمن مجلد source-parity قبل قراءة نتائج التشغيلات الحالية.
+- التشغيلات الآلية الأخرى التي كانت in_progress وقت التوثيق:
+  - [Run 49541751714](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541751714) — source parity على commit `12ba249...`.
+  - [Run 49541751684](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541751684) — API24 على commit `12ba249...`.
+  - [Run 49541751731](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541751731) — API28 على commit `12ba249...`.
+  - [Run 49541686461](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541686461)، [Run 49541686505](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541686505)، [Run 49541686575](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541686575) — workflows الثلاثة على commit `6e9bc34...`.
+  - [Run 49541680715](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541680715)، [Run 49541680765](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541680765)، [Run 49541680784](https://github.com/yasser3381/mukhbiri-build/actions/runs/49541680784) — workflows الثلاثة على commit `42f2722...`.
+- لا نعيد تشغيل هذه النتائج يدوياً. سنقرأ نتائجها الحالية فقط، ونستخدم أحدث تشغيل مستهدف للحكم على candidate.
+
+### 188.5 نقطة الاستئناف والحدود
+1. انتظر نتيجة Run 49541864028 وافحص سجل الاختبارات الثلاثة؛ لا تكتفِ بـ conclusion إذا لم يظهر عدد الاختبارات وعلامة النجاح الصريحة.
+2. إذا نجح، اعتبره إثبات feasibility على API24 emulator فقط، ثم اختبر نفس candidate على API35 إذا لزم بعد تقييم نتيجة API24، دون إعادة source parity.
+3. قبل أي دمج مستقبلي، يلزم OS lock حقيقي + fencing/revalidation، واختبارات crash أثناء الكتابة وبعد fsync، وقراءة آمنة لا تقبل partial target، وآلية recovery لا تحذف ملفاً نشطاً.
+4. لم يتغير المستودع الخاص أو production plugin، ولم تتغير صيغة التخزين الإنتاجية، ولا migration أو release. `integrationEnabled=false` باقٍ. الإصدار المعروف ما زال `2.0.39` ولا يوجد تحديث منشور.

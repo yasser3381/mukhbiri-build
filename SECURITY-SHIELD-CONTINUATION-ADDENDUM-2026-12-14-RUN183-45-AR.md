@@ -1396,3 +1396,18 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - يجب فحص نتيجة الاختبار الجديد في API35، وكذلك التأكد أن فتح المسار الحقيقي لـ filesDir ينجح على المحاكي. نجاح الاختبار لا يغني عن تمرير جذر app-private موثوق صراحةً في عقد Java؛ ما زالت هذه الخطوة مطلوبة قبل اعتبار حدود الثقة مكتملة.
 - لم يُعالج بعد عقد إرجاع File بدلاً من نتيجة نشر ثابتة؛ لا تزال هذه ملاحظة API مفتوحة. لا ندّعي إغلاق القسم 176.6 بالكامل.
 - لا تعديل على التطبيق الخاص أو الإنتاج، ولا تغيير لمفتاح Keystore أو صيغة النسخة، ولا تفعيل للترحيل أو الدمج أو الإصدار.
+
+
+## 178 تصحيح خطأ بناء مسار منع الروابط الرمزية
+
+- اكتمل تشغيل API28 Run 32 وAPI35 Run 65 على commit الاختبار 794aa4f2778578aa8f41a5ac51ba55e73f4dde72، وكلاهما فشل قبل تشغيل instrumentation بسبب خطأ C في الدالة open_directory_nofollow.
+- السبب المحدد من سجلات compiler: أُدخلت محارف NUL بصيغة متعددة المحارف '\\\\0' بدلاً من محرف C الصحيح '\\0'. مع -Werror ظهرت أخطاء -Wmultichar و-Wconstant-conversion و-Wtautological-constant-out-of-range-compare. لم يبدأ اختبار API28، ولم يبدأ اختبار API35 بعد فشل بناء مكتبة JNI.
+- روابط التشغيل الفاشل (للتوثيق فقط، لا نعيدها):
+  - API28 Run 32: https://github.com/yasser3381/mukhbiri-build/actions/runs/49508412739
+  - API35 Run 65: https://github.com/yasser3381/mukhbiri-build/actions/runs/49508412779
+- صُحح مصدر C بتبديل المحارف متعددة المحارف إلى محرف NUL الصحيح، في commit 10f9559019cbf40928825262c041b9e11ffe3a28. لم يتغير منطق traversal نفسه.
+- أطلقت GitHub Actions تلقائياً تشغيلين جديدين على commit التصحيح:
+  - API28 Run 33: https://github.com/yasser3381/mukhbiri-build/actions/runs/49509055941
+  - API35 Run 66: https://github.com/yasser3381/mukhbiri-build/actions/runs/49509055949
+  - الحالة عند كتابة هذا القسم: in_progress؛ ننتظر نتيجة البناء ثم instrumentation.
+- لا نعيد الاختبارات السابقة على commits قديمة. لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو الدمج أو الإصدار.

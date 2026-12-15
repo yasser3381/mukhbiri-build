@@ -2317,3 +2317,29 @@
 2. بعد نجاحها، اربط classifier بمسار plugin معدل في نسخة adapted-source منفصلة، واجعل verifier يعيد نفس تحقق `read()` الحقيقي، ثم اختبر Plugin-level حالات البيانات المشفرة والمفتاح المفقود.
 3. عالج TOCTOU بقفل OS وعمليات descriptor-relative قبل اعتماد أي حالة كدليل على قابلية الاستعادة.
 4. لا تعديل للمستودع الخاص، لا تفعيل للترحيل، لا دمج ولا نشر. `integrationEnabled=false` مستمرة، والإصدار المعروف `2.0.39`.
+
+## القسم 205 — عزل اختبار مصنف حالة النسخ على Android API 35 (15 ديسمبر 2026)
+
+### 205.1 نتائج تشغيلات القسم 204
+- [Run 49633492303 — Exclusive Create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492303): نجاح، BUILD SUCCESSFUL وOK (3 tests) وEXCLUSIVE_CREATE_API24_TESTS=PASS.
+- [Run 49633492017 — renameat2 API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492017): نجاح، BUILD SUCCESSFUL وOK (1 test).
+- [Run 49633492019 — renameat2 API28](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492019): نجاح، BUILD SUCCESSFUL وOK (1 test).
+- [Run 49633492274 — exact-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492274): فشل اختبار واحد من مجموعة المصدر الحرفي بسبب Os.link مع EACCES. فحوص source snapshot وتجميع Debug/Release وعزل test hooks نجحت. لم يتغير سبب الفشل، لذلك لا يعاد التشغيل دون تغيير primitive المصدر.
+- [Run 49633492156 — API35 combined run](https://github.com/yasser3381/mukhbiri-build/actions/runs/49633492156): تجميع الاختبار نجح، لكن Instrumentation انتهى بـ Process crashed مع مؤشرات ANR في com.android.phone وdz.mukhbiri.app. لم يظهر OK (3 tests)، ولذلك لم يصل السكربت إلى مجموعة المصنف ذات السبعة اختبارات. لا أعتبر ذلك فشلاً assertion في المصنف ولا نجاحاً له.
+
+### 205.2 التغيير لتجنب حجب اختبار المصنف
+- أضيف سكربت مستقل .github/scripts/run-backup-artifact-status-api35.sh وWorkflow مستقل .github/workflows/android-migration-backup-artifact-status-api35.yml.
+- هذا الـ Workflow يشغل BackupArtifactStatusClassifierTest وحده على Android API 35 x86_64 وصورة default مع تعطيل الرسوم المتحركة، ولا يشترط نجاح اختبار Exclusive Create قبله.
+- مرشح المسارات خاص بملفي الـ Workflow والسكربت الجديدين، لتجنب تشغيل مجموعات API24/API28 وsource parity بسبب هذا المسار الجديد.
+- commits إنشاء السكربت والـ Workflow: eef2465e89e473964669475a163fd4435a8f41ee و790d400f881d0c420563016b29ac1b4ccde4cd6c.
+
+### 205.3 حالة GitHub Actions
+- التشغيل المركز: [Run 49640259086 — Artifact Status Classifier API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49640259086).
+- اكتملت تهيئة Java وGradle وCapacitor وAndroid API 35، واكتمل Compile classifier instrumentation بنجاح.
+- عند كتابة هذا القسم، خطوة Run only artifact status classifier tests on Android API 35 ما زالت قيد التنفيذ. لا توجد نتيجة نهائية بعد؛ معيار النجاح هو OK (7 tests) وBACKUP_ARTIFACT_STATUS_TESTS=PASS.
+
+### 205.4 حدود لا تزال قائمة
+- المصنف لا يزال يستقبل verifier تجريبياً في الاختبارات، ولا يستخدم حتى الآن تحقق AES-GCM/envelope الحقيقي من مسار القراءة. لا يصح وصفه بأنه يثبت أن الملف قابل للاستعادة فعلياً.
+- يوجد TOCTOU بين تعداد الملفات وlstat/فتح الملف؛ يلزم pinned directory FD وعمليات descriptor-relative، إضافة إلى قفل OS وفحص الحالة تحت القفل.
+- المصدر الحرفي للـ plugin لم يتغير؛ status() ما زالت تعتمد على containsBackupFiles() ولا تتكامل مع المصنف. integrationEnabled=false مستمرة.
+- لم يتغير المستودع الخاص، ولم يتم ربط migration أو تفعيلها أو دمجها أو نشرها. الإصدار المعروف 2.0.39.

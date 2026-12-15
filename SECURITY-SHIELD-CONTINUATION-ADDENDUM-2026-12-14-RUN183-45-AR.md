@@ -1411,3 +1411,14 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
   - API35 Run 66: https://github.com/yasser3381/mukhbiri-build/actions/runs/49509055949
   - الحالة عند كتابة هذا القسم: in_progress؛ ننتظر نتيجة البناء ثم instrumentation.
 - لا نعيد الاختبارات السابقة على commits قديمة. لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو الدمج أو الإصدار.
+
+
+## 179 نتيجة Run33/Run66 والتراجع عن اجتياز المسار من جذر Android
+
+- API28 Run33 على commit 10f9559019cbf40928825262c041b9e11ffe3a28 نجح: البناء والتركيب عبر ADB واختبار renameat2 kernel compatibility انتهت بـ OK (1 test). النطاق API28 x86_64 فقط. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49509055941
+- API35 Run66 على commit نفسه: Debug/Release build وRelease hook isolation نجحت؛ 26 اختباراً بدأت، 22 نجحت و4 فشلت. الفشل في اختبارَي NativeRenameNoReplace اللذين تعثرا عند فتح المسار بـ errno=13، واختبار intermediate symlink الذي حصل على EACCES بدلاً من ELOOP، إضافة إلى اختبار exact-source Os.link المعروف الذي فشل بـ EACCES. بقية اختبارات candidate، بما فيها descriptor-relative readback وclose/error semantics وrace وfault paths، اجتازت. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49509055949
+- السبب: اجتياز جميع مكونات المسار من `/` يطلب من تطبيق Android الوصول إلى مكونات `/data` التي يمنعها sandbox، لذلك لا يصل إلى مجلد التطبيق. هذا التصميم غير صالح على Android app sandbox.
+- تراجعنا في فرع التحقق فقط عن هذا الاجتياز: أعيد nativeOpenDirectory إلى فتح المسار المطلق مباشرة مع O_DIRECTORY|O_NOFOLLOW، وحُذف اختبار intermediate symlink الذي كان يفترض رفض روابط في المكونات السابقة. التغييران في commitين: 9650e2fc160cd38202a9005d89c5f549d0f2f724 (native) و2398e2b48bc4533d05a536823adcab26926fcd2f (test removal).
+- هذا يعيد توافق فتح app-private directory، لكنه لا يدعي حماية مكونات المسار الوسيطة من الروابط الرمزية. يجب أن يظل مدخل المسار محصوراً في filesDir موثوق يحدده التطبيق، وألا يكون مساراً يتحكم به المستخدم. لا نعتبر اختبار رفض intermediate symlink بوابة مغلقة.
+- لم يظهر حتى الآن تشغيل Actions مرتبط بالـ commits التصحيحية؛ لا أضع رابط تشغيل غير موجود ولا أكرر تشغيلات قديمة. الخطوة التالية هي التحقق من HEAD/workflow triggers ثم تشغيل تحقق على النسخة المصححة إذا لم يبدأ تلقائياً.
+- لا تغيير في المستودع الخاص أو الإنتاج، ولا migration أو دمج أو نشر.

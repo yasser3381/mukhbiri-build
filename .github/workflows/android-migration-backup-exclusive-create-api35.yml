@@ -67,4 +67,40 @@ jobs:
           emulator-boot-timeout: 1800
           disable-animations: false
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && (adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/exclusive-create-api35.log") && grep -Fq "OK (3 tests)" "$RUNNER_TEMP/exclusive-create-api35.log" && echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
+            adb wait-for-device
+
+            # Boot completion can precede Package Manager readiness on hosted emulators.
+            package_manager_ready=false
+            for attempt in $(seq 1 24); do
+              if adb shell pm list packages >/dev/null 2>&1; then
+                package_manager_ready=true
+                break
+              fi
+              sleep 5
+            done
+            if [ "$package_manager_ready" != true ]; then
+              echo "API35_PACKAGE_MANAGER_NOT_READY=FAIL"
+              adb logcat -d -t 2000 || true
+              exit 1
+            fi
+
+            install_with_retry() {
+              local apk="$1"
+              for attempt in 1 2 3 4 5; do
+                if adb install -r "$apk"; then
+                  return 0
+                fi
+                echo "APK_INSTALL_RETRY=$attempt path=$apk"
+                sleep 5
+                adb wait-for-device
+              done
+              return 1
+            }
+
+            install_with_retry app/build/outputs/apk/debug/app-debug.apk
+            install_with_retry app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/exclusive-create-api35.log"
+            grep -Fq "OK (3 tests)" "$RUNNER_TEMP/exclusive-create-api35.log"
+            echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"

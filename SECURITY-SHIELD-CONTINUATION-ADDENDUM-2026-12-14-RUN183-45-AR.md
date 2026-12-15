@@ -1375,3 +1375,24 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - راجعت مسارات close/error في Java وJNI: close لا يعاد على EINTR، أخطاء close الثانوية تُحفظ كـ suppressed عند وجود خطأ أساسي، وحالات published-but-unconfirmed وpublished-and-verified-close-failure لها تمثيل صريح. اختبار fatal Error الحالي يثبت bookkeeping مع AssertionError مُنشأ، ولا يثبت قدرة JVM على ضمان cleanup أثناء OOM فعلي؛ يجب عدم وصفه بأنه اختبار OOM.
 - لا تعديل كود في هذا القسم، ولا تشغيل Actions جديد؛ هذه مراجعة static على blobs محددة ولا تستدعي إعادة اختبارات سابقة.
 - القرار التالي: معالجة عقد نتيجة النشر وهوية الهدف وحدود فتح الدليل في prototype واختبارهما على فرع التحقق أولاً، ثم إعداد patch نقل مستقل. يظل المصدر الخاص دون تغيير، و`integrationEnabled=false`، ولا migration/merge/release.
+
+
+## 177 معالجة فتح دليل النسخ ضد الروابط الرمزية الوسيطة
+
+- استؤنف العمل من ملاحظة القسم 176.6، وبعد إعادة قراءة النسخة الفعلية تأكد أن nativeOpenDirectory() كان يستخدم open(absolutePath, O_DIRECTORY|O_NOFOLLOW). هذا يحمي المكوّن النهائي فقط ولا يمنع المرور عبر symlink في مكوّن وسيط.
+- تعديل على فرع التحقق العام فقط، دون لمس مستودع التطبيق الخاص:
+  - commit native: 45c19144c575a354a3c154dd57c992b4a0d671ad
+  - commit test: 794aa4f2778578aa8f41a5ac51ba55e73f4dde72
+- استبدلت عملية فتح المسار المطلق بمسح مكوّنات المسار بالتتابع:
+  - يبدأ بفتح / كدليل.
+  - يفتح كل مكوّن تالٍ عبر openat نسبةً إلى واصف الدليل السابق مع O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC.
+  - يرفض . و ..، ويحافظ على errno الأصلي عند فشل فتح المكوّن، ويغلق الواصف السابق قبل الانتقال.
+  - بذلك لا يمكن المرور عبر symlink في أي مكوّن من المسار، لا النهائي فقط.
+- أضيف اختبار instrumentation productionShapedDirectoryOpenRejectsIntermediateSymbolicLink: ينشئ دليلاً حقيقياً ورابطاً رمزياً إلى المجلد الأب، ويتوقع ELOOP عند محاولة فتح المجلد الفرعي عبر الرابط، ثم يتأكد أن فتح المسار الحقيقي ينجح.
+- أُطلقت تلقائياً عمليتا Actions على test commit:
+  - API28 kernel compatibility Run 32: https://github.com/yasser3381/mukhbiri-build/actions/runs/49508412739
+  - API35 private-source parity Run 65: https://github.com/yasser3381/mukhbiri-build/actions/runs/49508412779
+  - الحالة عند تحديث هذه المذكرة: العمليتان in_progress؛ لا توجد نتيجة نجاح أو فشل بعد.
+- يجب فحص نتيجة الاختبار الجديد في API35، وكذلك التأكد أن فتح المسار الحقيقي لـ filesDir ينجح على المحاكي. نجاح الاختبار لا يغني عن تمرير جذر app-private موثوق صراحةً في عقد Java؛ ما زالت هذه الخطوة مطلوبة قبل اعتبار حدود الثقة مكتملة.
+- لم يُعالج بعد عقد إرجاع File بدلاً من نتيجة نشر ثابتة؛ لا تزال هذه ملاحظة API مفتوحة. لا ندّعي إغلاق القسم 176.6 بالكامل.
+- لا تعديل على التطبيق الخاص أو الإنتاج، ولا تغيير لمفتاح Keystore أو صيغة النسخة، ولا تفعيل للترحيل أو الدمج أو الإصدار.

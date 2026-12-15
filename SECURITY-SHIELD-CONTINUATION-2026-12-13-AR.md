@@ -2431,3 +2431,31 @@
 - لا يوجد OS lock مع fencing يغطي backup والتحقق والترحيل وإعادة التحقق.
 - لا توجد واجهة preview/confirmation/commit موصولة بمسار UI. لذلك `integrationEnabled` يبقى false، ولا يُسمح بالترحيل التلقائي أو تفعيل migration.
 - لم يتغير المستودع الخاص، ولم يحدث دمج أو نشر. إصدار التطبيق المعروف 2.0.39.
+
+## القسم 210 — نقل فحص الحالة إلى directory FD مثبت (15 ديسمبر 2026)
+
+### 210.1 إغلاق تشغيلات adapter السابقة
+- [API24 — Run 49646657643](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646657643): نجاح مؤكد؛ `BUILD SUCCESSFUL`، `OK (16 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- [API35 — Run 49646657699](https://github.com/yasser3381/mukhbiri-build/actions/runs/49646657699): نجاح مؤكد؛ `BUILD SUCCESSFUL`، `OK (16 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- هذان التشغيلان يثبتان adapter التشفيري السابق على API24 وAPI35. لا يثبتان بعد التغيير الجديد إلى descriptor-relative enumeration.
+
+### 210.2 التغيير الجديد في نسخة التحقق
+- أضيفت `NativeRenameNoReplace.listDirectory(int directoryFd)` عبر JNI. التعداد يجري انطلاقاً من directory FD بدلاً من `File.listFiles()`.
+- أضيف `BackupArtifactVerifier.isRestorable(byte[] stored, String artifactName, SecretKey key)` حتى يستقبل verifier البيانات المقروءة من descriptor-relative read، مع بقاء overload القديم للاختبارات والمقارنات.
+- أضيف `BackupArtifactStatusClassifier.classifyPinned(...)` و`classifyPinnedDirectoryFd(...)`. المسار الجديد يفتح الدليل مرة، يعدّد الأسماء عبر FD، ويقرأ كل `.mgbak` بواسطة `openat(O_NOFOLLOW)` مع حدود الحجم وفحص metadata قبل/بعد القراءة، ثم يطبق AES-GCM والتحقق الصارم على bytes نفسها.
+- تم تحويل `BackupArtifactStatusIntegration` إلى هذا المسار المثبت. اختبار جديد ينقل الدليل المفتوح إلى اسم آخر وينشئ دليلاً بديلاً في المسار الأصلي، ثم يثبت أن التصنيف يقرأ الدليل الأصلي المثبت ولا ينجرف إلى البديل. كما يعيد التعداد مرتين على نفس FD للتحقق من عدم مشاركة directory offset.
+- اكتشفنا وصححنا نقطة دقيقة في JNI: استخدام `dup(dirfd)` مع `fdopendir` يشارك directory offset مع FD الأصلي وقد يجعل التعداد الثاني فارغاً. أصبح إنشاء stream عبر `openat(dirfd, ".", ...)` للحصول على open-file description مستقل.
+- صححنا تعليق C الذي كان يوحي خطأً بأن فتح مسار الدليل يمشي على جميع مكونات المسار بـ O_NOFOLLOW. الواقع الحالي يحمي المكوّن النهائي فقط؛ المكونات الأب تبقى افتراضاً موثوقاً في هذا النموذج المعزول، ولا ندعي حماية أوسع.
+- عدد اختبارات مصنف الحالة أصبح 17، وحدثت scripts API24/API35 لتشترط `OK (17 tests)`.
+
+### 210.3 تشغيلات التغيير الجديد
+- [API24 — Run 49649298257](https://github.com/yasser3381/mukhbiri-build/actions/runs/49649298257): queued عند آخر تحقق.
+- [API35 — Run 49649298285](https://github.com/yasser3381/mukhbiri-build/actions/runs/49649298285): queued عند آخر تحقق.
+- لا نعلن نجاح تغيير directory FD قبل ظهور علامتي الاختبار `OK (17 tests)` و`BACKUP_ARTIFACT_STATUS_APIxx_TESTS=PASS` في كل تشغيل.
+- لم نكرر اختبارات الـ16 السابقة؛ الاختبارات الـ17 الجديدة تشملها وتضيف اختبار تثبيت الدليل وإعادة التعداد.
+
+### 210.4 القيود المتبقية
+- التعداد عبر FD يمنع تبديل الدليل من وراء المسار بعد فتحه، وقراءة كل artifact تتم descriptor-relative وبـ O_NOFOLLOW. لكنه لا يمنع إضافة/حذف entry بالتزامن بعد التعداد؛ يلزم OS lock/fencing يغطي writers وstatus/read/migration، مع إعادة تحقق مناسبة.
+- فتح الدليل ما زال يعتمد على المسار المطلق وO_NOFOLLOW للمكوّن النهائي فقط؛ يلزم تثبيت/تحديد افتراضات مسار app-private directory ومكونات الآباء قبل وصفه بحماية كاملة.
+- لا يوجد بعد ربط داخل `MukhbiriMigrationBackupPlugin.status()` أو تغيير snapshot المصدر الخاص. لا تزال integrationEnabled=false، ولا توجد migration preview/confirmation/commit، ولا قفل OS شامل.
+- لا تعديل للمستودع الخاص، ولا دمج أو نشر، وإصدار التطبيق المعروف 2.0.39.

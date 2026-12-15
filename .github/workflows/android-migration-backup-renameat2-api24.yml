@@ -6,7 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - "validation/android-migration-backup-source-parity/**"
-      - ".github/workflows/android-migration-backup-renameat2-compat.yml"
+      - ".github/workflows/android-migration-backup-renameat2-api24.yml"
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-28"
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-24"
       - name: Configure Google-hosted Maven Central mirror
         shell: bash
         run: |

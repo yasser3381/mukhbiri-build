@@ -1776,3 +1776,24 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 4. معيار نجاح candidate على API35 يظل `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`. نجاحه لا يحل exact-source `Os.link EACCES` ولا يثبت crash recovery أو OS lock/fencing/revalidation.
 
 - المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولم تُفعّل migration أو merge أو release، ولم تُمس بيانات المستخدم أو Keystore/alias. الإصدار المعروف `2.0.39`. المتبقي للنشر: حسم primitive متوافق وآمن API24+، adapted-source parity، OS lock/fencing/generation revalidation/recovery، preview ثم تأكيد المستخدم وcommit، اختبارات التكامل والاستعادة، build/sign/update verification وموافقة إصدار صريحة. لا يوجد موعد نشر موثوق.
+
+
+## 197 توضيح نتيجة Run 49598434779 وتصحيح شرط جمع logcat (15 ديسمبر 2026)
+
+### 197.1 ما كشفه السجل الكامل
+- [Run 49598434779 — API35 logcat diagnostics](https://github.com/yasser3381/mukhbiri-build/actions/runs/49598434779): انتهى **completed / failure** على commit `3ee5de2d3a5142f805150d2cc7018b212068dec7`.
+- إعداد Android API35 وGradle وتجميع APKs نجح. أقلع المحاكي بعد انتظار طويل، ونجح تثبيت APK التطبيق. فشل تثبيت APK الاختبارات أول مرة برسالة `INSTALL_FAILED_VERIFICATION_FAILURE: Integrity verification timed out`، ثم نجحت إعادة المحاولة.
+- أداة `adb shell am instrument` أعادت exit code صفراً رغم أن stdout احتوى فقط `INSTRUMENTATION_RESULT: shortMsg=Process crashed.` و`INSTRUMENTATION_CODE: 0`. لذلك لم يدخل السكربت فرع الفشل القديم، ولم يجمع logcat. ثم فشل شرط `OK (3 tests)`.
+- هذا خطأ في شرط التشخيص: exit code الخاص بـ adb لا يكفي، ويجب فحص وجود JUnit success marker نفسه. لا يزال السبب الجذري لانهيار عملية الاختبار غير معلوم؛ لا دليل حتى الآن على OOM أو Java exception أو native signal.
+
+### 197.2 التصحيح التالي
+- تم تعديل سكربت API35 في commit `83f27dc1cefd8cabc56c0f00e07c323d575f0eef`: أصبح يحفظ status الأمر، ويعتبر غياب `OK (3 tests)` فشلاً حتى لو أعاد adb رمز صفر، ثم يجمع logcat ويطبع crash markers أو آخر 500 سطر.
+- لم يتغير candidate أو JNI/native أو الاختبارات أو source snapshot. هذا تصحيح تشخيصي فقط.
+- فُحصت check-runs للـ commit `83f27dc...` ولم يظهر run جديد عند وقت الفحص؛ لذلك لا يوجد تشغيل جديد مؤكد ولا رابط Actions جديد بعد. آخر تشغيل فعلي يظل [49598434779](https://github.com/yasser3381/mukhbiri-build/actions/runs/49598434779) وفشل قبل إظهار سبب الانهيار.
+
+### 197.3 نقطة الاستئناف
+1. تحقق من ظهور workflow API35 على commit `83f27dc...` قبل ادعاء أنه بدأ. إذا لم يظهر، افحص path filter/trigger ولا تنشئ تشغيلًا مكررًا بلا داعٍ.
+2. في التشغيل التالي، تحقق من `OK (3 tests)`؛ وإذا غاب، اقرأ logcat الذي سيجمعه السكربت الآن لتحديد السبب قبل أي تعديل آخر.
+3. لا تعاود API24/API28 أو source parity المحسومة، ولا تغيّر candidate قبل ظهور دليل يربط الفشل به.
+
+- المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولا migration أو merge أو release. الإصدار المعروف `2.0.39`. المتبقي للنشر كما في القسم 196؛ لا يوجد موعد موثوق.

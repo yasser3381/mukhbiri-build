@@ -40,6 +40,10 @@ if adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherC
   cat "$log_file"
 else
   cat "$log_file"
+  echo "INSTRUMENTATION_FAILED_LOGCAT_BEGIN"
+  adb logcat -d -v threadtime -t 12000 >"$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || true
+  grep -E -A 35 -B 8 "FATAL EXCEPTION|Fatal signal|am_crash|Process .* has died|lowmemorykiller|lmkd|OutOfMemoryError|SIG(SEGV|ABRT|BUS)" "$RUNNER_TEMP/exclusive-create-api35-logcat.txt" || tail -n 500 "$RUNNER_TEMP/exclusive-create-api35-logcat.txt"
+  echo "INSTRUMENTATION_FAILED_LOGCAT_END"
   exit 1
 fi
 grep -Fq "OK (3 tests)" "$log_file"

@@ -1730,3 +1730,26 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 4. بعد حسمها، ابدأ مراجعة adapted-source parity بشكل مستقل، مع الحفاظ على envelope والتشفير والتحقق والقراءة، وتبديل primitive النشر فقط في harness. لا تنقل إلى private repo.
 
 - المستودع الخاص والتطبيق الإنتاجي لم يتغيرا؛ `integrationEnabled=false`، ولا migration أو merge أو release. الإصدار المعروف `2.0.39`. لا يوجد موعد نشر موثوق. المتبقي للنشر كما سبق: primitive متوافق وآمن API24+، adapted-source parity، OS lock/fencing/revalidation/recovery، preview ثم user confirmation/commit، اختبارات التكامل والاستعادة، build/sign/update verification وموافقة الإصدار.
+
+## 195 تصحيح طريقة تشغيل سكربت API35 وتوثيق فشل Run 49564940370 (15 ديسمبر 2026)
+
+### 195.1 نتيجة التشغيل السابق
+- [Run 49564940370 — API35 exclusive-create candidate](https://github.com/yasser3381/mukhbiri-build/actions/runs/49564940370): انتهى **completed / failure** على commit `2158fd1fe1bffb7274da90268f049d43bf5bb8c6`.
+- إعداد Java/Gradle وAndroid API35 وتجميع APKs نجح، كما أقلع المحاكي.
+- فشل التنفيذ قبل جاهزية Package Manager وتثبيت APK وقبل Android instrumentation. سجل المحاكي أظهر أن `reactivecircus/android-emulator-runner` مرّر أسطر `script` المتعددة كاستدعاءات منفصلة إلى `/usr/bin/sh -c`؛ وعندما وصل إلى رأس حلقة `for` دون بقية جسمها ظهر `Syntax error: end of file unexpected (expecting "done")`.
+- لا توجد نتيجة candidate على API35 في هذا التشغيل. لا نعده فشل assertion ولا نجاحاً للاختبارات.
+
+### 195.2 إصلاح workflow
+- أُضيف سكربت مستقل `validation/android-migration-backup-source-parity/run-exclusive-create-api35.sh` في commit `ed75d56e5f91942d1dfaedbe252581e05e5ddefb`.
+- السكربت يستخدم Bash صراحةً، ويحتوي readiness loop وإعادة محاولة تثبيت APK وتشغيل اختبار `ExclusiveCreatePublisherCandidateTest`، ويتطلب `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`.
+- عُدّل workflow `.github/workflows/android-migration-backup-exclusive-create-api35.yml` في commit `26cdfc0f1e1105982ab9fadceebacd5e4c81021b` ليُمرّر إلى emulator-runner أمراً واحداً فقط: `bash "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity/run-exclusive-create-api35.sh"`. هذا يتجنب تقسيم الحلقة متعددة الأسطر بواسطة المشغّل.
+- لم يتغير Java candidate أو JNI/native implementation أو الاختبارات أو exact private-source snapshot. التغيير في سكربت CI فقط، داخل مستودع التحقق العام.
+- بعد فحص commit عبر GitHub Actions لم يظهر حتى الآن workflow run مرتبط بـ commit `26cdfc0...`؛ لذلك لا يوجد رابط تشغيل جديد ولا ندعي أن الإصلاح قد اختُبر. رابط آخر تشغيل فعلي ما زال [49564940370](https://github.com/yasser3381/mukhbiri-build/actions/runs/49564940370)، وهو فشل قبل instrumentation.
+
+### 195.3 نقطة الاستئناف والبوابات
+1. الخطوة التالية هي تشغيل workflow المحدّث على HEAD `26cdfc0...` والتحقق من وصوله إلى APK install ثم ظهور `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`. لا نعيد تشغيل Run 49564940370 القديم.
+2. لا نعيد focused API24 أو API24/API28 compatibility الناجحة على commitsها السابقة.
+3. حتى نجاح API35، يظل إثبات exclusive-create candidate محصوراً في نتائج API24 السابقة؛ ولا يثبت إصلاح `Os.link EACCES` في المصدر الأصلي أو تكافؤ النشر الذري أو crash recovery.
+4. بعد حسم API35، تظل الخطوة الهندسية التالية adapted-source parity منفصلة مع الحفاظ على envelope والتشفير والقراءة والتحقق، ثم OS lock/fencing/generation revalidation/recovery، ثم مسار preview وموافقة المستخدم وcommit واختبارات PluginCall والاستعادة.
+
+- لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو التطبيق الإنتاجي؛ `integrationEnabled=false` باقٍ، ولم تُفعّل migration أو يحصل merge/release، ولم تُمس بيانات المستخدم أو Keystore/alias. الإصدار المعروف `2.0.39`، ولا يوجد تحديث جديد منشور. المتبقي للنشر هو إغلاق بوابات primitive والتوافق والتكامل والقفل والاستعادة والتأكيد، ثم build/sign/update verification وموافقة إصدار صريحة. لا يوجد موعد نشر موثوق.

@@ -1611,3 +1611,33 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 3. إذا نجح candidate على API24، الخطوة التالية اختبار API35 targeted، ثم crash/recovery/locking/fencing. لا تعتبر نجاحه حلاً لـ `Os.link EACCES` في المصدر الأصلي.
 4. لم يتغير المستودع الخاص أو الإنتاج، ولا صيغة النسخ الاحتياطي الإنتاجية أو `integrationEnabled=false`. لا migration ولا merge ولا release. الإصدار المعروف `2.0.39`.
 
+
+
+## 191 حسم تشغيلات commit ccdf0c وإصلاح تحقق التنافس في اختبار candidate (15 ديسمبر 2026)
+
+### 191.1 نتائج التشغيلات بعد إصلاح أسطر Java
+- جميع التشغيلات الأربعة على commit `ccdf0c15aba050c1db608ba9ad176b04b6cc5185` اكتملت، وتم فحص سجلات الوظائف لا الاكتفاء بحالة Actions:
+  - [Run 49547794929 — focused Exclusive Create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794929): **success**؛ `BUILD SUCCESSFUL`، ثم `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS`.
+  - [Run 49547794790 — API24 compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794790): **success**؛ `BUILD SUCCESSFUL` و`OK (1 test)`.
+  - [Run 49547794853 — API28 compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794853): **success**؛ `BUILD SUCCESSFUL` و`OK (1 test)`.
+  - [Run 49547794771 — private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794771): **failure**؛ Debug/Release compilation وفحص release hooks اجتازت، لكن Android instrumentation انتهى بفشلين من أصل 32 اختباراً.
+- لا حاجة لإعادة focused API24 أو compatibility API24/API28 على commit نفسه؛ نتائجها محسومة وناجحة.
+
+### 191.2 فصل سببي فشل source parity
+- الفشل الأول: `MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces`، والسبب المسجل `android.system.ErrnoException: link failed: EACCES (Permission denied)` في `Os.link(temp,target)`. تشخيص المحاكي سجل `HARDLINK_DIAG result=FAIL errno=13` رغم أن UID وmode للمجلد والملف يطابقان app-private directory. هذا هو عائق المصدر الأصلي المعروف، ولم يتغير.
+- الفشل الثاني: `ExclusiveCreatePublisherCandidateTest.concurrentExclusiveCreateHasExactlyOneWinner`، وكان خطأً في منطق الاختبار: بعد تحديد وجود فائز واحد، كان الاختبار يستدعي `confirmExisting` ببيانات المتنافس الأول على افتراض أن الدالة ستعيد false عند اختلاف المحتوى. الدالة في الواقع ترفض الاختلاف برمي IOException؛ فإذا فاز المتنافس الثاني كان الاختبار يفشل خطأً رغم صحة النشر.
+- سجل المحاكي أظهر أيضاً تعذر بدء Emulator console وتحذيرات ADB أولية، لكن instrumentation أكمل الاختبارات وسجل الفشلين المحددين أعلاه؛ لا ننسب فشل البروتوكول إلى التحذير وحده.
+
+### 191.3 تصحيح الاختبار فقط
+- تم تعديل `ExclusiveCreatePublisherCandidateTest.java` في harness العام لقراءة بايتات الهدف المنشور أولاً، ومقارنتها مع حمولة المتنافس الأول والثاني، ثم التأكد من أن نتيجة Future الناجحة توافق الحمولة المنشورة، واستخدام تلك الحمولة نفسها في `confirmExisting`.
+- التعديل لا يغير `ExclusiveCreatePublisherCandidate.java` أو JNI/native implementation أو private source plugin، ولا يغير storage format. وهو تصحيح assertion/reconciliation في test فقط.
+- commit تصحيح الاختبار: `be2fa8e6de7941fedf2eb24107c379a83e8858e2`.
+- سيؤدي تغيير ملف الاختبار إلى تشغيل workflows المطابقة لمساراته تلقائياً؛ تُقرأ نتائج التشغيلات الجديدة أولاً، ولا يعاد تشغيل أي run سابق.
+
+### 191.4 الحالة والبوابات المتبقية
+- المرشح exclusive-create اجتاز focused API24 بثلاثة اختبارات، لكن اختبار التنافس ضمن المجموعة الكاملة لم يكن صحيحاً منطقياً حتى هذا التصحيح؛ يلزم انتظار التشغيل الجديد لإثباته ضمن source-parity instrumentation.
+- source plugin الأصلي ما زال يفشل عند `Os.link` بـ EACCES على المحاكي. لا نعيد نفس exact-source test دون تغيير primitive في نسخة adapted-source منفصلة، ولا نعتبر exclusive-create candidate إصلاحاً للمصدر الخاص.
+- لا يزال exclusive-create candidate غير مكافئ ذرياً لـ temp+link: الاسم النهائي يظهر أثناء الكتابة، ويلزم reader validation صارم وOS lock/fencing وgeneration revalidation وrecovery بعد الانقطاع قبل أي اعتماد.
+- API24 bundle-directory وAPI28 renameat2 نتائج feasibility منفصلة، ولا تحسم وحدها compatibility/storage design للأجهزة المستهدفة.
+- لم يتغير المستودع الخاص `yasser3381/mukhbiri` أو التطبيق الإنتاجي، وبقي `integrationEnabled=false`. لم تُفعّل migration ولم يحدث merge أو release، ولم تُمس بيانات المستخدم أو Keystore/alias الإنتاجي.
+- الإصدار المعروف للمستخدم ما زال `2.0.39`. لا يوجد تحديث جديد منشور. المتبقي للنشر: حسم primitive نشر آمن ومتوافق عبر API24+، adapted-source parity، OS lock/fencing/recovery، ربط مرحلي يتضمن preview ثم confirmation/commit وإعادة التحقق من generation، اختبارات التكامل والاستعادة، ثم build/sign/update verification ومراجعة إصدار بموافقة صريحة. لا يوجد موعد نشر موثوق حالياً.

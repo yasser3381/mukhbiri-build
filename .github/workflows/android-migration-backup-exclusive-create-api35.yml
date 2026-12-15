@@ -67,7 +67,7 @@ jobs:
           emulator-boot-timeout: 1800
           disable-animations: false
           script: |
-            set -euo pipefail
+            set -eu
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
             adb wait-for-device
 
@@ -87,7 +87,7 @@ jobs:
             fi
 
             install_with_retry() {
-              local apk="$1"
+              apk="$1"
               for attempt in 1 2 3 4 5; do
                 if adb install -r "$apk"; then
                   return 0
@@ -101,6 +101,11 @@ jobs:
 
             install_with_retry app/build/outputs/apk/debug/app-debug.apk
             install_with_retry app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/exclusive-create-api35.log"
+            if adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner > "$RUNNER_TEMP/exclusive-create-api35.log" 2>&1; then
+              cat "$RUNNER_TEMP/exclusive-create-api35.log"
+            else
+              cat "$RUNNER_TEMP/exclusive-create-api35.log"
+              exit 1
+            fi
             grep -Fq "OK (3 tests)" "$RUNNER_TEMP/exclusive-create-api35.log"
             echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"

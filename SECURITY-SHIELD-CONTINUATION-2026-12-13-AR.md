@@ -2204,3 +2204,27 @@
 4. راجع path filters لكل workflow لتقليل fan-out؛ لا تنشئ commit يسبب إعادة غير لازمة للاختبارات السابقة.
 5. تبقى بوابات الدمج إلى التطبيق الخاص كما هي: تصميم OS lock/fencing وإعادة التحقق من generation وتأكيد المستخدم، تكامل PluginCall الفعلي، استعادة الانقطاع، والتحقق على ABIs وأجهزة فعلية. لا تفعّل migration أو تنشر إصداراً.
 6. الإصدار المعروف للمستخدم ما زال `2.0.39`؛ لا يوجد إصدار جديد أو موعد نشر مثبت.
+
+
+## القسم 200 — تعميق تشخيص API 35 ومراجعة محفزات CI (15 ديسمبر 2026)
+
+### 200.1 قراءة سجل API35 الكامل
+- التشغيل محل التشخيص: [Run 49610299336](https://github.com/yasser3381/mukhbiri-build/actions/runs/49610299336)، job `152777446104`.
+- compilation وassembleDebug وassembleDebugAndroidTest وتثبيت APKين نجحت.
+- أظهر سجل instrumentation `INSTRUMENTATION_RESULT: shortMsg=Process crashed` دون `OK (3 tests)`.
+- Logcat سجل تعطل Bluetooth مرتين بـ `SIGABRT` في `droid.bluetooth` / `bt_stack_manage`، مع إعادة تشغيل خدمة Bluetooth.
+- بالتزامن ظهرت مؤشرات ضغط/تعطل في المحاكي: توقف عمليات نظام دائمة وإعادة تشغيلها، بطء شديد في `system_server`، أخطاء StorageSessionController، ثم جمع ANR لتطبيق الاختبار `dz.mukhbiri.app` (PID 3297). سجل job الحالي لا يتضمن محتوى stack trace الخاص بملف ANR، لذلك لا يمكن تحديد هل التطبيق علق بسبب ضغط المحاكي أو سبب داخلي آخر.
+- الاستنتاج: البيئة نفسها غير مستقرة بشكل واضح، لكن لا يصح الجزم بأن Bluetooth وحده سبب انهيار instrumentation أو أن المرشح سليم. الاختبار غير محسوم ويظل فاشلاً إلى أن نحصل على marker نجاح في بيئة مستقرة.
+
+### 200.2 مراجعة path filters
+- Workflow API35 لديه مرشح ضيق بالفعل: ملف workflow الخاص به وسكربت `run-exclusive-create-api35.sh` فقط.
+- Workflow API24 للـ Exclusive Create، وWorkflow renameat2 API24، وWorkflow private-source parity ما زالت تستخدم `validation/android-migration-backup-source-parity/**`، ما يسبب fan-out عند تغيير أي ملف داخل المشروع.
+- لم أغير هذه المرشحات في هذه الخطوة؛ تغيير ملفات workflow نفسها سيطلق تشغيلات push إضافية، ولا أريد إحداث إعادة غير لازمة الآن. يجب تضييقها ضمن دفعة تغيير مقصودة لاحقة، مع فصل ملفات المصدر والاختبارات المشتركة عن ملفات كل مسار.
+- لم يُعد تشغيل أي اختبار ولم يتغير كود المرشح أو المصدر الخاص في هذا التشخيص.
+
+### 200.3 الخطوة التالية
+1. قبل أي إعادة API35، عدّل جمع التشخيص ليحفظ ANR trace ولقطات `dumpsys activity` و`logcat` قبل قتل المحاكي، أو استخدم صورة/إعداد محاكي مستقر لا يعيد تشغيل خدمات النظام.
+2. نفذ الاختبار المركز وحده، ولا تسجل نجاحاً دون `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`.
+3. عالج EACCES في مسار المصدر الخاص بتغيير primitive المصدر ضمن نسخة التحقق فقط؛ لا تكرر الاختبار الحالي كما هو.
+4. لا تعِد API24/API28 الناجحة على commits نفسها.
+5. لا تزال بوابات OS lock/fencing، generation revalidation، تأكيد المستخدم، الربط الفعلي للـ PluginCall، والاستعادة/التوافق الفعلي غير مغلقة. `integrationEnabled=false` ولا يوجد دمج أو إصدار جديد؛ الإصدار المعروف `2.0.39`.

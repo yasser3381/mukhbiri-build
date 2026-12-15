@@ -17,20 +17,20 @@ final class NativeRenameNoReplacePublisher {
 
     static final class PublishedButUnconfirmedException extends IOException {
         private final File target;
-        PublishedButUnconfirmedException(File target, Exception cause) {
+        PublishedButUnconfirmedException(File target, Throwable cause) {
             super("backup was published but durability/read-back confirmation failed");
             this.target = target;
-            initCause(cause);
+            if (cause != null) initCause(cause);
         }
         File target() { return target; }
     }
 
     static final class PublishedAndVerifiedCloseFailureException extends IOException {
         private final File target;
-        PublishedAndVerifiedCloseFailureException(File target, Exception cause) {
+        PublishedAndVerifiedCloseFailureException(File target, Throwable cause) {
             super("backup was published and verified, but directory close failed");
             this.target = target;
-            initCause(cause);
+            if (cause != null) initCause(cause);
         }
         File target() { return target; }
     }
@@ -83,25 +83,32 @@ final class NativeRenameNoReplacePublisher {
                 Arrays.fill(readBack, (byte) 0);
             }
             return target;
-        } catch (Exception error) {
+        } catch (Throwable error) {
             if (published) {
-                PublishedButUnconfirmedException state = new PublishedButUnconfirmedException(target, error);
+                Throwable state = publicationFailurePreservingFatalError(target, error);
                 primaryError = state;
-                throw state;
+                if (state instanceof Error) throw (Error) state;
+                throw (PublishedButUnconfirmedException) state;
             }
             primaryError = error;
             if (tempMayExist) {
-                int unlinkError = NativeRenameNoReplace.unlinkAt(directoryFd, temporaryName);
-                if (unlinkError != 0 && unlinkError != 2) {
-                    error.addSuppressed(errno("unlink temporary backup", unlinkError));
-                } else {
-                    int cleanupSyncError = NativeRenameNoReplace.syncDirectory(directoryFd);
-                    if (cleanupSyncError != 0) {
-                        error.addSuppressed(errno("fsync directory after temporary cleanup", cleanupSyncError));
+                try {
+                    int unlinkError = NativeRenameNoReplace.unlinkAt(directoryFd, temporaryName);
+                    if (unlinkError != 0 && unlinkError != 2) {
+                        error.addSuppressed(errno("unlink temporary backup", unlinkError));
+                    } else {
+                        int cleanupSyncError = NativeRenameNoReplace.syncDirectory(directoryFd);
+                        if (cleanupSyncError != 0) {
+                            error.addSuppressed(errno("fsync directory after temporary cleanup", cleanupSyncError));
+                        }
                     }
+                } catch (Throwable cleanupFailure) {
+                    error.addSuppressed(cleanupFailure);
                 }
             }
-            throw error;
+            if (error instanceof Exception) throw (Exception) error;
+            if (error instanceof Error) throw (Error) error;
+            throw new IOException("unexpected throwable during backup publication", error);
         } finally {
             int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
             if (closeError != 0) {
@@ -143,9 +150,11 @@ final class NativeRenameNoReplacePublisher {
                 Arrays.fill(readBack, (byte) 0);
             }
             return target;
-        } catch (Exception error) {
+        } catch (Throwable error) {
             primaryError = error;
-            throw error;
+            if (error instanceof Exception) throw (Exception) error;
+            if (error instanceof Error) throw (Error) error;
+            throw new IOException("unexpected throwable during backup confirmation", error);
         } finally {
             int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
             if (closeError != 0) {
@@ -158,6 +167,18 @@ final class NativeRenameNoReplacePublisher {
                 }
             }
         }
+    }
+
+    /**
+     * Keeps fatal JVM errors primary while attaching an explicit publication-state marker.
+     * Ordinary exceptions are wrapped with the same state and retained as the cause.
+     */
+    static Throwable publicationFailurePreservingFatalError(File target, Throwable failure) {
+        if (failure instanceof Error) {
+            failure.addSuppressed(new PublishedButUnconfirmedException(target, null));
+            return failure;
+        }
+        return new PublishedButUnconfirmedException(target, failure);
     }
 
     /** Reports a verified existing publication when only the confirmation FD close fails. */

@@ -2647,3 +2647,15 @@
   - الحالة عند تدوين هذا القسم: كلاهما in_progress؛ لا تُعتمد نتيجة نجاح حتى يكتمل BUILD وظهور `OK (25 tests)` وعلامة PASS الخاصة بكل منصة.
 - قيد جوهري: الاختبارات الحالية تستخدم `InMemoryGenerationLedger` داخل الاختبار لإثبات عقد الحالة فقط. لم يُنفذ بعد دفتر أجيال دائم على القرص، ولا atomic compare-and-set عبر العمليات، ولا استرداد fencing بعد crash. لذلك لا يمثل هذا الكود بروتوكول ترحيل إنتاجياً ولا يثبت الحماية من عمليات متعددة أو إعادة تشغيل التطبيق.
 - لم يتم ربط هذا المرشح بمسار backup أو migration في التطبيق الخاص؛ لا تعديل للمستودع الخاص، ولا تغيير `integrationEnabled=false`، ولا ترحيل أو دمج أو نشر.
+
+
+
+## القسم 221 — اعتماد اختبارات generation gate على API24 وAPI35
+
+- اكتمل تشغيل التحقق من عقد preview/commit على المنصتين:
+  - API24: [GitHub Actions Run 49673424822](https://github.com/yasser3381/mukhbiri-build/actions/runs/49673424822) — الوظيفة success، وظهر `BUILD SUCCESSFUL` و`OK (25 tests)` و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - API35: [GitHub Actions Run 49673424771](https://github.com/yasser3381/mukhbiri-build/actions/runs/49673424771) — الوظيفة success، وظهر `OK (25 tests)` و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- ظهرت محاولات ADB غير ناجحة أثناء تهيئة/اتصال محاكي API35، لكن Instrumentation اكتمل وظهرت نتيجة 25 اختباراً وعلامة PASS؛ لا نعيد الاختبار على commit نفسه.
+- هذه النتيجة تثبت اختبارات العقد الحالية فقط. دفتر الأجيال المستخدم في الاختبارات ما زال InMemoryGenerationLedger، ولا يوجد بعد تخزين دائم لرموز fencing أو سجل commit مقاوم لانقطاع العملية.
+- الخطوة التالية: تنفيذ دفتر أجيال دائم append-only في harness، يعتمد على directory FD المثبت والقفل نفسه، ويكتب حجوزات fencing وسجلات commit بأسماء حصرية مع fsync للملف والدليل، ويرفض السجلات المبتورة أو المتعارضة ويعالج replay idempotently. يلزم اختبار إعادة الفتح/الاسترداد والتنافس قبل أي ادعاء بالمتانة.
+- لا تعديل للمستودع الخاص أو التطبيق الإنتاجي، ولا تفعيل `integrationEnabled` أو مسار الترحيل، ولا دمج أو نشر.

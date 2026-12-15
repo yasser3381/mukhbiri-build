@@ -2528,3 +2528,22 @@
 - لم يُعد تشغيل أي workflow يدوياً؛ التشغيلات الخمسة نتجت تلقائياً من تحديث مسار Java المشترك.
 - النطاق لا يزال مرشح قفل معزولاً: لا يثبت بعد احتفاظ القفل عبر جميع مسارات القراءة/الكتابة/الترحيل، ولا يمنع split-lock إذا حُذف ملف القفل واستُبدل، ولا يضيف fencing/generation.
 - لم يحدث أي تعديل في المستودع الخاص أو تطبيق الإنتاج، ولم تُفعّل ميزة الترحيل أو يُنشأ إصدار Release.
+
+
+## القسم 214 — دورة حياة ملف القفل واكتشاف استبدال inode
+
+- بعد نجاح اختبار `flock` الأساسي على API24 وAPI35 (القسم 213، commit `9ace1efdc29422e61441737203b7532b2cd425ae`)، أظهر فحص التصميم أن القفل مرتبط بـ open-file description/inode وليس باسم الملف. إذا حذف طرف ملف القفل أثناء احتفاظ طرف آخر بالقفل ثم أنشأ inode جديداً بالاسم نفسه، يمكن لطرف ثانٍ الحصول على قفل inode الجديد بينما الأول ما زال ممسكاً بالقفل القديم.
+- أضيف JNI `nativeIsExclusiveLockCurrent` في commit `ce9c75646f7be1cd12a0654383fe70c6abcda878`: يقارن `fstat(lockfd)` مع `fstatat(dirfd, lockName, AT_SYMLINK_NOFOLLOW)`، ويتحقق من regular file والمالك وnlink وغياب صلاحيات group/other.
+- أضيف غلاف Java في commit `2986776af53b9c1af62a642256e0d3af339b82f5`.
+- أضيف `MigrationBackupLockCandidate.java` في commit `a2be09c8838256e86103ae809cdfcbcd2da51349`: يفتح directory FD مثبتاً، يكتسب flock، يتحقق من inode الحالي، ويوفر `assertCurrent()`. الإغلاق يحرر القفل ويغلق الواصفات ولا يحذف ملف القفل.
+- أضيف اختباران في commit `4fcd9f17f9108f0f48752f4ceb237c84d91d51b7`:
+  1. ملف القفل يبقى موجوداً بعد close ويمكن إعادة اكتساب القفل عليه.
+  2. حذف/استبدال ملف القفل يجعل المقبض القديم يكتشف فقدان هوية inode، بينما يمكن للقفل الجديد أن يكتسب inode البديل؛ هذا اختبار تشخيصي يثبت split-lock risk ولا يدعي منع الاستبدال.
+- تم تحديث توقع مجموعة الاختبار إلى 20 في:
+  - API24 script commit `d45afb8104dde099074c6a01453158ade1eb13da`.
+  - API35 script commit `29faad1d567eb2434b219b9a928f0881ca604ac0`.
+- Actions الناتجة عن آخر نسخ الاختبار:
+  - API24: [Run 49661402645](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661402645) — قيد التنفيذ عند توثيق هذا القسم.
+  - API35: [Run 49661409165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661409165) — queued عند توثيق هذا القسم.
+- نتيجة التصميم المهمة: فحص inode يكتشف استبدال lockfile عند نقطة الفحص، لكنه لا يمنع سباق الاستبدال بعد الفحص. يجب اعتبار عدم حذف/استبدال lockfile invariant على جميع المشاركين، وإضافة fencing/generation والتحقق عند نقطة commit قبل الادعاء بأن القفل يمنع stale actors.
+- لا تزال هذه candidate معزولة في المستودع العام. لم تُربط كل عمليات backup/status/read/migration بالقفل، ولا يوجد fencing token أو generation counter، ولا تكامل إنتاجي. لم يتغير المستودع الخاص ولم يُفعّل الترحيل أو النشر.

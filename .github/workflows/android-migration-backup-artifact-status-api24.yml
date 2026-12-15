@@ -13,6 +13,7 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DirectoryFlockLockCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MigrationGenerationGateCandidate.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DurableGenerationLedgerCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/BackupArtifactStatusClassifierTest.java"
 

@@ -9,6 +9,7 @@ on:
       - ".github/scripts/run-backup-artifact-status-api24.sh"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/BackupArtifactStatusClassifier.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/BackupArtifactVerifier.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/BackupArtifactStatusIntegration.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/BackupArtifactStatusClassifierTest.java"
 
 permissions:

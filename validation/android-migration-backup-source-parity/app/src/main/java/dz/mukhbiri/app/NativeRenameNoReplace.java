@@ -31,6 +31,8 @@ final class NativeRenameNoReplace {
         return nativeSyncDirectory(directoryFd);
     }
 
+    static int mkdirAt(int directoryFd, String name, int mode) { return nativeMkdirAt(directoryFd, name, mode); }
+
     static int unlinkAt(int directoryFd, String name) {
         return nativeUnlinkAt(directoryFd, name);
     }
@@ -47,6 +49,7 @@ final class NativeRenameNoReplace {
     private static native int[] nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
     private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
     private static native int nativeSyncDirectory(int directoryFd);
+    private static native int nativeMkdirAt(int directoryFd, String name, int mode);
     private static native int nativeUnlinkAt(int directoryFd, String name);
     private static native int nativeCloseDirectory(int directoryFd);
     private static native byte[] nativeReadFileAt(int directoryFd, String name, int maxBytes) throws IOException;

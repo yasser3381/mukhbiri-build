@@ -1452,3 +1452,13 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - تشغيل source parity رقم 49517380401 على commit e0a287fea9b1d2688b0d759eefb623ebedf6c18 انتهى failure. Debug/Release build وRelease hook isolation نجحت؛ بدأت 27 instrumentation tests، والفشل الوحيد المبلغ عنه هو exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب android.system.ErrnoException: link failed: EACCES. marker HARDLINK_DIAG أكد errno=13. بقية 26 اختباراً، بما فيها native renameat2 candidate ومسارات fault/cleanup/error، اجتازت. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49517380401
 - القرار: بوابة توافق renameat2 على الحد الأدنى API24 مغلقة ضمن نطاق emulator x86_64. بوابة source parity للأصل لا تزال مفتوحة لأن Os.link يفشل في محاكي API35؛ لا نغير وصفها ولا نعدّ candidate بديلاً مدمجاً في plugin الأصلي. يلزم الآن إعداد adapted-source harness واضح يفصل التغيير الوحيد في primitive النشر، ثم اختبارات التكافؤ قبل أي نقل إلى plugin. لا نستخدم rename عادي كـ fallback.
 - لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو merge أو release. integrationEnabled يبقى false.
+
+
+## 183 تصحيح نتيجة API24 وإصلاح رصد فشل instrumentation
+
+- مراجعة سجل job رقم 49517389795 كشفت أن حالة GitHub Actions الإجمالية success كانت مضللة: أداة `adb shell am instrument -w` أعادت exit code صفراً رغم أن تقرير JUnit احتوى `FAILURES!!!` و`Tests run: 1, Failures: 1`. سبب الفشل: `renameat2(RENAME_NOREPLACE)` أعاد ENOSYS=38 على Android API24 x86_64 emulator. لذلك اختبار API24 فشل فعلياً، ولا يوجد توافق مثبت لهذا المسار على API24.
+- القسم 182 سجّل النجاح بناءً على conclusion الإجمالي فقط؛ هذا التصنيف مصحح هنا: نتيجة API24 = FAIL (kernel syscall unavailable)، وليس PASS.
+- أصلحنا سير العمل API24 في commit 54fa9e115b9e2bef3bd1a9fab171a72702bc08d0 بحيث يحفظ خرج instrumentation باستخدام tee ثم يشترط ظهور `OK (1 test)`. بذلك لن تتحول نتيجة JUnit الفاشلة إلى Actions success بسبب exit code الخاص بـ adb.
+- هذا ليس إصلاحاً لتوافق التطبيق؛ إنه إصلاح موثوقية CI. يجب الآن اعتبار renameat2 غير متاح على بيئة API24 المختبرة. لا يجوز إضافة fallback إلى rename عادي؛ يلزم بحث بروتوكول نشر حصري آخر يدعم API24، أو رفع الحد الأدنى المدعوم بعد مراجعة قرار المنتج والتوافق.
+- تشغيل API35 source parity رقم 49517380401 فشل كذلك في اختبار المصدر الأصلي بسبب Os.link EACCES، مع نجاح بقية 26 اختباراً من أصل 27. الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49517380401
+- لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل migration أو merge أو release. integrationEnabled يبقى false.

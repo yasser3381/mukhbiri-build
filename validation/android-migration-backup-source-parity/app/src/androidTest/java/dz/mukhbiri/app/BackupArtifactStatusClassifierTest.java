@@ -412,4 +412,50 @@ public final class BackupArtifactStatusClassifierTest {
             removeTree(dir);
         }
     }
+    @Test
+    public void integratedStatusAdapterReportsAuthenticatedBackupPresent() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+            assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
+                BackupArtifactStatusIntegration.classify(dir, true, TEST_KEY));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void integratedStatusAdapterRejectsModifiedCiphertext() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            File artifact = writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+            byte[] stored = readBytes(artifact);
+            stored[stored.length - 1] ^= 0x01;
+            write(dir, artifact.getName(), stored);
+            Arrays.fill(stored, (byte) 0);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                BackupArtifactStatusIntegration.classify(dir, true, TEST_KEY));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void integratedStatusAdapterRequiresRecoveryWhenKeyIsUnavailable() throws Exception {
+        File dir = newDirectory();
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        try {
+            writeRealArtifact(dir, OPERATION_ID, OPERATION_ID, plain);
+            assertEquals(BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                BackupArtifactStatusIntegration.classify(dir, false, null));
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
 }

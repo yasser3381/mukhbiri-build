@@ -36,6 +36,10 @@ final class ExclusiveCreatePublisherCandidate {
 
     private ExclusiveCreatePublisherCandidate() {}
 
+    private static IOException errno(String operation, int value) {
+        return new IOException(operation + " failed with errno=" + value);
+    }
+
     static String targetName(String operationId) {
         if (operationId == null || !operationId.matches("[a-f0-9]{32}")) {
             throw new IllegalArgumentException("invalid operation id");
@@ -51,7 +55,7 @@ final class ExclusiveCreatePublisherCandidate {
         final String name = targetName(operationId);
         final File target = new File(directory, name);
         int directoryFd = NativeRenameNoReplace.openDirectory(directory);
-        if (directoryFd < 0) throw NativeRenameNoReplacePublisher.errno("open backup directory", -directoryFd);
+        if (directoryFd < 0) throw errno("open backup directory", -directoryFd);
 
         Throwable primary = null;
         boolean targetCreated = false;
@@ -64,11 +68,11 @@ final class ExclusiveCreatePublisherCandidate {
             }
             targetCreated = result[2] == 1;
             if (result[0] != 0 || result[1] != 0) {
-                IOException cause = NativeRenameNoReplacePublisher.errno(
+                IOException cause = errno(
                     result[0] != 0 ? "exclusive create/write/fsync target" : "close exclusive target",
                     result[0] != 0 ? result[0] : result[1]);
                 if (result[0] != 0 && result[1] != 0) {
-                    cause.addSuppressed(NativeRenameNoReplacePublisher.errno("close exclusive target", result[1]));
+                    cause.addSuppressed(errno("close exclusive target", result[1]));
                 }
                 if (targetCreated) throw new IncompleteTargetException(name, cause);
                 throw cause;
@@ -77,7 +81,7 @@ final class ExclusiveCreatePublisherCandidate {
             int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
             if (syncError != 0) {
                 throw new PublishedButUnconfirmedException(name,
-                    NativeRenameNoReplacePublisher.errno("fsync directory after exclusive create", syncError));
+                    errno("fsync directory after exclusive create", syncError));
             }
 
             byte[] readBack = NativeRenameNoReplace.readFileAt(directoryFd, name, MAX_BYTES);
@@ -99,7 +103,7 @@ final class ExclusiveCreatePublisherCandidate {
         } finally {
             int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
             if (closeError != 0) {
-                IOException closeFailure = NativeRenameNoReplacePublisher.errno("close backup directory", closeError);
+                IOException closeFailure = errno("close backup directory", closeError);
                 if (primary != null) primary.addSuppressed(closeFailure);
                 else if (verified) throw new NativeRenameNoReplacePublisher.PublishedAndVerifiedCloseFailureException(
                     target, closeFailure);
@@ -120,7 +124,7 @@ final class ExclusiveCreatePublisherCandidate {
         }
         String name = targetName(operationId);
         int directoryFd = NativeRenameNoReplace.openDirectory(directory);
-        if (directoryFd < 0) throw NativeRenameNoReplacePublisher.errno("open backup directory", -directoryFd);
+        if (directoryFd < 0) throw errno("open backup directory", -directoryFd);
         Throwable primary = null;
         try {
             byte[] readBack = NativeRenameNoReplace.readFileAt(directoryFd, name, MAX_BYTES);
@@ -132,7 +136,7 @@ final class ExclusiveCreatePublisherCandidate {
                 Arrays.fill(readBack, (byte) 0);
             }
             int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
-            if (syncError != 0) throw NativeRenameNoReplacePublisher.errno("fsync directory during reconciliation", syncError);
+            if (syncError != 0) throw errno("fsync directory during reconciliation", syncError);
             return true;
         } catch (Throwable error) {
             primary = error;
@@ -142,7 +146,7 @@ final class ExclusiveCreatePublisherCandidate {
         } finally {
             int closeError = NativeRenameNoReplace.closeDirectory(directoryFd);
             if (closeError != 0) {
-                IOException closeFailure = NativeRenameNoReplacePublisher.errno("close backup directory", closeError);
+                IOException closeFailure = errno("close backup directory", closeError);
                 if (primary != null) primary.addSuppressed(closeFailure);
                 else throw closeFailure;
             }

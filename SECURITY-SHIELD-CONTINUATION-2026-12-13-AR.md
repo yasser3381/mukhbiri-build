@@ -2611,3 +2611,14 @@
 - بعد تحديث workflow، ظهر تشغيل جديد تلقائي على commit c6c4e784713b749ab21cf30de4547267a4924fdc: [Run 49666893259](https://github.com/yasser3381/mukhbiri-build/actions/runs/49666893259).
 - الحالة عند آخر فحص: in_progress. اكتملت خطوات إعداد Java وGradle وCapacitor وتثبيت Android SDK، وكان تجميع Instrumentation جارياً؛ لم يبدأ اختبار المحاكي بعد.
 - لا توجد نتيجة نجاح/فشل نهائية لهذا التشغيل وقت هذا التحديث. يجب التحقق من BUILD SUCCESSFUL وOK (21 tests) وعلامة BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS قبل اعتبار API35 متحققاً.
+
+
+## القسم 218 — غلاف Java لقفل inode الدليل واختبارات دورة حياته
+
+- بعد نجاح اختبار primitive directory flock على API24 وAPI35 (21/21 في كل منهما)، أضيف في مستودع التحقق العام فقط الصنف `DirectoryFlockLockCandidate.java` لامتلاك directory FD المقفول وإدارة دورة حياته عبر `AutoCloseable`.
+- الغلاف يفتح الدليل مرة واحدة، يطلب `flock(LOCK_EX)` على descriptor المثبت، يحرر القفل ثم يغلق descriptor عند `close()`، ويجعل `close()` المتكرر آمناً ويرفض إعادة استخدام handle مغلق. عند فشل flock يغلق descriptor ويحفظ خطأ الإغلاق كـ suppressed exception.
+- أضيف اختباران: `directoryFlockCandidateCloseIsIdempotentAndInvalidatesHandle` و`directoryFlockCandidateSerializesAndReleasesOnClose`. إجمالي مجموعة Android صار 23 اختباراً، وتعدلت API24/API35 workflows وscripts لتضمين الصنف الجديد والتحقق من `OK (23 tests)`.
+- التشغيلان النهائيان اللذان يختبران أحدث source/script لكل منصة: API24 [Run 49669127089](https://github.com/yasser3381/mukhbiri-build/actions/runs/49669127089)، وAPI35 [Run 49669137385](https://github.com/yasser3381/mukhbiri-build/actions/runs/49669137385). كلاهما كان in_progress عند تدوين هذا القسم؛ لا توجد نتيجة نهائية بعد.
+- تغييرات workflow والاختبارات دُفعت على عدة commits متتابعة فتولدت بعض تشغيلات Actions وسيطة متكررة تلقائياً. لا تُستخدم تلك التشغيلات القديمة لإثبات نتيجة أحدث الكود؛ نعتمد التشغيلين أعلاه اللذين يشملان script النهائي لكل منصة.
+- حدود التصميم: الغلاف ينظم القفل وإدارة descriptor فقط. لا يثبت أن path ما زال يشير إلى inode المقصود بعد استبدال الدليل، ولا يوفر fencing token أو generation monotonicity، ولا يضمن أن جميع عمليات backup/status/preview/commit تمر عبر نفس handle. لا تستخدمه كضمان ترحيل إنتاجي قبل معالجة هذه النقاط.
+- لا تعديل للمستودع الخاص أو التطبيق الإنتاجي، ولا تغيير integrationEnabled، ولا ترحيل أو نشر.

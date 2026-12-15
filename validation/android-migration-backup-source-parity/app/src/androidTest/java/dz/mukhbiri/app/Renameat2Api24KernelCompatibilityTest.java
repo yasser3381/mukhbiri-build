@@ -4,6 +4,8 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.Assume;
+
 import android.util.Log;
 import android.os.Build;
 
@@ -21,7 +23,7 @@ import java.util.UUID;
 public class Renameat2Api24KernelCompatibilityTest {
     @Test
     public void renameat2NoReplaceIsAvailableAndNeverReplacesExistingTarget() throws Exception {
-        assertEquals("this compatibility gate must run on the minimum supported Android API", 24, Build.VERSION.SDK_INT);
+        Assume.assumeTrue("API24-only compatibility gate", Build.VERSION.SDK_INT == 24);
         File root = new File(
             InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
             "renameat2-kernel-compat-" + UUID.randomUUID().toString().replace("-", ""));

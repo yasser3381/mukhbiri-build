@@ -1339,3 +1339,23 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - الحالة عند تسجيل المذكرة: `in_progress`؛ النتيجة النهائية غير معروفة. ننتظر تثبيت APK وتشغيل `Renameat2KernelCompatibilityTest` قبل الحكم.
 - لا نعيد source parity suite على HEAD نفسه؛ اختبارات 24/25 الناجحة في Run 49489534346 موثقة، وفشل Os.link الأصلي باقٍ كحاجز مستقل.
 - لم يُعدّل التطبيق الخاص أو الإنتاج، ولم يُفعّل الترحيل أو الدمج أو الإصدار.
+
+
+## 176.5 نتيجة API28 النهائية وتثبيت بوابة Os.link
+
+- اكتمل API28 Run 49490838633 على workflow commit `36ee8c12f77a277631c55273804e7671ab32889f` بنتيجة success.
+- سجل job `renameat2-api28` يؤكد:
+  - تجميع Debug APK وAndroidTest APK نجح.
+  - تثبيت APK التطبيق وتثبيت APK الاختبار عبر ADB نجحا.
+  - تم تشغيل `dz.mukhbiri.app.Renameat2KernelCompatibilityTest` فعلياً.
+  - النتيجة النهائية `OK (1 test)`.
+  - الرابط المباشر: https://github.com/yasser3381/mukhbiri-build/actions/runs/49490838633
+- الدلالة محدودة بدقة: `renameat2(RENAME_NOREPLACE)` نجح على Android 9 / API 28 بمحاكي x86_64، بما في ذلك النشر الأول، ورفض الاستبدال بـ EEXIST، والحفاظ على بيانات الهدف الأصلي. لا تثبت النتيجة جميع أجهزة Android أو جميع ABIs.
+- مصدر parity Run 49489534346 على كود commit `8439506f968f48f706a7ccc49babb87d47961655` فشل إجمالياً بسبب اختبار واحد من 25:
+  - `exactSourcePluginPublishesExclusivelyAndNeverReplaces` فشل في `Os.link` مع `EACCES (Permission denied)`.
+  - الـ24 اختباراً الأخرى نجحت، بما فيها `PRODUCTION_SHAPED_FATAL_ERROR primary=preserved published_state=visible PASS` واختبارات الناشر الإنتاجي النموذجي وقراءة descriptor-relative وإدارة أخطاء الإغلاق والتصادم والتزامن.
+  - Debug/Release build وRelease hook isolation وABI packaging نجحت.
+  - الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/49489534346
+- القرار: لا نعيد الاختبارات الـ24 الناجحة على نفس الكود commit، ولا نوقف اختبار `Os.link` ولا نغيّر نتيجته. فشل `Os.link` مثبت في محاكي API35 تحت UID التطبيق نفسه، ويبقى عائقاً في plugin الأصلي. نجاح API28 هو اختبار مستقل للبديل `renameat2` ولا يعالج وحده هذا الفشل أو يثبت تكامل الإنتاج.
+- لا تغييرات على مستودع التطبيق الخاص أو الإنتاج، ولا تفعيل للترحيل أو الدمج أو الإصدار.
+- الخطوة التالية: مراجعة وتصميم نقل publisher ذي `renameat2` إلى تكامل الإنتاج الحقيقي مع JNI/ABI والتسجيل والتحميل، ثم إغلاق قفل OS وfencing وإعادة التحقق وموافقة المستخدم قبل commit. لا يجوز استبدال hard-link في المصدر الإنتاجي قبل مراجعة كاملة واختبارات التوافق ذات الصلة.

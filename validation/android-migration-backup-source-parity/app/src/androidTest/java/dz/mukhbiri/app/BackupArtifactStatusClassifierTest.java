@@ -653,4 +653,58 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+
+    private static final class InMemoryGenerationLedger
+            implements MigrationGenerationGateCandidate.GenerationLedger {
+        private long generation, issuedFence, committedFence;
+        @Override public synchronized MigrationGenerationGateCandidate.Snapshot readSnapshot() {
+            return new MigrationGenerationGateCandidate.Snapshot(generation, issuedFence, committedFence);
+        }
+        @Override public synchronized long reserveFence() { return ++issuedFence; }
+        @Override public synchronized MigrationGenerationGateCandidate.CommitStatus commitIfCurrent(
+                long expectedGeneration, long fence, String operationId, String sourceDigest) {
+            if (generation != expectedGeneration) return MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION;
+            if (fence <= committedFence || fence > issuedFence) return MigrationGenerationGateCandidate.CommitStatus.STALE_FENCE;
+            committedFence = fence;
+            generation++;
+            return MigrationGenerationGateCandidate.CommitStatus.COMMITTED;
+        }
+        synchronized void advanceGenerationForTest() { generation++; }
+    }
+
+    @Test
+    public void generationGateRejectsPreviewAfterSourceGenerationChanges() throws Exception {
+        File dir = newDirectory();
+        InMemoryGenerationLedger ledger = new InMemoryGenerationLedger();
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+            MigrationGenerationGateCandidate.Preview preview =
+                MigrationGenerationGateCandidate.createPreview(lock, ledger, OPERATION_ID, "a".repeat(64));
+            ledger.advanceGenerationForTest();
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION,
+                MigrationGenerationGateCandidate.commit(lock, ledger, preview, true));
+        } finally { removeTree(dir); }
+    }
+
+    @Test
+    public void generationGateRequiresExplicitConfirmationAndIncreasingFences() throws Exception {
+        File dir = newDirectory();
+        InMemoryGenerationLedger ledger = new InMemoryGenerationLedger();
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+            MigrationGenerationGateCandidate.Preview first =
+                MigrationGenerationGateCandidate.createPreview(lock, ledger, OPERATION_ID, "b".repeat(64));
+            MigrationGenerationGateCandidate.Preview second =
+                MigrationGenerationGateCandidate.createPreview(lock, ledger, OTHER_OPERATION_ID, "c".repeat(64));
+            assertTrue(second.fence > first.fence);
+            try {
+                MigrationGenerationGateCandidate.commit(lock, ledger, second, false);
+                fail("commit without explicit confirmation must be rejected");
+            } catch (SecurityException expected) { }
+            assertEquals(0L, ledger.readSnapshot().generation);
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
+                MigrationGenerationGateCandidate.commit(lock, ledger, second, true));
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION,
+                MigrationGenerationGateCandidate.commit(lock, ledger, first, true));
+        } finally { removeTree(dir); }
+    }
+
 }

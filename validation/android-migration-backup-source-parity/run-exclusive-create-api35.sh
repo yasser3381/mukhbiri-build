@@ -35,6 +35,17 @@ install_with_retry() {
 install_with_retry app/build/outputs/apk/debug/app-debug.apk
 install_with_retry app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
+# The API 35 hosted image can report boot completion while framework services
+# are still overloaded. Let system services settle before starting instrumentation.
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
+echo "API35_SYSTEM_SETTLE_BEGIN"
+sleep 90
+adb shell dumpsys window 2>&1 | grep -E "mCurrentFocus|mFocusedApp" | tail -n 10 || true
+adb shell dumpsys cpuinfo 2>&1 | head -n 35 || true
+echo "API35_SYSTEM_SETTLE_END"
+
 log_file="$RUNNER_TEMP/exclusive-create-api35.log"
 instrumentation_status=0
 adb shell am instrument -w -e class dz.mukhbiri.app.ExclusiveCreatePublisherCandidateTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$log_file" 2>&1 || instrumentation_status=$?

@@ -441,3 +441,53 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeReleaseExclusiveLock(
     if (close(lockfd) < 0 && first_error == 0) first_error = errno;
     return first_error;
 }
+
+JNIEXPORT jboolean JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeIsExclusiveLockCurrent(
+        JNIEnv *env, jclass clazz, jint dirfd, jint lockfd, jstring lock_name) {
+    (void) clazz;
+    if (lock_name == NULL) {
+        throw_io(env, "lock identity name is null", EINVAL);
+        return JNI_FALSE;
+    }
+    const char *name = (*env)->GetStringUTFChars(env, lock_name, NULL);
+    if (name == NULL) return JNI_FALSE;
+    if (!valid_component(name)) {
+        (*env)->ReleaseStringUTFChars(env, lock_name, name);
+        throw_io(env, "invalid lock identity name", EINVAL);
+        return JNI_FALSE;
+    }
+
+    struct stat opened;
+    struct stat current;
+    int error_number = 0;
+    if (fstat_retry(lockfd, &opened) < 0) {
+        error_number = errno;
+    } else {
+        int result;
+        do {
+            result = fstatat(dirfd, name, &current, AT_SYMLINK_NOFOLLOW);
+        } while (result < 0 && errno == EINTR);
+        if (result < 0) {
+            if (errno == ENOENT) {
+                (*env)->ReleaseStringUTFChars(env, lock_name, name);
+                return JNI_FALSE;
+            }
+            error_number = errno;
+        }
+    }
+    (*env)->ReleaseStringUTFChars(env, lock_name, name);
+    if (error_number != 0) {
+        throw_io(env, "verify exclusive lock identity", error_number);
+        return JNI_FALSE;
+    }
+
+    if (!S_ISREG(opened.st_mode) || !S_ISREG(current.st_mode)
+            || opened.st_uid != geteuid() || current.st_uid != geteuid()
+            || opened.st_nlink != 1 || current.st_nlink != 1
+            || (opened.st_mode & 0077) != 0 || (current.st_mode & 0077) != 0) {
+        return JNI_FALSE;
+    }
+    return (opened.st_dev == current.st_dev && opened.st_ino == current.st_ino)
+            ? JNI_TRUE : JNI_FALSE;
+}

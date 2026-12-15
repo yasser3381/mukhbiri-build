@@ -130,8 +130,16 @@ public final class ExclusiveCreatePublisherCandidateTest {
             });
             ready.await();
             start.countDown();
-            assertNotEquals("exactly one publisher must win", one.get(), two.get());
-            byte[] winner = ExclusiveCreatePublisherCandidate.confirmExisting(dir, operationId, a) ? a : b;
+            boolean firstSucceeded = one.get();
+            boolean secondSucceeded = two.get();
+            assertNotEquals("exactly one publisher must win", firstSucceeded, secondSucceeded);
+            byte[] published = readBytes(new File(dir, ExclusiveCreatePublisherCandidate.targetName(operationId)));
+            boolean firstPayloadWon = Arrays.equals(published, a);
+            boolean secondPayloadWon = Arrays.equals(published, b);
+            assertTrue("published bytes must match one complete contender", firstPayloadWon || secondPayloadWon);
+            assertTrue("the successful publisher must match the published bytes",
+                (firstSucceeded && firstPayloadWon) || (secondSucceeded && secondPayloadWon));
+            byte[] winner = firstPayloadWon ? a : b;
             assertTrue(ExclusiveCreatePublisherCandidate.confirmExisting(dir, operationId, winner));
         } finally {
             pool.shutdownNow();

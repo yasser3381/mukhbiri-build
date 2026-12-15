@@ -429,6 +429,8 @@ public final class BackupArtifactStatusClassifierTest {
 
             assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
                 BackupArtifactStatusClassifier.classifyPinnedDirectoryFd(directoryFd, true, TEST_KEY));
+            assertEquals(BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
+                BackupArtifactStatusClassifier.classifyPinnedDirectoryFd(directoryFd, true, TEST_KEY));
         } finally {
             Arrays.fill(plain, (byte) 0);
             if (directoryFd >= 0) assertEquals(0, NativeRenameNoReplace.closeDirectory(directoryFd));

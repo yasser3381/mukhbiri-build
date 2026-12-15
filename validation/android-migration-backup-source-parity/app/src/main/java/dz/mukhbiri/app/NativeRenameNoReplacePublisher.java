@@ -53,7 +53,7 @@ final class NativeRenameNoReplacePublisher {
         boolean tempMayExist = false;
         boolean published = false;
         boolean readBackVerified = false;
-        Exception primaryError = null;
+        Throwable primaryError = null;
         try {
             // Treat the name as potentially created if JNI exits unexpectedly;
             // unlinkat(ENOENT) is harmless when openat failed before creation.
@@ -135,7 +135,7 @@ final class NativeRenameNoReplacePublisher {
         int directoryFd = NativeRenameNoReplace.openDirectory(trustedAppPrivateDirectory);
         if (directoryFd < 0) throw errno("open backup directory for confirmation", -directoryFd);
 
-        Exception primaryError = null;
+        Throwable primaryError = null;
         boolean readBackVerified = false;
         try {
             int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);

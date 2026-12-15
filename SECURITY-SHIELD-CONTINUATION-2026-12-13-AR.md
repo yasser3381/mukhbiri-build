@@ -2343,3 +2343,22 @@
 - يوجد TOCTOU بين تعداد الملفات وlstat/فتح الملف؛ يلزم pinned directory FD وعمليات descriptor-relative، إضافة إلى قفل OS وفحص الحالة تحت القفل.
 - المصدر الحرفي للـ plugin لم يتغير؛ status() ما زالت تعتمد على containsBackupFiles() ولا تتكامل مع المصنف. integrationEnabled=false مستمرة.
 - لم يتغير المستودع الخاص، ولم يتم ربط migration أو تفعيلها أو دمجها أو نشرها. الإصدار المعروف 2.0.39.
+
+## القسم 206 — نتيجة اختبار المصنف على API24 وتشخيص فشل API35 (15 ديسمبر 2026)
+
+### 206.1 API35: فشل بيئة المحاكي
+- [Run 49640259086 — Artifact Status Classifier API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49640259086): تجميع Debug وAndroidTest نجح، لكن Instrumentation أعاد Process crashed ولم يظهر OK (7 tests).
+- سجل ActivityManager يوضح أن عملية dz.mukhbiri.app لم تكمل startup ثم قُتلت بسبب bg anr. قياس ضغط CPU داخل سجل ANR: avg10=82.65% وavg60=85.22% وavg300=68.42%، مع إجمالي CPU 100% في نافذة القياس. ظهرت كذلك ANR متكررة في com.android.phone وأخطاء بدء خدمات النظام.
+- هذا دليل على أن المحاكي كان تحت ضغط شديد وقت تشغيل الاختبار، لكنه لا يثبت أن كود المصنف نفسه صحيح أو خالٍ من الأخطاء. لم تنفذ مجموعة الاختبارات فعلياً؛ لذلك لا تسجل API35 كنجاح ولا تعاود نفس الإعداد دون تغيير بيئي محدد.
+
+### 206.2 API24: تشغيل مستقل ناجح
+- أضيف Workflow وscript مستقلان لاختبار المصنف فقط على API24: .github/workflows/android-migration-backup-artifact-status-api24.yml و.github/scripts/run-backup-artifact-status-api24.sh.
+- [Run 49642923080 — Artifact Status Classifier API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49642923080): نجح تجميع Android ثم أظهر السجل OK (7 tests) وBACKUP_ARTIFACT_STATUS_API24_TESTS=PASS.
+- هذا يثبت نجاح اختبارات التصنيف السبعة على محاكي API24 x86_64 فقط. لا يثبت تنفيذ verifier حقيقي أو تكامل المصنف مع Plugin status/read، ولا يثبت API35.
+
+### 206.3 حدود الاختبارات والخطوة التالية
+1. verifier المستخدم في الاختبارات اصطناعي ويقبل ملفاً غير فارغ بطول أدنى؛ لم تُختبر AES-GCM authentication أو strict UTF-8 أو envelope contract الفعلي. يجب أن تكون الخطوة التالية بناء verifier فعلي مع مفاتيح اختبار وتشفير/فك تشفير حقيقيين، واختبارات ciphertext المعدّل/المبتور، operationId mismatch، envelope invalid، key unavailable.
+2. يجب عدم وصل المصنف بمسار status حتى يستخدم نفس تحقق الاستعادة الذي يعتمد عليه read، مع pinned directory FD وعمليات descriptor-relative لتقليل TOCTOU.
+3. API24 workflow الحالي يراقب ملفي workflow والسكربت؛ يجب توسيع path filters إلى ملفات المصنف واختباراته عند أول تغيير فعلي لهما، بالتزامن مع مراجعة مرشحات workflows الأخرى لتقليل fan-out دون إسقاط dependencies.
+4. لا تعِد API35 أو exact-source parity دون تغيير يزيل سبب الفشل. سبب exact-source parity ما زال Os.link/EACCES.
+5. لا تعديل للمستودع الخاص، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر. الإصدار المعروف 2.0.39.

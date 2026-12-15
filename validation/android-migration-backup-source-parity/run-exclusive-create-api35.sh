@@ -72,3 +72,18 @@ if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$log_file
   exit 1
 fi
 echo "EXCLUSIVE_CREATE_API35_TESTS=PASS"
+
+# Exercise the conservative artifact-state classifier separately from the publisher.
+status_log_file="$RUNNER_TEMP/backup-artifact-status-api35.log"
+status_instrumentation_status=0
+adb shell am instrument -w -e class dz.mukhbiri.app.BackupArtifactStatusClassifierTest dz.mukhbiri.app.test/androidx.test.runner.AndroidJUnitRunner >"$status_log_file" 2>&1 || status_instrumentation_status=$?
+cat "$status_log_file"
+if [[ "$status_instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (7 tests)" "$status_log_file"; then
+  echo "BACKUP_ARTIFACT_STATUS_DIAGNOSTICS_BEGIN"
+  echo "INSTRUMENTATION_STATUS=$status_instrumentation_status"
+  adb shell dumpsys activity lastanr 2>&1 || true
+  adb logcat -b all -d -v threadtime -t 12000 | tail -n 900 || true
+  echo "BACKUP_ARTIFACT_STATUS_DIAGNOSTICS_END"
+  exit 1
+fi
+echo "BACKUP_ARTIFACT_STATUS_TESTS=PASS"

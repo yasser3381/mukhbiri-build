@@ -1651,3 +1651,32 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
   - [Run 49552388854 — private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388854).
 - عند تحديث هذا القسم كانت التشغيلات الأربعة `in_progress` على commit الاختبار `be2fa8e...`. لم تبدأ بعد نتيجة نهائية، ولا نسجل نجاحاً قبل مراجعة job logs ونتائج instrumentation.
 - تشغيلات API24/API28 compatibility أعيدت آلياً بسبب path filters، رغم أن نتائج commit السابق كانت ناجحة؛ لا حاجة إلى تكرارها مستقبلاً على نفس commit بعد اكتمال هذه التشغيلات. التركيز الأساسي هو focused exclusive-create ونتيجة source parity بعد إصلاح assertion.
+
+
+## 192 حسم تشغيلات تصحيح اختبار التنافس وإضافة تحقق API35 للمرشح (15 ديسمبر 2026)
+
+### 192.1 نتائج commit `be2fa8e6de7941fedf2eb24107c379a83e8858e2`
+- [Run 49552389027 — focused Exclusive Create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552389027): **completed / success**. سجل الوظيفة يثبت `BUILD SUCCESSFUL`، ثم `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS`. هذا يحسم اختبارات النجاح ومنع الاستبدال والهدف الجزئي والتنافس بعد إصلاح assertion.
+- [Run 49552388859 — API24 exclusive-directory compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388859): **completed / success**، وظهر `OK (1 test)`.
+- [Run 49552388829 — API28 renameat2 compatibility](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388829): **completed / success**، وظهر `OK (1 test)`.
+- [Run 49552388854 — exact private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49552388854): **completed / failure**. تحقق exact source snapshots وDebug/Release compilation وفحص Release hooks نجح؛ instrumentation بدأ 30 test case وأكمل 32 اختباراً، مع فشل واحد فقط: `MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link(temp,target)` الذي رجع `EACCES (Permission denied)`. سجل التشخيص: `HARDLINK_DIAG result=FAIL errno=13`. لم يعد اختبار التنافس candidate ضمن حالات الفشل.
+- أخطاء ADB/Emulator console الأولية استعادها workflow، ثم بدأ instrumentation؛ الفشل النهائي المثبت هو EACCES في المصدر الأصلي.
+- لا نعيد focused API24 أو API24/API28 compatibility على commit نفسه؛ نتائجها ناجحة ومثبتة.
+
+### 192.2 تحقق إضافي مستهدف للمرشح على API35
+- لأن focused exclusive-create workflow السابق كان يقيس API24 فقط، أضيف workflow مستقل `.github/workflows/android-migration-backup-exclusive-create-api35.yml`، يشغل نفس `ExclusiveCreatePublisherCandidateTest` بثلاثة اختبارات على Android API35 x86_64.
+- workflow الجديد لا يغيّر Java candidate أو JNI/native code أو private source، ولا يشغّل exact-source parity؛ هدفه فقط قياس قابلية candidate على API35 دون إعادة اختبار API24.
+- commit workflow: `374053698f3e3f29e5c47bf201e70ca745ed4329`.
+- التشغيل التلقائي: [Run 49556187282 — exclusive-create candidate API35](https://github.com/yasser3381/mukhbiri-build/actions/runs/49556187282). عند تسجيل هذا القسم كانت الحالة `queued`؛ لا توجد نتيجة build أو instrumentation بعد. لا نسجل نجاحاً حتى يظهر `OK (3 tests)` و`EXCLUSIVE_CREATE_API35_TESTS=PASS`.
+
+### 192.3 التفسير والحدود
+- تم تصحيح فشل اختبار التنافس الكاذب في القسم 191؛ candidate اجتاز focused API24 بثلاثة اختبارات بعد التصحيح.
+- فشل exact-source EACCES بقي وحده، لأن private plugin snapshot ما زال يستخدم `Os.link`. لا تغيير في هذا الـ primitive ولا دليل على إصلاح المصدر الأصلي.
+- لا تزال دلالات exclusive-create candidate مختلفة عن temp+link: الاسم النهائي يصبح مرئياً قبل اكتمال الكتابة، لذلك لا يعتمد دون قارئ يرفض envelope غير المكتمل/غير المصادق، وقفل OS وفصل العمليات بـ fencing، وrecovery/reconciliation آمن.
+- API24 bundle-directory marker candidate وAPI28 renameat2 compatibility نتائج منفصلة؛ لا تحسم وحدها تنسيق تخزين backup النهائي أو recovery أو دعم جميع الأجهزة.
+
+### 192.4 الحالة والبوابات المتبقية
+- المستودع المعدل الوحيد هو `yasser3381/mukhbiri-build`، الفرع `validation/daily-report-ledger-2026-12-11`. لا تغيير في private repo أو production app أو `main`.
+- `integrationEnabled=false` باقٍ، ولا توجد migration فعالة أو merge أو release. لم تمس بيانات المستخدم أو Keystore/alias.
+- الإصدار المعروف ما زال `2.0.39`، ولا يوجد تحديث جديد منشور.
+- الخطوة التالية: حسم Run 49556187282 من سجل الاختبارات؛ ثم بناء adapted-source parity منفصل إذا نجح المرشح، مع تبديل primitive النشر فقط ومقارنة semantics دون الادعاء أن ذلك يختبر private source الأصلي. بعدها يلزم إغلاق OS lock/fencing/revalidation/recovery، ثم preview-confirm-commit وتكامل PluginCall واختبارات الاستعادة، وبناء وتوقيع الإصدار والتحقق من التحديث. لا يوجد موعد نشر موثوق قبل إغلاق هذه البوابات.

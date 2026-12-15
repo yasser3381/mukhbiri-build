@@ -45,6 +45,10 @@ final class NativeRenameNoReplace {
         return nativeReadFileAt(directoryFd, name, maxBytes);
     }
 
+    static String[] listDirectory(int directoryFd) throws IOException {
+        return nativeListDirectory(directoryFd);
+    }
+
     private static native int nativeOpenDirectory(String absolutePath);
     private static native int[] nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
     private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
@@ -53,4 +57,5 @@ final class NativeRenameNoReplace {
     private static native int nativeUnlinkAt(int directoryFd, String name);
     private static native int nativeCloseDirectory(int directoryFd);
     private static native byte[] nativeReadFileAt(int directoryFd, String name, int maxBytes) throws IOException;
+    private static native String[] nativeListDirectory(int directoryFd) throws IOException;
 }

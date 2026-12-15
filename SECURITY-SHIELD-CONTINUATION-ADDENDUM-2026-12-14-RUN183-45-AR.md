@@ -1286,3 +1286,22 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
   - API28 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49487900250
   - كلاهما كان في مرحلة إعداد Gradle عند تحديث هذا القسم؛ النتيجة غير محسومة حتى الآن.
 - لا نعيد تشغيل الاختبارات على commit سابق؛ ننتظر نتيجة التشغيلين على HEAD المصحح، ثم نفحص logs ونتائج instrumentation تحديداً.
+
+
+## 176.2 إصلاح توافق assertions في اختبار fatal Error وإطلاق التشغيلين
+
+- اكتملت مراجعة التشغيلين على commit `27b52cfc2160ccf39fcd7dcd3cc12fd64a0c44a0`:
+  - Source parity Run 49487900298: فشل عند `:app:compileDebugAndroidTestJavaWithJavac` لأن JUnit المستخدم لا يوفر التوقيعين `assertSame(String, ...)` و`assertNull(String, ...)` في الاختبار. تجميع plugin Debug/Release وفحص عزل hooks كان ناجحاً، لكن لم يبدأ instrumentation.
+  - API28 Run 49487900250: وصل emulator إلى التشغيل، وبناء APKين نجح حتى مرحلة تجميع Android test، ثم توقف بسبب توقيعي assertion نفسيهما؛ لم يتم التثبيت أو تشغيل اختبار renameat2.
+  - الروابط:
+    - https://github.com/yasser3381/mukhbiri-build/actions/runs/49487900298
+    - https://github.com/yasser3381/mukhbiri-build/actions/runs/49487900250
+- الإصلاح محصور في اختبار `productionShapedFatalErrorRetainsPublishedButUnconfirmedState`: استُبدل `assertSame(...)` بمقارنة هوية مباشرة عبر `assertTrue(fatal == propagated)`، واستُبدل `assertNull(...)` بـ `assertTrue(state.getCause() == null)`. لم يتغير منطق الناشر أو native code.
+- commit الإصلاح: `8439506f968f48f706a7ccc49babb87d47961655`.
+- أُطلقت تلقائياً تشغيلات جديدة على هذا commit:
+  - Source parity: https://github.com/yasser3381/mukhbiri-build/actions/runs/49489534346
+  - API28 compatibility: https://github.com/yasser3381/mukhbiri-build/actions/runs/49489534301
+  - الحالة عند تسجيل هذه المذكرة: `in_progress`؛ لا توجد نتيجة نجاح/فشل نهائية بعد.
+- لا تكرر الاختبارات على commits السابقة. افحص هذين التشغيلين فقط، ثم تحقق من marker `PRODUCTION_SHAPED_FATAL_ERROR` في Android instrumentation ومن نتيجة API28 المركزة.
+- ما زال فشل `Os.link` في exact-source plugin بوابة مستقلة غير مغلقة من التشغيلات السابقة؛ لا يُعطّل ولا يُعتبر محلولاً بتصحيح compile الخاص بالاختبار.
+- لا تعديل على مستودع التطبيق الخاص أو الإنتاج، ولا تفعيل للترحيل أو الدمج أو الإصدار.

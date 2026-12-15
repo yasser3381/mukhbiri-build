@@ -735,6 +735,20 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void productionShapedConfirmationCloseFailureReportsVerifiedTarget() {
+        File target = new File("/tmp/daily-report-migration-confirmed.mgbak");
+        NativeRenameNoReplacePublisher.PublishedAndVerifiedCloseFailureException failure =
+            NativeRenameNoReplacePublisher.confirmationCloseFailure(target, 9);
+        assertEquals("confirmation close failure must retain the published target", target, failure.target());
+        assertTrue("failure must identify a verified publication",
+            failure.getMessage().contains("published and verified"));
+        assertTrue("close errno must remain the cause",
+            failure.getCause() != null && failure.getCause().getMessage().contains("errno=9"));
+        Log.i("MigrationBackupParity",
+            "PRODUCTION_SHAPED_CONFIRM_CLOSE published_verified=EXPLICIT close_error=VISIBLE PASS");
+    }
+
+    @Test
     public void productionShapedReadbackPreservesPrimaryAndCloseErrors() {
         java.io.IOException combined = NativeRenameNoReplacePublisher.readFailureFromErrors(5, 9);
         assertTrue("read error must remain primary",

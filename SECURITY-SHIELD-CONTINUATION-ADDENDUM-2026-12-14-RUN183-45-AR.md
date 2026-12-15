@@ -1582,3 +1582,32 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - بعض التشغيلات الآلية على commits المتتابعة انتهت compile failure بسبب السبب نفسه؛ لم تتكرر instrumentation. تم توثيق السبب مرة واحدة هنا حتى لا نخلط compile errors مع EACCES الأصلي.
 - لا تُعلن نتيجة candidate قبل ظهور `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS` في سجل run المركز. إذا فشل، أصلح فقط أول خطأ حقيقي، ولا تعِد تشغيل الاختبارات الناجحة على نفس commit.
 - جميع التغييرات ما زالت في harness العام. لم يتغير المصدر الخاص أو تنسيق backup الإنتاجي أو integrationEnabled=false، ولم تُفعّل migration أو يحدث merge/release. الإصدار المعروف ما زال `2.0.39`.
+
+
+## 190 إصلاح أسطر الاختبار المشفرة ومتابعة التشغيلات الجديدة (15 ديسمبر 2026)
+
+### 190.1 نتيجة تشغيل commit c4b8705
+- التشغيلات الأربعة على [commit c4b8705](https://github.com/yasser3381/mukhbiri-build/commit/c4b8705b3904d899ea6c94befde3d0032ae650af) انتهت بالفشل.
+- السبب المباشر في جميعها كان ملف `ExclusiveCreatePublisherCandidateTest.java`: دالة `readBytes` أُدرجت مع محارف backslash+n الحرفية (`\n`) بدلاً من فواصل أسطر Java. compiler أبلغ `illegal character: '\\'` و`';' expected`. لم تنفذ اختبارات candidate.
+- تشغيلات ذلك commit:
+  - [Run 49542111299](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111299) — compile focused candidate test failed.
+  - [Run 49542111348](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111348) — تعطل تشغيل API24 بسبب فشل تجميع test source.
+  - [Run 49542111352](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111352) — تعطل تشغيل API28 بسبب فشل تجميع test source.
+  - [Run 49542111417](https://github.com/yasser3381/mukhbiri-build/actions/runs/49542111417) — source parity وصل إلى instrumentation step لكنه لم ينفذ instrumentation بسبب test compilation failure.
+- هذا compile defect مستقل عن خطأ visibility السابق، وقد عولج كلاهما في commits منفصلة.
+
+### 190.2 الإصلاح والتشغيلات الجديدة
+- أصلحنا الملف في commit `ccdf0c15aba050c1db608ba9ad176b04b6cc5185` بتحويل محارف `\n` الحرفية إلى فواصل أسطر فعلية. فحص المحتوى بعد التعديل أكد عدم بقاء هذه المحارف في الملف.
+- التشغيلات التي أنشأها GitHub تلقائياً على commit الإصلاح:
+  - [Run 49547794929 — focused exclusive-create API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794929) — in_progress عند التوثيق.
+  - [Run 49547794790 — renameat2 API24](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794790) — in_progress.
+  - [Run 49547794853 — renameat2 API28](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794853) — in_progress.
+  - [Run 49547794771 — private-source parity](https://github.com/yasser3381/mukhbiri-build/actions/runs/49547794771) — in_progress.
+- لا نحكم على هذه التشغيلات حتى يكتمل compile/instrumentation وتظهر نتائج الاختبارات الصريحة. لا نعيد تشغيل commit السابق.
+
+### 190.3 نقطة الاستئناف
+1. افحص أولاً تشغيل `49547794929` وتأكد أن `assembleDebugAndroidTest` ينجح، ثم انتظر `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS`.
+2. راجع API24/API28 وsource parity الجديدة دون إعادة تشغيلها.
+3. إذا نجح candidate على API24، الخطوة التالية اختبار API35 targeted، ثم crash/recovery/locking/fencing. لا تعتبر نجاحه حلاً لـ `Os.link EACCES` في المصدر الأصلي.
+4. لم يتغير المستودع الخاص أو الإنتاج، ولا صيغة النسخ الاحتياطي الإنتاجية أو `integrationEnabled=false`. لا migration ولا merge ولا release. الإصدار المعروف `2.0.39`.
+

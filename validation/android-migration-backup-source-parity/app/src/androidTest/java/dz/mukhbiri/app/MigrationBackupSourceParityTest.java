@@ -735,6 +735,26 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
+    public void productionShapedFatalErrorRetainsPublishedButUnconfirmedState() {
+        File target = new File("/tmp/daily-report-migration-fatal.mgbak");
+        AssertionError fatal = new AssertionError("simulated fatal JVM failure after publish");
+        Throwable propagated =
+            NativeRenameNoReplacePublisher.publicationFailurePreservingFatalError(target, fatal);
+        assertSame("fatal JVM error must remain the primary throwable", fatal, propagated);
+        assertEquals("fatal error must carry one publication-state marker", 1,
+            fatal.getSuppressed().length);
+        assertTrue("suppressed marker must identify published-but-unconfirmed state",
+            fatal.getSuppressed()[0] instanceof
+                NativeRenameNoReplacePublisher.PublishedButUnconfirmedException);
+        NativeRenameNoReplacePublisher.PublishedButUnconfirmedException state =
+            (NativeRenameNoReplacePublisher.PublishedButUnconfirmedException) fatal.getSuppressed()[0];
+        assertEquals("state marker must retain the target path", target, state.target());
+        assertNull("state marker must not create a circular cause reference", state.getCause());
+        Log.i("MigrationBackupParity",
+            "PRODUCTION_SHAPED_FATAL_ERROR primary=preserved published_state=visible PASS");
+    }
+
+    @Test
     public void productionShapedConfirmationCloseFailureReportsVerifiedTarget() {
         File target = new File("/tmp/daily-report-migration-confirmed.mgbak");
         NativeRenameNoReplacePublisher.PublishedAndVerifiedCloseFailureException failure =

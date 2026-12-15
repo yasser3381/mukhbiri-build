@@ -1359,3 +1359,19 @@ Wait for Runs54 and20. Confirm Android test compilation succeeds, the pre-create
 - القرار: لا نعيد الاختبارات الـ24 الناجحة على نفس الكود commit، ولا نوقف اختبار `Os.link` ولا نغيّر نتيجته. فشل `Os.link` مثبت في محاكي API35 تحت UID التطبيق نفسه، ويبقى عائقاً في plugin الأصلي. نجاح API28 هو اختبار مستقل للبديل `renameat2` ولا يعالج وحده هذا الفشل أو يثبت تكامل الإنتاج.
 - لا تغييرات على مستودع التطبيق الخاص أو الإنتاج، ولا تفعيل للترحيل أو الدمج أو الإصدار.
 - الخطوة التالية: مراجعة وتصميم نقل publisher ذي `renameat2` إلى تكامل الإنتاج الحقيقي مع JNI/ABI والتسجيل والتحميل، ثم إغلاق قفل OS وfencing وإعادة التحقق وموافقة المستخدم قبل commit. لا يجوز استبدال hard-link في المصدر الإنتاجي قبل مراجعة كاملة واختبارات التوافق ذات الصلة.
+
+
+## 176.6 مراجعة واجهة الناشر الإنتاجي النموذجي قبل النقل
+
+- أُعيدت قراءة الملفات الحالية على فرع التحقق فقط:
+  - `NativeRenameNoReplace.java` blob `249f35b4b5c684f5b8aa978a7fe9822ffde83e4a`
+  - `NativeRenameNoReplacePublisher.java` blob `5a7bfbc3d201f6e0fe3db0f0774beaa8c6e2bfae`
+  - `native_rename_no_replace.c` blob `1e374b198e73c9369c0622902c93e692a168bbe6`
+  - `CMakeLists.txt` blob `5f685d65b7a1a4cd273752bcc041b55eb5fd48d4`
+  - `app/build.gradle` blob `39126e175a9d21d38e4d398e339e56b7c023a843`
+- تأكدت المراجعة من وجود مكتبة منفصلة باسم `mukhbiri_migration_backup` دون test hooks، وعمليات ما بعد فتح الدليل تتم عبر dirfd، وقراءة الهدف تستخدم `openat(O_NOFOLLOW)` مع fstat وحدود الحجم وثبات metadata، والنشر يستخدم `renameat2(RENAME_NOREPLACE)`. هذه خصائص جيدة في prototype ولا تعني أنه مدمج أو مستخدم في التطبيق الخاص.
+- نقطة تصميم يجب إغلاقها قبل نقل API: `publish()` و`confirmPublished()` يعيدان `java.io.File target` بعد التحقق عبر directory FD مثبت. هذا المسار النصي ليس هوية inode المثبتة؛ إذا تغيّر اسم الدليل أو استُبدل المسار بعد فتح FD، فقد يشير File لاحقاً إلى كائن آخر. لا أعدّ ذلك ثغرة مستغلة مثبتة في مساحة التطبيق الخاصة، لكنه عقد API غير مناسب لإثبات أن المسار الراجع هو نفس الملف الذي تحققنا منه. التوصية: إعادة نتيجة غير قابلة للالتباس (operationId + حالة publication/verification، أو handle/descriptor محكوم بعمر واضح)، وإبقاء أي إعادة قراءة/استخدام لاحق descriptor-relative، وعدم السماح للمستدعي باعتبار File الراجع إثباتاً للهوية.
+- نقطة حدود الثقة: `nativeOpenDirectory` يفتح absolute path باستخدام `O_DIRECTORY|O_NOFOLLOW`. هذا يمنع symlink في المكوّن النهائي فقط، ولا يمنع symlink في المكونات الوسيطة. يلزم في عقد الإنتاج توثيق مصدر المسار كـ app-private filesDir موثوق، أو فتحه نسبةً إلى جذر موثوق ومثبت والتحقق من مكونات المسار؛ لا يُوسّع الاستخدام لقبول مسارات يحددها المستخدم.
+- راجعت مسارات close/error في Java وJNI: close لا يعاد على EINTR، أخطاء close الثانوية تُحفظ كـ suppressed عند وجود خطأ أساسي، وحالات published-but-unconfirmed وpublished-and-verified-close-failure لها تمثيل صريح. اختبار fatal Error الحالي يثبت bookkeeping مع AssertionError مُنشأ، ولا يثبت قدرة JVM على ضمان cleanup أثناء OOM فعلي؛ يجب عدم وصفه بأنه اختبار OOM.
+- لا تعديل كود في هذا القسم، ولا تشغيل Actions جديد؛ هذه مراجعة static على blobs محددة ولا تستدعي إعادة اختبارات سابقة.
+- القرار التالي: معالجة عقد نتيجة النشر وهوية الهدف وحدود فتح الدليل في prototype واختبارهما على فرع التحقق أولاً، ثم إعداد patch نقل مستقل. يظل المصدر الخاص دون تغيير، و`integrationEnabled=false`، ولا migration/merge/release.

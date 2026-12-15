@@ -707,4 +707,83 @@ public final class BackupArtifactStatusClassifierTest {
         } finally { removeTree(dir); }
     }
 
+
+    @Test
+    public void durableLedgerPersistsMonotonicFenceAcrossReopen() throws Exception {
+        File dir = newDirectory();
+        try {
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+                assertEquals(1L, ledger.reserveFence());
+                assertEquals(1L, ledger.readSnapshot().lastIssuedFence);
+            }
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+                assertEquals(2L, ledger.reserveFence());
+                assertEquals(2L, ledger.readSnapshot().lastIssuedFence);
+            }
+        } finally { removeTree(dir); }
+    }
+
+    @Test
+    public void durableLedgerCommitIsIdempotentAndBindsOperationDigest() throws Exception {
+        File dir = newDirectory();
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+            DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+            long fence = ledger.reserveFence();
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
+                ledger.commitIfCurrent(0, fence, OPERATION_ID, "d".repeat(64)));
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.ALREADY_COMMITTED,
+                ledger.commitIfCurrent(0, fence, OPERATION_ID, "d".repeat(64)));
+            try {
+                ledger.commitIfCurrent(1, fence, OPERATION_ID, "e".repeat(64));
+                fail("operation replay with a different source digest must fail closed");
+            } catch (SecurityException expected) { }
+            assertEquals(1L, ledger.readSnapshot().generation);
+            assertEquals(fence, ledger.readSnapshot().lastCommittedFence);
+        } finally { removeTree(dir); }
+    }
+
+    @Test
+    public void durableLedgerRejectsMalformedPersistedFenceRecord() throws Exception {
+        File dir = newDirectory();
+        int fd = -1;
+        try {
+            fd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(fd >= 0);
+            byte[] corrupt = "not-a-valid-ledger-record\n".getBytes(StandardCharsets.US_ASCII);
+            int[] result = NativeRenameNoReplace.createAndSyncTracked(
+                fd, ".mgb-fence-00000000000000000001.rec", corrupt);
+            assertNull(NativeRenameNoReplacePublisher.createFailureFromResult(result));
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(fd));
+            Arrays.fill(corrupt, (byte) 0);
+            assertEquals(0, NativeRenameNoReplace.closeDirectory(fd));
+            fd = -1;
+
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                new DurableGenerationLedgerCandidate(lock).readSnapshot();
+                fail("malformed durable fence record must be rejected");
+            } catch (java.io.IOException expected) { }
+        } finally {
+            if (fd >= 0) NativeRenameNoReplace.closeDirectory(fd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void durableLedgerRejectsStaleGenerationAndStaleFence() throws Exception {
+        File dir = newDirectory();
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+            DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+            long oldFence = ledger.reserveFence();
+            long currentFence = ledger.reserveFence();
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
+                ledger.commitIfCurrent(0, currentFence, OPERATION_ID, "f".repeat(64)));
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION,
+                ledger.commitIfCurrent(0, oldFence, OTHER_OPERATION_ID, "1".repeat(64)));
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_FENCE,
+                ledger.commitIfCurrent(1, oldFence, OTHER_OPERATION_ID, "1".repeat(64)));
+        } finally { removeTree(dir); }
+    }
+
 }

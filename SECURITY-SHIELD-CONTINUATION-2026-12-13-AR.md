@@ -2547,3 +2547,19 @@
   - API35: [Run 49661409165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49661409165) — queued عند توثيق هذا القسم.
 - نتيجة التصميم المهمة: فحص inode يكتشف استبدال lockfile عند نقطة الفحص، لكنه لا يمنع سباق الاستبدال بعد الفحص. يجب اعتبار عدم حذف/استبدال lockfile invariant على جميع المشاركين، وإضافة fencing/generation والتحقق عند نقطة commit قبل الادعاء بأن القفل يمنع stale actors.
 - لا تزال هذه candidate معزولة في المستودع العام. لم تُربط كل عمليات backup/status/read/migration بالقفل، ولا يوجد fencing token أو generation counter، ولا تكامل إنتاجي. لم يتغير المستودع الخاص ولم يُفعّل الترحيل أو النشر.
+
+
+## القسم 215 — مراجعة مسار Windows مقابل Android في مصدر التطبيق الخاص (قراءة فقط)
+
+- تمت مراجعة فرع المصدر الخاص `yasser3381/mukhbiri`، الفرع `feature/daily-report-backup-gate-contract-2026-12-13`، HEAD `26f05499fe51442a06b8baf4178504dadbd80792`. لم يُجر أي تعديل في هذا المستودع.
+- Windows:
+  - `desktop-windows/daily-report-migration-backup-store.js` موجود ويستخدم كتابة temp مع fsync ثم MoveFileExW بوسم MOVEFILE_WRITE_THROUGH ودون MOVEFILE_REPLACE_EXISTING، ويتحقق من read-back وenvelope.
+  - `desktop-windows/daily-report-migration-backup-adapter.js` موجود.
+  - `desktop-windows/main.js` يمرر adapter إلى `createPersistence()` في مسار LAN Sync.
+  - `lan-sync-v2-persistence.js` يضم `migrateDailyReportLedger()` ويطلب `ensureVerified()` قبل حفظ الحالة المعدلة.
+  - لكن الفحص الحالي لم يجد استدعاءً من `desktop-windows/main.js` أو `preload.js` أو `lan-sync-ui.js` لمسار الترحيل؛ لم يظهر IPC/API للمستخدم لاستدعاء `migrateDailyReportLedger()`. لذلك وجود adapter في إعداد persistence لا يثبت أن مسار الترحيل متاح من واجهة Windows.
+  - `desktop-windows/index.html` يحمل `daily-report-migration.js`، لكن الفحص لم يجد تحميل وحدة backup المقابلة في هذه الصفحة؛ main process يستخدم وحدات CommonJS مستقلة.
+- Android:
+  - تظل نتيجة المراجعة السابقة قائمة: plugin/bridge موجودان جزئياً، لكن لا يوجد استدعاء مثبت لمسار الترحيل من واجهة التطبيق؛ `integrationEnabled=false` ولا يجوز تفعيله قبل إغلاق بوابات القفل والموافقة وإعادة التحقق.
+- الاستنتاج المشترك: لا يجوز اعتبار Windows أو Android مكتمل التكامل لمجرد وجود backup store أو adapter. المطلوب API/IPC مرحلي واضح (preview ثم confirm/commit) يربط الواجهة بمسار persistence ويضمن backup verification والقفل وإعادة قراءة المصدر/generation قبل الكتابة.
+- لا تغييرات في private repo، لا تفعيل للترحيل، لا تعديل لبيانات المستخدم، ولا إصدار أو نشر.

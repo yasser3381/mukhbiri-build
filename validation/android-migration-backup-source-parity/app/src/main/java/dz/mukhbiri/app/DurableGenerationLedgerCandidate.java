@@ -69,7 +69,7 @@ final class DurableGenerationLedgerCandidate
             return MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION;
         }
         if (!fences.containsKey(fence) || fence <= snapshot.lastCommittedFence
-                || fence > snapshot.lastIssuedFence) {
+                || fence != snapshot.lastIssuedFence) {
             return MigrationGenerationGateCandidate.CommitStatus.STALE_FENCE;
         }
 

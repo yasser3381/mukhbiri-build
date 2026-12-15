@@ -777,6 +777,8 @@ public final class BackupArtifactStatusClassifierTest {
             DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
             long oldFence = ledger.reserveFence();
             long currentFence = ledger.reserveFence();
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_FENCE,
+                ledger.commitIfCurrent(0, oldFence, OPERATION_ID, "f".repeat(64)));
             assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
                 ledger.commitIfCurrent(0, currentFence, OPERATION_ID, "f".repeat(64)));
             assertEquals(MigrationGenerationGateCandidate.CommitStatus.STALE_GENERATION,

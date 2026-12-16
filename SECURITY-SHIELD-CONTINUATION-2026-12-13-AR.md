@@ -3360,3 +3360,31 @@
 - كل هذه التعديلات في مشروع التحقق العام فقط؛ لم يتغير المستودع الخاص أو التطبيق الإنتاجي.
 - test host ليس BridgeActivity الإنتاجي، ولا يوجد حتى الآن إثبات أن `android-bridge.js` يمرر lock provider إلى `createPersistence()` أو أن كل كتّاب journal/snapshot يستخدمون مجال القفل نفسه.
 - `integrationEnabled=false` كما هو؛ لم يتم تشغيل migration أو restore أو كتابة بيانات مستخدم، ولم يحدث merge أو release أو نشر.
+
+## القسم 261 — إغلاق Run 116 وإصلاح سباق اختبار جسر القفل (16 ديسمبر 2026)
+
+### 261.1 نتيجة Run 116
+- [Run 116 — 49917074732](https://github.com/yasser3381/mukhbiri-build/actions/runs/49917074732)، commit `eebc48e0571006f13407f420a950776a4b0ec013`، انتهى `failure`.
+- نجحت تهيئة Android SDK/NDK، والتحقق من source snapshots، وبناء Debug وRelease، والتحقق من أن native fault hooks موجودة في Debug فقط وغير موجودة في Release.
+- اختبار Capacitor lock bridge تعطل بمهلة انتظار نتيجة JavaScript؛ مراجعة الاختبار كشفت سباقاً: كان الاختبار يمسح قيمة نتيجة التحرير بعد فك monitor، ما قد يمحو callback نجاح سبق أمر المسح.
+- أزيل مسح النتيجة المتسابق في commit `c6b357dd8aca3ec472a7c8e936ae4a275e7dcd83`. لا تغيير في التطبيق الخاص أو المصدر الأصلي.
+
+### 261.2 نتيجة Run 117 بعد إصلاح السباق
+- [Run 117 — 49919765730](https://github.com/yasser3381/mukhbiri-build/actions/runs/49919765730)، commit `c6b357dd8aca3ec472a7c8e936ae4a275e7dcd83`، انتهى `failure` بسبب اختبار exact-source واحد.
+- نجح source snapshot verification، وتجميع Debug وRelease، وفحص native hooks.
+- اختبار Capacitor bridge: `Starting 1 tests` ثم `Finished 1 tests` و`BUILD SUCCESSFUL`.
+- اختبارات DirectoryFlock: `Starting 6 tests` ثم `Finished 6 tests` و`BUILD SUCCESSFUL`.
+- مقارنة API28 لطرق no-replace نجحت كخطوة workflow؛ سجلت أن `Os.link` يفشل بـ `EACCES (errno=13)`، بينما `renameat2(RENAME_NOREPLACE)` ينجح ويحافظ على الهدف الموجود عند التصادم. exclusive-create ينجح لكنه ليس مكافئاً للنشر الذري النهائي.
+- مجموعة exact-source بدأت 90 اختباراً، وظهر في السجل اختباران skipped وفشل واحد: `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link EACCES`. مؤشرات candidate الخاصة بـ renameat2 وfault injection وread-back وno-fallback ظهرت ناجحة. لذلك لا يصح وصف workflow الكلي بالنجاح، ولا تعميم فشل hard-link على كل أجهزة Android؛ هذه نتيجة محاكي API35 المختبر.
+- لا نعيد تشغيل الاختبارات التي اجتازت على نفس commit، ولا نغير اختبار exact-source لإخفاء فشل المصدر الأصلي.
+
+### 261.3 تدقيق ربط lockProvider في جسر Android
+- أُعيد فحص `validation/daily-report-ledger/android-bridge.js` عند HEAD `c6b357dd8aca3ec472a7c8e936ae4a275e7dcd83`.
+- `ensureLanSyncPersistence()` ينشئ `createPersistence({journal, snapshotStorage, emptyState})` دون `lockProvider`، بينما `lan-sync-v2-persistence.js` يشترط `lockProvider.acquire()` ويرفض الإنشاء بدونه. هذا انقطاع تكامل واضح في مسار الجسر المرشح.
+- `android-migration-lock-provider.js` وملف اختباره موجودان، لكن `android-bridge.js` لا يستدعي المحول ولا يقرأ `MukhbiriMigrationBackupLock` من Capacitor Plugins. كما أن Android lock plugin المثبت في مشروع source-parity هو ضمن test host منفصل، ولم يثبت تسجيله في تطبيق الإنتاج أو تحميل الجسر مع كل وحدات persistence.
+- لذلك لم أضف تمرير lockProvider بصورة عمياء؛ ذلك يتطلب تسجيل native plugin في نفس Android build، وضمان أن كل عمليات journal/snapshot/backup تستخدم مجال القفل نفسه، ثم اختبار تكامل الجسر الحقيقي. لا نستخدم قفلاً محلياً أو fallback صامتاً.
+- بقي `integrationEnabled=false`، ولم يحدث ترحيل أو استعادة أو كتابة بيانات مستخدم أو تعديل للمستودع الخاص أو merge/release.
+
+### 261.4 الخطوة التالية
+- بناء اختبار تكامل واحد يحمّل Android bridge مع persistence modules والـ native lock plugin المسجل في نفس test host، ويثبت أن `ensureLanSyncPersistence()` يمرر lockProvider فعلياً، وأن ensureReady/load/save/import/resolveConflict/resolveConflicts جميعها تحصل على المقبض الأصلي وتحرره بعد انتهاء I/O.
+- قبل ذلك، توثيق وفصل عائق `Os.link EACCES` عن نجاح مرشح `renameat2`، وعدم اعتماد candidate كبديل للمصدر الأصلي دون قرار نشر ذري no-replace مدعوم ومتحقق.

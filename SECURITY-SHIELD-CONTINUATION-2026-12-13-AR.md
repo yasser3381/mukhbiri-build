@@ -3253,3 +3253,22 @@
 - ظهرت محاولات ADB غير ناجحة وتحذيرات emulator أثناء بدء التشغيل، لكن التشغيلين استكملا instrumentation بالعدد المحدد وخرجا بنجاح. لا تُعامل هذه التحذيرات كفشل اختبار بعد تحقق PASS النهائي.
 - بذلك أُغلقت مشكلة صياغة Java التي عطلت compilation، وأصبح اختبار حماية lifetime القفل أثناء القراءة ناجحاً على API24 وAPI35 في harness. لا حاجة لإعادة تشغيل الاختبارين على commits نفسها.
 - هذه النتيجة لا تثبت توصيل قارئ bundle أو DirectoryFlockLockCandidate بالتطبيق الفعلي، ولا تثبت أن جميع backup writers يستخدمون القفل نفسه، ولا تضيف restore إلى persistence أو migration. بقي `integrationEnabled=false`، ولم يتغير المستودع الخاص أو الإنتاج، ولم يحدث دمج أو إصدار أو نشر.
+
+
+## القسم 257 — تدقيق نطاق القفل المشترك بين النسخ الاحتياطي وعمليات persistence (16 ديسمبر 2026)
+
+### 257.1 الفجوة المثبتة في harness
+- مراجعة `validation/daily-report-ledger/android-bridge.js` تؤكد أن الجسر يعرّف `P.MukhbiriMigrationBackup` فقط؛ ولا يعرّف أو يمرر `MukhbiriMigrationBackupLock` أو أي `lockProvider` عند إنشاء `MukhbiriLanSyncV2Persistence`.
+- `ensureLanSyncPersistence()` ينشئ persistence باستخدام `journal` و`snapshotStorage` و`emptyState` فقط. لكن `lan-sync-v2-persistence.js` يشترط `lockProvider.acquire()`، لذلك لا يتطابق جسر Android الحالي مع عقد persistence المرشح الذي يفرض القفل.
+- `android-migration-lock-provider.js` يتطلب native plugin مستقلاً يوفّر `acquireLock/assertLock/releaseLock`. أما plugin النسخ الاحتياطي الموجود في `MukhbiriMigrationBackupPlugin.java` فاسمه المسجل `MukhbiriMigrationBackup` ولا يعرّف هذه العمليات؛ ولا يوجد في جسر Android ربط بينهما.
+- عمليات `status/write/read` في plugin النسخ الاحتياطي موسومة `synchronized` على كائن plugin، وهذا لا يثبت قفلاً مشتركاً مع persistence ولا تنسيقاً بين عمليات/عمليات تطبيق مستقلة. كما أن `write()` و`read()` لا يستدعيان DirectoryFlockLockCandidate أو قفل OS مشتركاً في هذا المصدر.
+- لذلك لا يمكن اعتبار نجاح 52/52 في قارئ bundle دليلاً على أن backup writer وbackup reader وjournal/snapshot persistence متزامنة تحت نطاق قفل واحد. هذه فجوة تكامل مستقلة، وليست سبباً لإعادة اختبارات القارئ الناجحة.
+
+### 257.2 قرار التنفيذ الآمن
+- لا نضيف القفل إلى plugin النسخ الاحتياطي بصورة جزئية ولا نكتفي بـ`synchronized`. يجب أولاً تحديد خدمة Android native واحدة ذات هوية/مسار قفل canonical، ثم جعل backup status/write/read، وقراءة bundle والاستعادة، وجميع عمليات journal/snapshot mutation تستخدم عقد القفل نفسه وتتحقق من هوية القفل قبل/بعد العمليات الحساسة.
+- يجب كذلك تعديل تهيئة Android persistence لتوفير lockProvider فعلياً، وإثبات تسجيل plugin القفل في BridgeActivity الإنتاجي، لا في test host فقط. يجب أن يغطي الاختبار عمليتين مستقلتين تتنافسان على المورد نفسه، مع إيقاف/قتل المالك أثناء الكتابة أو القراءة، والتحقق من عدم وجود حالة يقرأ فيها restore بيانات أثناء publication أو يكتب persistence خارج القفل.
+- قبل قبول أي مسار restore، يلزم ربط plaintext المستعاد بعملية migration transaction ذات generation/fencing وcommit ذري؛ لا تُكتب bytes المستعادة مباشرة إلى persistence.
+
+### 257.3 الحدود والحالة
+- هذا تدقيق ساكن لمصادر harness الحالية على فرع التحقق، وليس تغييراً تنفيذياً أو إثباتاً لسلوك التطبيق الخاص. لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`، ولم يتم تفعيل restore أو migration أو أي persistence write، ولم يحدث دمج أو إصدار أو نشر.
+- الخطوة التالية هي تصميم وربط قفل Android واحد مشترك بين backup plugin وpersistence في harness، ثم اختبار التنافس عبر حدود plugin/bridge والعمليات. لا يعاد تشغيل مجموعة 52 اختباراً إلا إذا تغير كودها أو عقدها مباشرة.

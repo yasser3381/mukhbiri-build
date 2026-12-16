@@ -3103,3 +3103,21 @@
 - النتائج تثبت تصنيف candidate bundles في Android harness على API 24 وAPI 35 فقط. لا تثبت أن مسار الاستعادة الفعلي أو واجهة التطبيق تستدعي هذا المصنف، ولا تثبت نشر bundle ذرياً أو تكاملها مع migration transaction.
 - فشل `Os.link` في exact-source plugin الخاص ما زال حاجزاً مستقلاً وموثقاً في القسم 249؛ لم يُصلح هذا التغيير ذلك المسار.
 - لم يتغير مستودع التطبيق الخاص أو الإنتاج، ولم يُفعّل `integrationEnabled` أو migration، ولم يتم دمج أو إصدار أو نشر أي نسخة.
+
+
+## القسم 251 — تدقيق حدّ الاستعادة بعد إضافة تصنيف bundle (16 ديسمبر 2026)
+
+### 251.1 ما أثبته فحص المصدر في harness
+- `BackupArtifactStatusIntegration.classify(...)` يفوض إلى `BackupArtifactStatusClassifier.classifyPinned(...)` فقط؛ لا ينفذ استعادة ولا يمرر محتوى مستعاداً إلى persistence.
+- `BackupArtifactVerifier` يوفر `isRestorable(...)` ويفك التشفير داخلياً للتحقق من سلامة envelope، لكن `decryptStored(...)` خاص (private)، ولا توجد في هذه الواجهة دالة عامة تعيد بيانات plaintext إلى مستهلك الاستعادة.
+- `MukhbiriSecureStorePlugin.java` الموجود في هذا harness هو compile-only stand-in صغير لتنظيف اتصالات secure-store، وليس restore plugin؛ لذلك لا يُستخدم دليلاً على وجود أو غياب restore في التطبيق الفعلي.
+- لم يظهر في شجرة harness عند HEAD `638529b20d089d8c5bf50355e20fc7a55b08f6a9` مكوّن restore مخصص لحزم `.bundle`. هذا يحدد فجوة في harness، ولا يسمح باستنتاج أن التطبيق الخاص يفتقد كل مسارات الاستعادة دون تدقيق مصدره المستقل.
+
+### 251.2 القرار الهندسي
+- لا نعتبر نجاح تصنيف artifact اكتمال مسار الاستعادة. الخطوة التالية في harness هي تصميم قارئ bundle مستقل يفتح مجلد الحزمة نسبةً إلى directory FD المثبت، يقرأ `payload.bin` و`COMPLETE` من نفس المجلد المثبت، يعيد التحقق من operationId/length/SHA-256 وAES-GCM/envelope، ولا يعيد plaintext إلا بعد اكتمال كل التحققات.
+- يجب أن يختبر القارئ حالات marker مفقود/مزور، payload معدّل أو مبتور، أسماء إضافية، symlink/non-regular entries، استبدال المسار أثناء القراءة، وإغلاق الواصفات. يجب ألا يكتب إلى persistence؛ تسليم البيانات إلى طبقة commit يبقى خطوة منفصلة محكومة بالقفل وgeneration/fencing وconfirmation.
+- لا نضيف دالة restore إلى compile-only stand-in ولا نوصلها بالتطبيق الخاص في هذه المرحلة؛ نحتاج عقد restore واضحاً واختبارات استعادة مستقلة قبل أي نقل.
+
+### 251.3 حدود العمل
+- لم يتغير التطبيق الخاص أو الإنتاج، ولم يتغير `integrationEnabled=false`. لا تفعيل للترحيل أو الاستعادة، ولا دمج أو إصدار أو نشر.
+- المرجع الحالي لنتيجة تصنيف bundle: API24 [Run 49872033738](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872033738)، API35 [Run 49872072624](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872072624).

@@ -3430,3 +3430,29 @@
 2. في harness العام، أنشئ اختباراً يستهلك نفس قواعد التجهيز/التسجيل ويكشف صراحةً غياب lock plugin من قائمة التسجيل الحالية، بدلاً من اختبار BridgeActivity مصطنع منفصل فقط.
 3. لا تضف lockProvider إلى الجسر ولا تكشف migration قبل أن يكون القفل الأصلي مسجلاً في نفس التطبيق، وأن تمر جميع عمليات journal/snapshot/backup تحت مجال القفل نفسه مع إعادة تحقق generation/fencing.
 4. أبقِ `integrationEnabled=false` ولا تدمج أو تنشر؛ لا تزال نتيجة exact-source الخاصة بـ `Os.link EACCES` عائقاً مستقلاً لا يجوز إخفاؤه.
+
+
+
+## القسم 263 — إثبات تسلسل بناء Android وكشف غياب CI على فرع العمل الحالي (16 ديسمبر 2026)
+
+### 263.1 تسلسل البناء الفعلي في المستودع الخاص
+تم فحص `package.json` و`capacitor.config.json` وملفي workflow الفعليين و`prepare-www.js` و`post-sync.js` على الفرع الخاص قراءةً فقط:
+
+- `package.json` يعرّف `prepare-www` كـ `node prepare-www.js`، ويعرّف `capacitor:sync:after` كـ `node post-sync.js`.
+- `capacitor.config.json` يحدد `webDir: "www"`.
+- `preview-build.yml` ينفذ التسلسل صراحةً: `npm install` ثم `npm run prepare-www` ثم `npx cap add android` ثم `npx cap sync android` ثم `./gradlew assembleDebug assembleDebugAndroidTest`. وبذلك هذا workflow يثبت ترتيب تجهيز www ثم مزامنة Capacitor ثم البناء في ذلك المسار المحدد.
+- `test-pr.yml` ينفذ أيضاً `npm run prepare-www` ثم `cap add android` و`cap sync android` ثم بناء APK واختبارات Android instrumentation على API35.
+- `capacitor:sync:after` موجود في scripts، كما أن `post-sync.js` نفسه هو مولّد ملفات Android الأصلية وتسجيل الإضافات في MainActivity. لا أخلط بين وجود hook في package وبين نجاح تشغيله في APK؛ يلزم اختبار الناتج أو سجل الخطوة لتأكيده.
+- `post-sync.js` يسجل `MukhbiriMigrationBackupPlugin` فعلياً ضمن MainActivity المولّد، لكنه لا يقرأ أو يولّد أو يسجل `MukhbiriMigrationBackupLockPlugin`. كما أن رسالة الخطأ في نهاية المولد لا تتضمن إضافة القفل ضمن الإضافات المطلوبة.
+
+### 263.2 فجوة CI على فرع التطوير الحالي
+- workflow `test-pr.yml` لا يعمل على الفرع الخاص الحالي `feature/daily-report-backup-gate-contract-2026-12-13`: trigger push محصور في `security/sync-token-storage-test-coverage-2026-11-26`، وشرط الوظائف يرفض أي ref غير ذلك الفرع.
+- workflow `preview-build.yml` هو manual-only، وشرط وظيفة Android فيه أيضاً محصور في `security/sync-token-storage-test-coverage-2026-11-26`. تشغيله يدوياً على فرع feature الحالي لا يجعل وظيفة Android تعمل؛ شرط الفرع يمنعها.
+- workflow `build-windows.yml` يبني من `main` فقط وبشرط ref main؛ لا يقدم تحقق Windows تلقائياً لفرع feature الحالي.
+- النتيجة: ملفات workflow تحتوي مسارات بناء Android وWindows، لكن لا يوجد من هذه المسارات ما يثبت بناء فرع العمل الحالي أو اختباره تلقائياً. نجاح/فشل تشغيل قديم على فرع آخر لا يُنسب إلى هذا الفرع.
+
+### 263.3 الاستنتاج العملي
+1. أصبح ترتيب تجهيز Android واضحاً في workflow، لكن لا يوجد تشغيل CI مطابق للفرع الخاص الحالي، ولم يُستخرج APK من هذا الفرع ضمن هذا التدقيق.
+2. لا ينبغي إطلاق workflow القديم أو تغيير شروط مستودع الإنتاج لمجرد الحصول على تشغيل؛ أي تعديل workflow خاص سيغيّر المستودع المحمي وهو خارج نطاق هذه المتابعة.
+3. في harness العام، الخطوة المناسبة هي اختبار static contract مبني على snapshots موثقة من ملفات التجهيز/workflow: يثبت أن prepare-www يحقن الجسر، وأن post-sync يسجل backup plugin، وأن lock plugin غير مسجل حالياً، وأن workflows لا تغطي فرع feature. يجب أن يبقى هذا اختبار تدقيق/حاجز fail-closed، لا أن يحوّل النقص الحالي إلى نجاح تكامل.
+4. لا تزال بوابة التكامل مغلقة: لا lock plugin في MainActivity، لا lockProvider في persistence، لا migration API في الجسر، و`integrationEnabled=false`. لا تغيير في المستودع الخاص، ولا إصدار أو نشر.

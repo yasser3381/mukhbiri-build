@@ -788,4 +788,31 @@ public final class BackupArtifactStatusClassifierTest {
         } finally { removeTree(dir); }
     }
 
+    @Test
+    public void durableLedgerRecoversAbandonedPartialTemporaryRecord() throws Exception {
+        File dir = newDirectory();
+        int fd = -1;
+        try {
+            fd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(fd >= 0);
+            byte[] partial = "F1\n000000000000000000".getBytes(StandardCharsets.US_ASCII);
+            int[] result = NativeRenameNoReplace.createAndSyncTracked(fd,
+                ".mgb-ledger-tmp-0123456789abcdef0123456789abcdef.tmp", partial);
+            assertNull(NativeRenameNoReplacePublisher.createFailureFromResult(result));
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(fd));
+            Arrays.fill(partial, (byte) 0);
+            assertEquals(0, NativeRenameNoReplace.closeDirectory(fd));
+            fd = -1;
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+                assertEquals(0L, ledger.readSnapshot().generation);
+                assertEquals(1L, ledger.reserveFence());
+                assertFalse(Arrays.asList(NativeRenameNoReplace.listDirectory(lock.directoryFd()))
+                    .contains(".mgb-ledger-tmp-0123456789abcdef0123456789abcdef.tmp"));
+            }
+        } finally {
+            if (fd >= 0) NativeRenameNoReplace.closeDirectory(fd);
+            removeTree(dir);
+        }
+    }
 }

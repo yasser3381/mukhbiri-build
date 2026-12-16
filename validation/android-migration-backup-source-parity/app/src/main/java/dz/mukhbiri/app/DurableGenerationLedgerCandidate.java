@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Append-only durable generation ledger candidate.
@@ -54,6 +55,7 @@ final class DurableGenerationLedgerCandidate
             throw new IllegalArgumentException("invalid durable commit input");
         }
         MigrationGenerationGateCandidate.Snapshot snapshot = scanAndSync();
+        removeAbandonedTemporaryRecords();
         Map<Long, FenceRecord> fences = readFences();
         Map<Long, CommitRecord> commits = readCommits(fences);
 
@@ -147,16 +149,47 @@ final class DurableGenerationLedgerCandidate
 
     private void createDurable(String name, byte[] bytes) throws Exception {
         lock.assertOpen();
-        int[] result = NativeRenameNoReplace.createAndSyncTracked(lock.directoryFd(), name, bytes);
+        String temporaryName = ".mgb-ledger-tmp-" + UUID.randomUUID().toString().replace("-", "") + ".tmp";
+        int[] result = NativeRenameNoReplace.createAndSyncTracked(lock.directoryFd(), temporaryName, bytes);
         IOException failure = NativeRenameNoReplacePublisher.createFailureFromResult(result);
-        if (failure != null) throw failure;
+        if (failure != null) { cleanupTemporaryRecord(temporaryName, failure); throw failure; }
+        int renameError = NativeRenameNoReplace.renameNoReplace(lock.directoryFd(), temporaryName, name);
+        if (renameError != 0) {
+            IOException renameFailure = errno("publish ledger record with renameat2(RENAME_NOREPLACE)", renameError);
+            cleanupTemporaryRecord(temporaryName, renameFailure);
+            throw renameFailure;
+        }
         int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
         if (syncError != 0) {
-            throw new IOException("ledger record may exist but directory durability is unconfirmed; reconcile on reopen",
+            throw new IOException("ledger record may be published but directory durability is unconfirmed; reconcile on reopen",
                     errno("fsync generation ledger record", syncError));
         }
     }
 
+    private void removeAbandonedTemporaryRecords() throws Exception {
+        lock.assertOpen();
+        boolean removed = false;
+        for (String name : NativeRenameNoReplace.listDirectory(lock.directoryFd())) {
+            if (!name.startsWith(".mgb-ledger-tmp-")) continue;
+            if (!name.matches("\\.mgb-ledger-tmp-[a-f0-9]{32}\\.tmp")) {
+                throw new IOException("invalid temporary ledger record name: " + name);
+            }
+            int unlinkError = NativeRenameNoReplace.unlinkAt(lock.directoryFd(), name);
+            if (unlinkError != 0 && unlinkError != 2) throw errno("remove abandoned temporary ledger record", unlinkError);
+            removed = true;
+        }
+        if (removed) {
+            int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
+            if (syncError != 0) throw errno("fsync directory after abandoned ledger cleanup", syncError);
+        }
+    }
+
+    private void cleanupTemporaryRecord(String name, IOException primary) {
+        int unlinkError = NativeRenameNoReplace.unlinkAt(lock.directoryFd(), name);
+        if (unlinkError != 0 && unlinkError != 2) { primary.addSuppressed(errno("cleanup temporary ledger record", unlinkError)); return; }
+        int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
+        if (syncError != 0) primary.addSuppressed(errno("fsync directory after ledger cleanup", syncError));
+    }
     private static long parseNameId(String name, String prefix) throws IOException {
         if (!name.startsWith(prefix) || !name.endsWith(SUFFIX)) throw new IOException("invalid ledger record name");
         String number = name.substring(prefix.length(), name.length() - SUFFIX.length());

@@ -50,3 +50,23 @@ test('rejects native acquisition without a valid opaque token', async () => {
   });
   await assert.rejects(provider.acquire(), /invalid token/);
 });
+
+test('keeps handle retryable when native release call fails transiently', async () => {
+  let attempts = 0;
+  const native = {
+    async acquireLock() { return { token: 'token-0123456789abcdef' }; },
+    async assertLock() { return { ok: true }; },
+    async releaseLock() {
+      attempts += 1;
+      if (attempts === 1) throw new Error('temporary bridge failure');
+      return { released: true };
+    }
+  };
+  const lock = await createAndroidMigrationLockProvider(native).acquire();
+  await assert.rejects(lock.close(), /temporary bridge failure/);
+  await lock.assertCurrent();
+  await lock.close();
+  await lock.close();
+  assert.equal(attempts, 2);
+  await assert.rejects(lock.assertCurrent(), { code: 'PERSISTENCE_LOCK_CLOSED' });
+});

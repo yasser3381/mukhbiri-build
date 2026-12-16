@@ -70,12 +70,15 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
 
     @PluginMethod
     public void releaseLock(PluginCall call) {
-        if (!requireOwner(call)) return;
+        // Release is deliberately independent of session freshness: a lock must
+        // always be releasable from a finally block after session expiry.
         String token = call.getString("token");
         DirectoryFlockLockCandidate lock;
         synchronized (heldLocks) { lock = heldLocks.remove(token); }
         if (lock == null) {
-            call.reject("قفل عمليات النسخ والترحيل غير موجود أو أُغلق.");
+            JSObject alreadyReleased = new JSObject();
+            alreadyReleased.put("released", false);
+            call.resolve(alreadyReleased);
             return;
         }
         try {

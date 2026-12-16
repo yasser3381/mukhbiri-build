@@ -31,8 +31,8 @@ function createAndroidMigrationLockProvider(nativePlugin) {
         },
         async close() {
           if (closed) return;
-          closed = true;
           await nativePlugin.releaseLock({ token });
+          closed = true;
         }
       });
     }

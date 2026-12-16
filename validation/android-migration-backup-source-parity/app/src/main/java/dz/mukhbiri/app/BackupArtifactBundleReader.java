@@ -62,15 +62,20 @@ final class BackupArtifactBundleReader {
                                      String bundleName, SecretKey key, BundleIo io)
             throws IOException {
         if (lock == null) throw new IllegalArgumentException("backup directory lock is required");
-        lock.assertCurrent();
-        int pinnedDirectoryFd = lock.directoryFd();
-        byte[] snapshot = readSourceSnapshot(pinnedDirectoryFd, bundleName, key, io);
-        try {
+        // Keep the lock object's monitor for the complete descriptor lifetime.
+        // close() is synchronized on the same object, so another thread cannot
+        // release/recycle either descriptor while native relative reads run.
+        synchronized (lock) {
             lock.assertCurrent();
-            return snapshot;
-        } catch (IOException stale) {
-            Arrays.fill(snapshot, (byte) 0);
-            throw new IOException("backup directory lock became stale during restore read", stale);
+            int pinnedDirectoryFd = lock.directoryFd();
+            byte[] snapshot = readSourceSnapshot(pinnedDirectoryFd, bundleName, key, io);
+            try {
+                lock.assertCurrent();
+                return snapshot;
+            } catch (IOException stale) {
+                Arrays.fill(snapshot, (byte) 0);
+                throw new IOException("backup directory lock became stale during restore read", stale);
+            }
         }
     }
 

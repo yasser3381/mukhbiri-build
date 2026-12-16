@@ -3083,3 +3083,23 @@
 - لم يتغير التطبيق الخاص أو الإنتاج، ولم يتغير `integrationEnabled=false`. لم يتم توصيل أو تفعيل migration.
 - لا يُعتبر نجاح Debug/Release compile أو bridge/lock instrumentation دليلاً على أن backup publisher الخاص يعمل؛ اختبار النشر exact-source ما زال حاجزاً فاشلاً.
 - فرع التحقق العام بعد تحديث المذكرة: سيُثبت commit المذكرة في سجل GitHub. رابط Run 108: https://github.com/yasser3381/mukhbiri-build/actions/runs/49852813513
+
+
+## القسم 250 — تصنيف حزم النسخ الاحتياطي على API 24 وAPI 35 (16 ديسمبر 2026)
+
+### 250.1 التغيير في harness
+- في فرع التحقق العام فقط، تم تعديل `BackupArtifactStatusClassifier.java` ليتعرف على artifacts ذات اللاحقة `.bundle` إلى جانب `.mgbak` و`.tmp`.
+- لا تُقبل الحزمة لمجرد وجود مجلد أو علامة COMPLETE. يتطلب المسار اسم bundle مطابقاً للنمط `daily-report-migration-<32 hex>.bundle`، وفتح مجلد الحزمة نسبياً إلى واصف مجلد النسخ المثبت، ووجود `payload.bin` و`COMPLETE` فقط، وقراءة الملفين عبر عمليات descriptor-relative، والتحقق من marker مقابل operationId والبايتات، ثم تمرير payload إلى `BackupArtifactVerifier` للتحقق من صلاحية النسخة المشفرة.
+- الملفات المؤقتة، الحزم غير المكتملة، الحزم الإضافية/غير المطابقة، marker غير الصحيح، payload المعدل، فشل القراءة أو التحقق، أو فشل إغلاق واصف مجلد الحزمة تؤدي إلى `RECOVERY_REQUIRED`؛ ولا تُعامل الحزمة كنسخة قابلة للاستعادة.
+- أضيف اختبار instrumentation يثبت الحالات الثلاث: bundle بلا COMPLETE => `RECOVERY_REQUIRED`؛ bundle مكتملة وصالحة => `BACKUPS_PRESENT`؛ تعديل payload بعد إنشاء COMPLETE => `RECOVERY_REQUIRED`.
+- هذه إضافة في مرشح التصنيف داخل harness وليست تكاملاً مع التطبيق الخاص، ولا تثبت بعد أن restore UI/engine يستخدم هذا المصنف.
+
+### 250.2 نتائج التحقق
+- Android API 24: [Run 49872033738](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872033738) — `BUILD SUCCESSFUL`، `OK (37 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- Android API 35: [Run 49872072624](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872072624) — المحاولة الأولى تعثرت بسبب بيئة المحاكي/خدمة Package Manager، ثم أُعيد تشغيل المهمة الفاشلة وحدها. المحاولة الثانية نجحت: `BUILD SUCCESSFUL`، `OK (37 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- لم تُعَد مهمة API24 بعد نجاحها. إعادة التشغيل اقتصرت على job API35 الفاشل.
+
+### 250.3 حدود النتيجة وما بقي
+- النتائج تثبت تصنيف candidate bundles في Android harness على API 24 وAPI 35 فقط. لا تثبت أن مسار الاستعادة الفعلي أو واجهة التطبيق تستدعي هذا المصنف، ولا تثبت نشر bundle ذرياً أو تكاملها مع migration transaction.
+- فشل `Os.link` في exact-source plugin الخاص ما زال حاجزاً مستقلاً وموثقاً في القسم 249؛ لم يُصلح هذا التغيير ذلك المسار.
+- لم يتغير مستودع التطبيق الخاص أو الإنتاج، ولم يُفعّل `integrationEnabled` أو migration، ولم يتم دمج أو إصدار أو نشر أي نسخة.

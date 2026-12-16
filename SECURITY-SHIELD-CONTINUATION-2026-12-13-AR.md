@@ -2712,3 +2712,24 @@
 - تشغيل توافق renameat2 API28 الخاص بالـ commit السابق ما زال قيد التنفيذ: [Run 49681867530](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867530). لم يُعلن نجاحه بعد.
 - لا نعيد اختبارات 30/30 التي نجحت على API24 وAPI35 للـ commit السابق، ولا نعتبرها بديلاً عن اختبارات 32 الجديدة.
 - ما زالت هذه مكونات تحقق مرشحة في harness، وليست ربطاً إنتاجياً أو دليلاً على اكتمال الترحيل. لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر.
+
+## القسم 225 — ربط الناشر ودفتر الأجيال بالقفل ومقبض الدليل نفسه
+
+- أضيف publishUnderLock() إلى ExclusiveCreatePublisherCandidate بحيث يستخدم descriptor الذي يملكه DirectoryFlockLockCandidate دون إعادة فتح مسار الدليل أو إغلاق descriptor الخاص بالقفل. وربط DurableGenerationLedgerCandidate بالمقبض نفسه.
+- أضيف اختبار استبدال مسار المجلد أثناء تثبيت descriptor. يثبت أن الناشر ودفتر الأجيال يتعاملان مع inode الأصلي المثبت، وليس مع مجلد بديل ظهر عند المسار القديم. هذه النتيجة لا تثبت وحدها منع عملية خارجية من فتح المجلد البديل وأخذ قفل مستقل على inode آخر.
+- تشغيلات النسخة السابقة ذات 33 اختباراً:
+  - API24 [Run 49687872209](https://github.com/yasser3381/mukhbiri-build/actions/runs/49687872209) — نجاح، 33 اختباراً.
+  - API35 [Run 49687872199](https://github.com/yasser3381/mukhbiri-build/actions/runs/49687872199) — نجاح، 33 اختباراً.
+  - Exclusive-create API24 [Run 49687872165](https://github.com/yasser3381/mukhbiri-build/actions/runs/49687872165) — نجاح، 3 اختبارات.
+- هذه الاختبارات تغطي descriptor مشتركاً في harness فقط؛ لا تثبت بعد إغلاق split-lock في مواجهة كل العمليات الخارجية أو ذرية ترحيل البيانات الفعلية.
+
+## القسم 226 — قفل المجلد الأب والتحقق من هوية مسار مجلد النسخ
+
+- لمعالجة split-lock، أضيف قفل flock على inode المجلد الأب الموثوق، ثم يفتح مجلد النسخ نسبةً إلى descriptor الأب بواسطة openat. يحتفظ المرشح بمقبضي الأب والابن طوال العملية، ويقارن fstat(childFd) مع fstatat(parentFd, childName, AT_SYMLINK_NOFOLLOW) قبل النشر والالتزام. إذا لم يعد المسار يشير إلى inode المثبت، تُرفض العملية.
+- أضيف اختبار parentDirectoryFlockSerializesIndependentChildLockOpens للتحقق من أن عمليتي فتح مستقلتين للمجلد نفسه تتسلسلان على قفل المجلد الأب.
+- التغيير في فرع التحقق العام فقط، وآخر commit هو 05346342e7705f90bb092875aebb7cb43a87a1b9. سبق أن فشل تشغيل API24 وAPI35 على commit b5031996a5f9cf3edec2bff3f58492be410141b3 في مرحلة Java compilation بسبب إعادة استخدام اسم المتغير parent لنوعين مختلفين (File وdescriptor int). هذا خطأ compile في التعديل، وليس فشل اختبار runtime.
+- أُعيدت كتابة معالجة المقبضين بأسماء منفصلة parentPath وparentFd في commit 120ec3f7eabdf3545b50e76d0e63bf4a732c1443، ثم أضيف اختبار التنافس في commit 05346342e7705f90bb092875aebb7cb43a87a1b9.
+- لم يظهر حتى الآن أي GitHub Actions run مرتبط بالـ HEAD الحالي 05346342e7705f90bb092875aebb7cb43a87a1b9؛ لذلك لا توجد نتيجة بناء أو اختبار صالحة لاعتماد إصلاح compilation أو اختبار القفل الجديد. لا نعيد تشغيلات commits القديمة لأنها لا تحتوي الإصلاح الحالي.
+- الخطوة التالية: تشغيل workflow على HEAD الحالي، والتأكد من نجاح Java/JNI compilation ثم BUILD SUCCESSFUL ونتائج JUnit وعلامة PASS على API24 وAPI35. بعد ذلك فقط نراجع سلوك التنافس والاستبدال من سجلات الاختبار.
+- حدود باقية: قفل المجلد الأب يفترض أن parent path نفسه موثوق وثابت داخل app-private storage. كما أن فحص هوية المسار قبل كل عملية لا يحول بحد ذاته تسلسلاً متعدد الاستدعاءات إلى معاملة ذرية أمام خصم قادر على تعديل المجلد الأب. لا يزال مطلوباً اختبار crash boundaries وربط القفل والناشر والدفتر بمسار migration فعلي قبل أي تكامل إنتاجي.
+- لا تعديل للمستودع الخاص أو التطبيق الإنتاجي، ولا تفعيل integrationEnabled أو migration، ولا دمج أو نشر.

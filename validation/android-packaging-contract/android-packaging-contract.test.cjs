@@ -36,7 +36,7 @@ test('post-sync registers the backup plugin but not the native lock plugin', () 
 test('Android preview workflow is manual-only and gated to the legacy security branch', () => {
   const source = excerpts('.github/workflows/preview-build.yml');
   assert.match(source, /workflow_dispatch:/);
-  assert.match(source, new RegExp("github\\\\.ref == 'refs/heads/" + securityBranch + "'"));
+  assert.ok(source.includes("github.ref == 'refs/heads/" + securityBranch + "'"));
   assert.ok(source.indexOf('npm run prepare-www') < source.indexOf('npx cap add android'));
   assert.ok(source.indexOf('npx cap add android') < source.indexOf('npx cap sync android'));
   assert.ok(source.indexOf('npx cap sync android') < source.indexOf('./gradlew --no-daemon assembleDebug assembleDebugAndroidTest'));
@@ -46,7 +46,7 @@ test('Android preview workflow is manual-only and gated to the legacy security b
 test('Android test workflow push and job condition exclude the current feature branch', () => {
   const source = excerpts('.github/workflows/test-pr.yml');
   assert.match(source, new RegExp(securityBranch));
-  assert.match(source, new RegExp("github\\\\.ref == 'refs/heads/" + securityBranch + "'"));
+  assert.ok(source.includes("github.ref == 'refs/heads/" + securityBranch + "'"));
   assert.match(source, /npm run prepare-www/);
   assert.match(source, /cap add android/);
   assert.match(source, /cap sync android/);

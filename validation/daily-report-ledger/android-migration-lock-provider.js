@@ -21,6 +21,16 @@ function createAndroidMigrationLockProvider(nativePlugin) {
       }
       let closed = false;
       return Object.freeze({
+        // Native backup adapters can forward this opaque token to the backup plugin,
+        // allowing it to validate/reuse the same lock instead of opening a second flock.
+        getNativeToken() {
+          if (closed) {
+            const error = new Error('Android migration lock handle is closed.');
+            error.code = 'PERSISTENCE_LOCK_CLOSED';
+            throw error;
+          }
+          return token;
+        },
         async assertCurrent() {
           if (closed) {
             const error = new Error('Android migration lock handle is closed.');

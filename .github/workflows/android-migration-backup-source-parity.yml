@@ -19,6 +19,7 @@ on:
       - "validation/android-migration-backup-source-parity/build.gradle"
       - "validation/android-migration-backup-source-parity/settings.gradle"
       - "validation/android-migration-backup-source-parity/app/src/main/AndroidManifest.xml"
+      - ".github/workflows/android-migration-backup-source-parity.yml"
 
 permissions:
   contents: read

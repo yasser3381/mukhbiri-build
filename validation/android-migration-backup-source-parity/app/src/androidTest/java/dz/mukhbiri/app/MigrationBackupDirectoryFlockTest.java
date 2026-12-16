@@ -75,4 +75,30 @@ public final class MigrationBackupDirectoryFlockTest {
             parent.delete();
         }
     }
+    @Test
+    public void pinnedParentIdentityRejectsParentPathReplacement() throws Exception {
+        File files = InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir();
+        File parent = new File(files, "directory-flock-parent-" + UUID.randomUUID().toString().replace("-", ""));
+        assertTrue(parent.mkdir());
+        File child = new File(parent, "backup-root");
+        assertTrue(child.mkdir());
+        DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(child);
+        File movedParent = new File(files, parent.getName() + "-old");
+        try {
+            lock.assertCurrent();
+            assertTrue("move original parent", parent.renameTo(movedParent));
+            assertTrue("install replacement parent", parent.mkdir());
+            assertTrue("install replacement child", new File(parent, "backup-root").mkdir());
+            boolean rejected = false;
+            try { lock.assertCurrent(); } catch (java.io.IOException expected) { rejected = true; }
+            assertTrue("replacement parent pathname must not pass pinned inode validation", rejected);
+        } finally {
+            lock.close();
+            new File(parent, "backup-root").delete();
+            parent.delete();
+            new File(movedParent, "backup-root").delete();
+            movedParent.delete();
+        }
+    }
+
 }

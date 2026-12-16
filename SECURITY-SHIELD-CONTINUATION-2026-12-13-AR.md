@@ -3143,3 +3143,31 @@
 - ما زالت هناك حالات إضافية ينبغي تغطيتها قبل اعتبار القارئ مكتملاً: marker مزور/operationId غير مطابق صراحةً، مفتاح غير متاح، payload مبتور، symlink/non-regular في موضعي `payload.bin` و`COMPLETE` مباشرةً، وفشل close/read مع حقن أخطاء. كما ينبغي مراجعة lifetime عقد plaintext لمنع احتفاظ المستهلك بالبيانات بعد انتهاء الحاجة.
 - الخطوة التالية: توسيع اختبارات الفشل والحدود المذكورة، ثم تصميم عقد تسليم آمن بين restore candidate وطبقة preview فقط؛ لا persistence writes ولا commit ضمن قارئ الاستعادة.
 - لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`. لا تفعيل للاستعادة أو migration، ولا دمج أو إصدار أو نشر.
+
+
+## القسم 253 — توسيع اختبارات قارئ bundle والتحقق على API 24/35 (16 ديسمبر 2026)
+
+### 253.1 الاختبارات الإضافية
+- أضيفت خمس حالات instrumentation إلى `BackupArtifactStatusClassifierTest`:
+  1. رفض COMPLETE marker يحمل operationId مزوراً لا يطابق اسم الحزمة.
+  2. رفض مفتاح AES غير صحيح، ورفض المفتاح غير المتاح.
+  3. رفض payload مبتور.
+  4. رفض symlink في موضع `payload.bin`.
+  5. رفض symlink في موضع `COMPLETE`.
+- أصبح عدد حالات مجموعة `BackupArtifactStatusClassifierTest` المطلوبة 47؛ ويشترط script النجاح ظهور `OK (47 tests)` ورمز خروج instrumentation صفر قبل طباعة PASS، فلا يكفي نجاح job دون تحقق العدد.
+
+### 253.2 نتائج GitHub Actions
+- commit المختبر: `70b11d8399636347ff2fb3da8c502685c1824b3e`.
+- Android API 24: [Run 49887459464](https://github.com/yasser3381/mukhbiri-build/actions/runs/49887459464) — workflow وjob وCompile وInstrumentation كلها `success`; script يتحقق من `OK (47 tests)` ثم يطبع `BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- Android API 35: [Run 49887459479](https://github.com/yasser3381/mukhbiri-build/actions/runs/49887459479) — workflow وjob وCompile وInstrumentation كلها `success`; script يتحقق من `OK (47 tests)` ثم يطبع `BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- لا حاجة إلى إعادة هذين التشغيلين على commit نفسه.
+
+### 253.3 مراجعة lifetime البيانات وحدود القارئ
+- تمت مراجعة `restoreSourceSnapshot(...)`: يتم تصفير byte arrays المؤقتة للـplaintext والـsource عند الفشل، وتنتقل ملكية source byte array إلى المستدعي عند النجاح. كما يصفر قارئ bundle الـpayload والـmarker، ويصفر الناتج إذا فشل إغلاق واصف مجلد الحزمة.
+- تبقى نسخة نصية immutable من plaintext داخل Java heap أثناء strict UTF-8 decoding وJSON parsing، كما تنشئ JSONObject/String نسخة من `sourceText`. لا يمكن ضمان محو هذه الكائنات النصية من الذاكرة يدوياً؛ لذلك لا نوثق هذا المسار على أنه يحقق secure erasure كامل للـplaintext. يجب أن يبقى نطاق lifetime محدوداً، وألا يحتفظ المستدعي بالـbyte[] بعد انتهاء الحاجة وأن يصفرها.
+- القارئ لا يفرض القفل بنفسه؛ عقده يفترض أن المستدعي يحمل القفل المشترك الذي يحمي كل الكتّاب. كما لم يثبت حتى الآن حقن فشل read/close في عمليات native لهذا القارئ. هذان قيدان مستقلان يجب ألا يُغطيا بنتيجة 47/47.
+- النتيجة تثبت candidate في harness على محاكيي API24 وAPI35 فقط. لا تثبت توصيله بتطبيق Android الفعلي أو UI أو persistence أو migration، ولا تثبت Windows integration.
+
+### 253.4 حالة التطبيق وحدود التغيير
+- لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`. لم يتم تفعيل restore أو migration، ولم تجر كتابة إلى persistence، ولم يتم دمج أو إصدار أو نشر نسخة.
+- HEAD فرع التحقق عند هذا التوثيق: `70b11d8399636347ff2fb3da8c502685c1824b3e`.

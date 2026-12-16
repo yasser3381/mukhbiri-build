@@ -13,8 +13,13 @@ permissions:
 
 jobs:
   app-private-hard-link:
+    name: App-private hard-link probe (API ${{ matrix.api-level }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 35]
     steps:
       - name: Check out isolated validation repository
         uses: actions/checkout@v4
@@ -60,19 +65,24 @@ jobs:
       - name: Compile diagnostic instrumentation
         working-directory: validation/android-migration-backup-source-parity
         run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebugAndroidTest
-      - name: Probe app-private hard-link capability on Android API 28
+      - name: Enable KVM when available or select supported TCG fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+              echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+      - name: Probe app-private hard-link capability on Android API ${{ matrix.api-level }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 28
-          arch: x86_64
-          target: google_apis
-          emulator-boot-timeout: 1800
-          script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#diagnoseAppPrivateHardLinkCapability' :app:connectedDebugAndroidTest
-      - name: Probe app-private hard-link capability on Android API 35
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
           emulator-boot-timeout: 1800

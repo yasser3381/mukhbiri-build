@@ -50,7 +50,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platforms;android-24"
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platforms;android-24" "ndk;26.1.10909125"
       - name: Configure Google-hosted Maven Central mirror
         shell: bash
         run: |

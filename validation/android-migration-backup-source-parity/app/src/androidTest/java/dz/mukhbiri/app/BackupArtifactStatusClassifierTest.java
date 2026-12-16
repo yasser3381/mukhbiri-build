@@ -1581,7 +1581,7 @@ public final class BackupArtifactStatusClassifierTest {
             }
             assertEquals("close must block on the reader-held lock monitor",
                 Thread.State.BLOCKED, closeThread.getState());
-            assertFalse("close must not finish while guarded read is active", closeFinished.getCount() == 0);
+            assertEquals("close must not finish while guarded read is active", 1L, closeFinished.getCount());
             allowPayloadRead.countDown();
             readerThread.join(5000);
             closeThread.join(5000);

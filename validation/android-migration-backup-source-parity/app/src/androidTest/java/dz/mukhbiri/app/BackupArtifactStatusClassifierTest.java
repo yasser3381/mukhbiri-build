@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import android.system.Os;
+import android.system.OsConstants;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -1329,6 +1331,97 @@ public final class BackupArtifactStatusClassifierTest {
                 BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
                 fail("COMPLETE symlink must not be followed");
             } catch (Exception expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+
+    @Test
+    public void bundleReaderClosesDescriptorWhenPayloadReadFails() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        final AtomicInteger closeCalls = new AtomicInteger();
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            final int pinnedParentFd = parentFd;
+            BackupArtifactBundleReader.BundleIo io = new BackupArtifactBundleReader.BundleIo() {
+                @Override public int openDirectoryAt(int parent, String child) {
+                    assertEquals(pinnedParentFd, parent);
+                    return NativeRenameNoReplace.openDirectoryAt(parent, child);
+                }
+                @Override public int closeDirectory(int fd) {
+                    closeCalls.incrementAndGet();
+                    return NativeRenameNoReplace.closeDirectory(fd);
+                }
+                @Override public boolean isDirectoryAtCurrent(int parent, int child, String childName)
+                        throws java.io.IOException {
+                    return NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, childName);
+                }
+                @Override public String[] listDirectory(int fd) throws java.io.IOException {
+                    return NativeRenameNoReplace.listDirectory(fd);
+                }
+                @Override public byte[] readFileAt(int fd, String childName, int maxBytes)
+                        throws java.io.IOException {
+                    if ("payload.bin".equals(childName)) {
+                        throw new java.io.IOException("injected payload read failure");
+                    }
+                    return NativeRenameNoReplace.readFileAt(fd, childName, maxBytes);
+                }
+            };
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY, io);
+                fail("payload read failure must reject restore");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("injected payload read failure"));
+            }
+            assertEquals("bundle descriptor must be closed after read failure", 1, closeCalls.get());
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsSnapshotWhenBundleDescriptorCloseFails() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        final AtomicInteger closeCalls = new AtomicInteger();
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            BackupArtifactBundleReader.BundleIo io = new BackupArtifactBundleReader.BundleIo() {
+                @Override public int openDirectoryAt(int parent, String child) {
+                    return NativeRenameNoReplace.openDirectoryAt(parent, child);
+                }
+                @Override public int closeDirectory(int fd) {
+                    closeCalls.incrementAndGet();
+                    int actual = NativeRenameNoReplace.closeDirectory(fd);
+                    return actual == 0 ? OsConstants.EIO : actual;
+                }
+                @Override public boolean isDirectoryAtCurrent(int parent, int child, String childName)
+                        throws java.io.IOException {
+                    return NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, childName);
+                }
+                @Override public String[] listDirectory(int fd) throws java.io.IOException {
+                    return NativeRenameNoReplace.listDirectory(fd);
+                }
+                @Override public byte[] readFileAt(int fd, String childName, int maxBytes)
+                        throws java.io.IOException {
+                    return NativeRenameNoReplace.readFileAt(fd, childName, maxBytes);
+                }
+            };
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY, io);
+                fail("descriptor close failure must reject restored snapshot");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("cannot close backup bundle directory"));
+            }
+            assertEquals("bundle descriptor close must be attempted once", 1, closeCalls.get());
         } finally {
             if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
             removeTree(dir);

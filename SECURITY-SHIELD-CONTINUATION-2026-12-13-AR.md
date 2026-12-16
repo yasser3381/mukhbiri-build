@@ -3305,3 +3305,22 @@
 
 ### 258.4 الخطوة التالية
 - بناء نقطة خدمة/registry مشتركة داخل Android build واحد: lock plugin ينشئ المقبض ويحتفظ بالرمز؛ backup plugin يستقبل الرمز ويستدعي assert على المقبض نفسه قبل/بعد القراءة أو الكتابة؛ وpersistence adapter يستعمل القفل ذاته. تُختبر حالات الرمز المفقود/المزور/المنتهي، استدعاء backup تحت lock قائم دون deadlock، وفقد هوية المجلد أثناء العملية.
+
+
+## القسم 259 — قفل موحّد لعمليات إضافة النسخ الاحتياطي في Android harness (16 ديسمبر 2026)
+
+### 259.1 ما تغير في مشروع التحقق
+- في مشروع `android-migration-backup-source-parity` جرى جعل `MukhbiriMigrationBackupLockPlugin` يحتفظ بسجل static للرموز والمقابض الأصلية، مع نقطة تحقق داخلية `requireLock(token)`.
+- أصبحت عمليات `status` و`write` و`read` في نسخة harness المعدلة من `MukhbiriMigrationBackupPlugin` تشترط `lockToken`. كل عملية تحتفظ بمراقب مقبض القفل طوال المقطع الحرج، تتحقق من `assertCurrent()` قبل العمل وبعده، بينما ينتظر `releaseLock` انتهاء المقطع الحرج قبل إغلاق المقبض. هذا يمنع إغلاق القفل بالتزامن مع قراءة/كتابة نشطة في هذا الاختبار المرشح.
+- سجلت `MigrationLockBridgeTestActivity` الإضافتين معاً في Capacitor test host. اختبار الجسر الجديد يتحقق من رفض `status()` بلا رمز، وقبول `status({lockToken})` باستخدام الرمز الذي أصدره lock plugin، مع بقاء `integrationEnabled=false`، ثم يختبر التحرير بعد انتهاء جلسة المالك.
+- حفظت النسخة الأصلية المطابقة للملف الخاص كـ snapshot مستقل في `source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot`، وتحقق script من Git blob SHA الأصلي `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`. الملف النشط في هذا المشروع أصبح صراحةً نسخة integration candidate معدلة؛ لا يُدّعى أنه مطابق للمصدر الخاص. المستودع الخاص لم يُعدّل.
+
+### 259.2 التزامات وحدود الإثبات
+- commit مرشح التكامل: `52c35513527ff1dac477c493aeeb462cbddae61a`.
+- commit حفظ snapshot وتحديث وصف المشروع وworkflow: `70de8c7e394ff8f409526ef865545084b09ce538`.
+- التشغيل الأول [49909556398](https://github.com/yasser3381/mukhbiri-build/actions/runs/49909556398) فشل عند فحص snapshot لأن الملف النشط عُدّل مع بقاء الفاحص يطالبه بمطابقة SHA الأصلي. عولج ذلك بحفظ المصدر الأصلي مستقلاً وتعديل الفاحص ليقارن snapshot لا candidate؛ لا يُخفى هذا الفشل الأول.
+- التشغيل المصحح [49909921307](https://github.com/yasser3381/mukhbiri-build/actions/runs/49909921307) على commit `70de8c7e394ff8f409526ef865545084b09ce538` بدأ، وما زال قيد التنفيذ عند آخر تحقق؛ لا توجد نتيجة نجاح بعد.
+- هذا إثبات داخل test BridgeActivity فقط. لم يثبت بعد أن جميع كتاب persistence في Android تستخدم نفس القفل، ولا أن الإنتاج يسجل الإضافتين، ولا أن Windows مربوط به. `integrationEnabled=false`، ولا يوجد ترحيل أو كتابة بيانات مستخدم أو إصدار.
+
+### 259.3 الخطوة التالية
+- انتظار نتيجة workflow المصحح. إذا نجح، توسيع اختبار الجسر ليغطي منع `write/read` بلا lock token، وتنافس عمليتين مستقلتين على القفل نفسه، والتحقق من أن release ينتظر العملية النشطة. بعد ذلك فقط يُدرس ربط persistence adapter في نفس Android build؛ لا تُكرر مجموعات الاختبارات القديمة على commit غير متغير.

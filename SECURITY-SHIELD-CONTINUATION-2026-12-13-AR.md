@@ -2762,3 +2762,14 @@
   - API35 [Run 49694055870](https://github.com/yasser3381/mukhbiri-build/actions/runs/49694055870)، job `153074738220`: setup اكتمل، ومرحلة compile classifier instrumentation قيد التنفيذ عند كتابة هذا الملحق.
 - لا تعتمد نتيجة هذا التعديل قبل ظهور `BUILD SUCCESSFUL` و`OK (35 tests)` وعلامة PASS على المنصتين. التشغيلان يخصان commits تتضمن كامل تعديلات المصدر والاختبار؛ API24 على commit `24378b19e6a9e5eb8222e720ecef247fcb269092`، وAPI35 على commit `b9239c497bad5bbf0a8e48281e193531f88525ae`.
 - لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار أو نشر. ما زالت هذه بوابة تحقق في harness وليست تكاملاً إنتاجياً.
+
+
+### ملحق القسم 227.1 — تصحيح تأكيد الاختبار واعتماد 35 اختباراً على API24 وAPI35
+
+- فشل تشغيل commit `128d3af4d2123252ac62a63642c7ff676e1e8dff` على API24 وAPI35 داخل الاختبار `generationGateRejectsMismatchedDurableDirectoryLock`. أظهر سجل الاختبار أن السلوك الأمني المتوقع كان صحيحاً: البوابة رفضت القفل غير المطابق، لكن assertion بحث عن النص `same directory lock` بينما رسالة الاستثناء الفعلية تقول `exact directory lock instance`. كان هذا فشل assertion في الاختبار، لا فشلاً في رفض القفل المختلف.
+- صُحح نص assertion وحده في commit `f5b5a50a9f842ad0fbd51e7db09f7ff5a80419a0`، دون تغيير منطق القفل أو دفتر الأجيال.
+- اكتمل CI على هذا commit بنجاح:
+  - API24 [Run 49750752211](https://github.com/yasser3381/mukhbiri-build/actions/runs/49750752211): `BUILD SUCCESSFUL`، `OK (35 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - API35 [Run 49750752230](https://github.com/yasser3381/mukhbiri-build/actions/runs/49750752230): `BUILD SUCCESSFUL`، `OK (35 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- بذلك يعتمد اختبار مطابقة هوية القفل ورفض mismatch ضمن مرشح harness على API24 وAPI35. لا نعيد تشغيل الاختبارات ذاتها على commit نفسه.
+- لا تزال النتيجة لا تثبت معاملة ترحيل فعلية أو crash consistency أو تكامل Android/Windows. لم يتغير المستودع الخاص، وما زال `integrationEnabled=false`، ولا دمج أو إصدار أو نشر.

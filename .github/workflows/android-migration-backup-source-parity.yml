@@ -19,6 +19,9 @@ on:
       - "validation/android-migration-backup-source-parity/build.gradle"
       - "validation/android-migration-backup-source-parity/settings.gradle"
       - "validation/android-migration-backup-source-parity/app/src/main/AndroidManifest.xml"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MigrationLockBridgeTestActivity.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/assets/public/index.html"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationLockCapacitorBridgeTest.java"
       - ".github/workflows/android-migration-backup-source-parity.yml"
 
 permissions:
@@ -125,6 +128,16 @@ jobs:
           else
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
+      - name: Run registered Capacitor lock bridge instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationLockCapacitorBridgeTest :app:connectedDebugAndroidTest
+
       - name: Run isolated Android directory-lock instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         with:

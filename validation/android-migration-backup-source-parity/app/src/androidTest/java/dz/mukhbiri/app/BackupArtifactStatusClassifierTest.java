@@ -1438,7 +1438,7 @@ public final class BackupArtifactStatusClassifierTest {
             String name = createReaderBundle(dir, OPERATION_ID, true);
             lock = DirectoryFlockLockCandidate.acquire(dir);
             restored = BackupArtifactBundleReader.readSourceSnapshot(lock, name, TEST_KEY);
-            assertArrayEquals(("{" + (char) 34 + "settings" + (char) 34 + ":{}," + (char) 34 + "reference" + (char) 34 + ":{}}")
+            assertArrayEquals(("{" + (char) 34 + "settings" + (char) 34 + ":{}," + (char) 34 + "reference" + (char) 34 + ":{}}").getBytes(StandardCharsets.UTF_8), restored);
         } finally {
             if (restored != null) Arrays.fill(restored, (byte) 0);
             if (lock != null) lock.close();
@@ -1596,8 +1596,7 @@ public final class BackupArtifactStatusClassifierTest {
                 throw new AssertionError("lock close failed after guarded read", closeFailure.get());
             }
             assertNotNull("verified source snapshot must be returned", restored.get());
-            assertArrayEquals("{\\"settings\\":{},\\"reference\\":{}}"
-                .getBytes(StandardCharsets.UTF_8), restored.get());
+            assertArrayEquals(("{" + (char) 34 + "settings" + (char) 34 + ":{}," + (char) 34 + "reference" + (char) 34 + ":{}}").getBytes(StandardCharsets.UTF_8), restored.get());
         } finally {
             allowPayloadRead.countDown();
             if (readerThread != null) readerThread.join(5000);

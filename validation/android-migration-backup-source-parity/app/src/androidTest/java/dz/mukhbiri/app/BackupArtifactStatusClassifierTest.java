@@ -1504,6 +1504,7 @@ public final class BackupArtifactStatusClassifierTest {
         DirectoryFlockLockCandidate lock = null;
         final CountDownLatch payloadReadEntered = new CountDownLatch(1);
         final CountDownLatch allowPayloadRead = new CountDownLatch(1);
+        final CountDownLatch closeStarted = new CountDownLatch(1);
         final CountDownLatch closeFinished = new CountDownLatch(1);
         final AtomicReference<byte[]> restored = new AtomicReference<>();
         final AtomicReference<Throwable> readerFailure = new AtomicReference<>();
@@ -1560,6 +1561,7 @@ public final class BackupArtifactStatusClassifierTest {
 
             closeThread = new Thread(new Runnable() {
                 @Override public void run() {
+                    closeStarted.countDown();
                     try {
                         heldLock.close();
                     } catch (Throwable error) {
@@ -1571,8 +1573,15 @@ public final class BackupArtifactStatusClassifierTest {
             }, "directory-lock-close-test");
             closeThread.start();
 
-            assertFalse("close must wait while guarded reader owns lock monitor",
-                closeFinished.await(150, TimeUnit.MILLISECONDS));
+            assertTrue("close thread must start", closeStarted.await(5, TimeUnit.SECONDS));
+            long blockedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (closeThread.getState() != Thread.State.BLOCKED
+                    && System.nanoTime() < blockedDeadline) {
+                Thread.sleep(10);
+            }
+            assertEquals("close must block on the reader-held lock monitor",
+                Thread.State.BLOCKED, closeThread.getState());
+            assertFalse("close must not finish while guarded read is active", closeFinished.getCount() == 0);
             allowPayloadRead.countDown();
             readerThread.join(5000);
             closeThread.join(5000);

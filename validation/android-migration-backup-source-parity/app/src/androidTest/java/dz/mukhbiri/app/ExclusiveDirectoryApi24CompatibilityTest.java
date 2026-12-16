@@ -18,6 +18,7 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.util.Arrays;
 import java.util.UUID;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -92,9 +93,10 @@ public final class ExclusiveDirectoryApi24CompatibilityTest {
             assertEquals("duplicate completion marker must fail EEXIST", 17,
                     NativeRenameNoReplace.createAndSyncTracked(childFd, "COMPLETE", new byte[] { 2 })[0]);
 
+            String incompleteName = "daily-report-migration-" + operationId + ".bundle";
             assertEquals("claim an interrupted/incomplete bundle", 0,
-                    NativeRenameNoReplace.mkdirAt(rootFd, "incomplete.bundle", 0700));
-            incompleteFd = NativeRenameNoReplace.openDirectory(new File(root, "incomplete.bundle"));
+                    NativeRenameNoReplace.mkdirAt(rootFd, incompleteName, 0700));
+            incompleteFd = NativeRenameNoReplace.openDirectory(new File(root, incompleteName));
             assertTrue("open incomplete bundle errno=" + (-incompleteFd), incompleteFd >= 0);
             int[] incompletePayload = NativeRenameNoReplace.createAndSyncTracked(
                     incompleteFd, "payload.bin", new byte[] { 8, 8, 8 });
@@ -102,7 +104,16 @@ public final class ExclusiveDirectoryApi24CompatibilityTest {
             assertEquals("incomplete payload close", 0, incompletePayload[1]);
             assertEquals("sync incomplete payload", 0, NativeRenameNoReplace.syncDirectory(incompleteFd));
             assertFalse("bundle without COMPLETE marker remains incomplete",
-                    new File(root, "incomplete.bundle/COMPLETE").exists());
+                    new File(root, incompleteName + "/COMPLETE").exists());
+            try {
+                BackupArtifactBundleReader.readSourceSnapshotFromOpenedBundle(
+                        rootFd, incompleteFd, incompleteName,
+                        new SecretKeySpec(new byte[32], "AES"));
+                throw new AssertionError("reader must reject a bundle without COMPLETE");
+            } catch (java.io.IOException expected) {
+                assertTrue("reader must classify missing completion marker as incomplete",
+                        expected.getMessage().contains("incomplete"));
+            }
 
             CountDownLatch ready = new CountDownLatch(2);
             CountDownLatch start = new CountDownLatch(1);
@@ -139,7 +150,7 @@ public final class ExclusiveDirectoryApi24CompatibilityTest {
             if (childFd >= 0) NativeRenameNoReplace.closeDirectory(childFd);
             NativeRenameNoReplace.closeDirectory(rootFd);
             deleteTree(new File(root, "operation.bundle"));
-            deleteTree(new File(root, "incomplete.bundle"));
+            deleteTree(new File(root, "daily-report-migration-0123456789abcdef0123456789abcdef.bundle"));
             deleteTree(new File(root, "racing.bundle"));
             root.delete();
         }

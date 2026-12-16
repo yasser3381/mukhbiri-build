@@ -11,12 +11,14 @@ import java.io.IOException;
 final class DirectoryFlockLockCandidate implements AutoCloseable {
     private int parentFd;
     private int directoryFd;
+    private final String parentPath;
     private final String directoryName;
     private boolean closed;
 
-    private DirectoryFlockLockCandidate(int parentFd, int directoryFd, String directoryName) {
+    private DirectoryFlockLockCandidate(int parentFd, int directoryFd, String parentPath, String directoryName) {
         this.parentFd = parentFd;
         this.directoryFd = directoryFd;
+        this.parentPath = parentPath;
         this.directoryName = directoryName;
     }
 
@@ -24,13 +26,14 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
         if (trustedPrivateDirectory == null || !trustedPrivateDirectory.isDirectory()) {
             throw new IllegalArgumentException("trusted app-private directory is required");
         }
-        File parentPath = trustedPrivateDirectory.getAbsoluteFile().getParentFile();
+        File parentDirectoryPath = trustedPrivateDirectory.getAbsoluteFile().getParentFile();
         String name = trustedPrivateDirectory.getName();
-        if (parentPath == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
+        if (parentDirectoryPath == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
             throw new IllegalArgumentException("trusted directory must have a named parent entry");
         }
 
-        int parentFd = NativeRenameNoReplace.openDirectory(parentPath);
+        String absoluteParentPath = parentDirectoryPath.getAbsolutePath();
+        int parentFd = NativeRenameNoReplace.openDirectory(parentDirectoryPath);
         if (parentFd < 0) throw new IOException("open trusted parent failed with errno=" + (-parentFd));
 
         int lockError = NativeRenameNoReplace.acquireDirectoryFlock(parentFd);
@@ -57,7 +60,7 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
             if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, childFd, name)) {
                 throw new IOException("trusted child directory identity changed during acquisition");
             }
-            return new DirectoryFlockLockCandidate(parentFd, childFd, name);
+            return new DirectoryFlockLockCandidate(parentFd, childFd, absoluteParentPath, name);
         } catch (Throwable error) {
             int childCloseError = NativeRenameNoReplace.closeDirectory(childFd);
             int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(parentFd);
@@ -83,7 +86,8 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
 
     synchronized void assertCurrent() throws IOException {
         ensureOpen();
-        if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, directoryFd, directoryName)) {
+        if (!NativeRenameNoReplace.isDirectoryPathCurrent(parentFd, parentPath)
+                || !NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, directoryFd, directoryName)) {
             throw new IOException("trusted backup directory pathname no longer identifies the locked directory inode");
         }
     }

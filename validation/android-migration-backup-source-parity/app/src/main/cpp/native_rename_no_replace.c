@@ -218,6 +218,60 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectoryAt(
     return fd < 0 ? -saved : fd;
 }
 JNIEXPORT jboolean JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeIsDirectoryPathCurrent(
+        JNIEnv *env, jclass clazz, jint directory_fd, jstring path_value) {
+    (void) clazz;
+    if (path_value == NULL) {
+        throw_io(env, "directory identity path is null", EINVAL);
+        return JNI_FALSE;
+    }
+    const char *path = (*env)->GetStringUTFChars(env, path_value, NULL);
+    if (path == NULL) return JNI_FALSE;
+    if (path[0] != '/') {
+        (*env)->ReleaseStringUTFChars(env, path_value, path);
+        throw_io(env, "directory identity path must be absolute", EINVAL);
+        return JNI_FALSE;
+    }
+    int current_fd = open_directory_nofollow(path);
+    int open_error = current_fd < 0 ? errno : 0;
+    (*env)->ReleaseStringUTFChars(env, path_value, path);
+    if (open_error == ENOENT || open_error == ENOTDIR || open_error == ELOOP) return JNI_FALSE;
+    if (open_error != 0) {
+        throw_io(env, "open current trusted parent directory", open_error);
+        return JNI_FALSE;
+    }
+    struct stat pinned;
+    struct stat current;
+    int error_number = 0;
+    if (fstat_retry(directory_fd, &pinned) < 0 || fstat_retry(current_fd, &current) < 0) {
+        error_number = errno;
+    }
+    int close_result = close(current_fd);
+    int close_error = close_result < 0 ? errno : 0;
+    if (error_number != 0) {
+        if (close_error != 0) {
+            char message[160];
+            (void) snprintf(message, sizeof(message),
+                    "verify parent directory identity failed with errno=%d; close failed with errno=%d",
+                    error_number, close_error);
+            jclass type = (*env)->FindClass(env, "java/io/IOException");
+            if (type != NULL) (*env)->ThrowNew(env, type, message);
+        } else {
+            throw_io(env, "verify parent directory identity", error_number);
+        }
+        return JNI_FALSE;
+    }
+    if (close_error != 0) {
+        throw_io(env, "close current trusted parent directory", close_error);
+        return JNI_FALSE;
+    }
+    if (!S_ISDIR(pinned.st_mode) || !S_ISDIR(current.st_mode)
+            || pinned.st_uid != geteuid() || current.st_uid != geteuid()) return JNI_FALSE;
+    return pinned.st_dev == current.st_dev && pinned.st_ino == current.st_ino
+            ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeIsDirectoryAtCurrent(
         JNIEnv *env, jclass clazz, jint parent_fd, jint child_fd, jstring name_value) {
     (void) clazz;

@@ -795,6 +795,44 @@ public final class BackupArtifactStatusClassifierTest {
     }
 
     @Test
+    public void parentPathReplacementInvalidatesPinnedDirectoryLock() throws Exception {
+        File trustedParent = newDirectory();
+        File backupDirectory = new File(trustedParent, "backup");
+        assertTrue(backupDirectory.mkdir());
+        File movedParent = new File(trustedParent.getParentFile(), trustedParent.getName() + "-moved");
+        File replacementParent = new File(trustedParent.getParentFile(), trustedParent.getName());
+        DirectoryFlockLockCandidate lock = null;
+        try {
+            lock = DirectoryFlockLockCandidate.acquire(backupDirectory);
+            assertTrue("rename original trusted parent", trustedParent.renameTo(movedParent));
+            assertTrue("create replacement trusted parent", replacementParent.mkdir());
+            File replacementBackup = new File(replacementParent, "backup");
+            assertTrue(replacementBackup.mkdir());
+            try {
+                lock.assertCurrent();
+                fail("replaced trusted parent path must invalidate the pinned lock");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+            try {
+                ExclusiveCreatePublisherCandidate.publishUnderLock(lock, OPERATION_ID,
+                    "must-not-publish".getBytes(StandardCharsets.UTF_8));
+                fail("publisher must reject a replaced trusted parent path");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+            assertEquals("no artifact may be published in the pinned old directory",
+                0, NativeRenameNoReplace.listDirectory(lock.directoryFd()).length);
+            assertEquals("no artifact may be published in the replacement directory",
+                0, replacementBackup.list().length);
+        } finally {
+            if (lock != null) lock.close();
+            removeTree(movedParent);
+            removeTree(replacementParent);
+        }
+    }
+
+    @Test
     public void durableLedgerPersistsMonotonicFenceAcrossReopen() throws Exception {
         File dir = newDirectory();
         try {

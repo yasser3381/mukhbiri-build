@@ -74,6 +74,10 @@ final class NativeRenameNoReplace {
         return nativeIsExclusiveLockCurrent(directoryFd, lockFd, lockName);
     }
     private static native boolean nativeIsExclusiveLockCurrent(int directoryFd, int lockFd, String lockName) throws IOException;
+    static boolean isDirectoryPathCurrent(int directoryFd, String absolutePath) throws IOException {
+        return nativeIsDirectoryPathCurrent(directoryFd, absolutePath);
+    }
+    private static native boolean nativeIsDirectoryPathCurrent(int directoryFd, String absolutePath) throws IOException;
     static boolean isDirectoryAtCurrent(int parentFd, int childFd, String name) throws IOException {
         return nativeIsDirectoryAtCurrent(parentFd, childFd, name);
     }

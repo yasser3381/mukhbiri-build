@@ -80,18 +80,25 @@ test('write guard rejects customized MainActivity without overwriting it', () =>
 });
 
 
-test('migration backup instrumentation vector package rewrite currently fails for a normal Java package', () => {
+test('migration backup instrumentation package regex is malformed but current appId happens to match the vector', () => {
   const pkg = snapshot.migrationBackupTestPackageRewrite.expectedAndroidPackageExample;
+  const currentAppId = snapshot.migrationBackupTestPackageRewrite.currentCapacitorConfig.appId;
   const originalVector = snapshot.migrationBackupTestPackageRewrite.inputVectorPackageLine + '\npublic class MigrationBackupStorageTest {}\n';
   const fs = { readFileSync() { return originalVector; } };
   const path = { join(...parts) { return parts.join('/'); } };
   const root = '/isolated/source';
-  const generated = vm.runInNewContext(
-    snapshot.migrationBackupTestPackageRewrite.exactStatement + '\nmigrationBackupStorageTest',
-    { fs, path, root, pkg }
-  );
-  assert.match(generated, /^package dz\.mukhbiri\.app;\n/);
-  assert.doesNotMatch(generated, new RegExp('^package ' + pkg.replaceAll('.', '\\.') + ';'));
+  function runFor(targetPackage) {
+    return vm.runInNewContext(
+      snapshot.migrationBackupTestPackageRewrite.exactStatement + '\nmigrationBackupStorageTest',
+      { fs, path, root, pkg: targetPackage }
+    );
+  }
+  const currentGenerated = runFor(currentAppId);
+  assert.match(currentGenerated, /^package dz\.mukhbiri\.app;\n/);
+  assert.equal(snapshot.migrationBackupTestPackageRewrite.inputVectorPackageLine, 'package ' + currentAppId + ';');
+  const futureGenerated = runFor(pkg);
+  assert.match(futureGenerated, /^package dz\.mukhbiri\.app;\n/);
+  assert.doesNotMatch(futureGenerated, /^package com\.example\.mukhbiri;\n/);
   const corrected = originalVector.replace(/package [\w.]+;/, 'package ' + pkg + ';');
   assert.match(corrected, /^package com\.example\.mukhbiri;\n/);
 });

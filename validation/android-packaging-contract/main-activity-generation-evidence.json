@@ -33,6 +33,11 @@
     "inputVectorGitBlobSha": "6f5a4605aed739531ea8c425ca24b111e50c2922",
     "inputVectorPackageLine": "package dz.mukhbiri.app;",
     "expectedAndroidPackageExample": "com.example.mukhbiri",
-    "finding": "The double-escaped character class in the captured regex does not match ordinary Java package identifiers such as dz.mukhbiri.app; the source package line remains unchanged instead of being rewritten."
+    "finding": "The double-escaped character class is malformed for ordinary Java package identifiers. Under the current configuration the source vector package happens to equal capacitor.config.json appId (dz.mukhbiri.app), so no current package mismatch is demonstrated. If appId changes, the captured replacement leaves the old package unchanged.",
+    "currentCapacitorConfig": {
+      "gitBlobSha": "bf54069321cfe801aea43fb3da7a51fd8e329720",
+      "appId": "dz.mukhbiri.app",
+      "observation": "The current Capacitor appId exactly matches the instrumentation vector's existing package, so the malformed regex does not create a package mismatch under the currently inspected configuration."
+    }
   }
 }

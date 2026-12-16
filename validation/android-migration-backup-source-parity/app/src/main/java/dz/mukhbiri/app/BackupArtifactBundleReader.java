@@ -47,6 +47,33 @@ final class BackupArtifactBundleReader {
 
     private BackupArtifactBundleReader() {}
 
+    /**
+     * Preferred guarded entry point. The directory flock candidate pins the
+     * trusted backup directory and serializes cooperating writers. Revalidate
+     * its pathname identity both before and after reading; discard plaintext
+     * if the directory was replaced during the operation.
+     */
+    static byte[] readSourceSnapshot(DirectoryFlockLockCandidate lock,
+                                     String bundleName, SecretKey key) throws IOException {
+        return readSourceSnapshot(lock, bundleName, key, NATIVE_IO);
+    }
+
+    static byte[] readSourceSnapshot(DirectoryFlockLockCandidate lock,
+                                     String bundleName, SecretKey key, BundleIo io)
+            throws IOException {
+        if (lock == null) throw new IllegalArgumentException("backup directory lock is required");
+        lock.assertCurrent();
+        int pinnedDirectoryFd = lock.directoryFd();
+        byte[] snapshot = readSourceSnapshot(pinnedDirectoryFd, bundleName, key, io);
+        try {
+            lock.assertCurrent();
+            return snapshot;
+        } catch (IOException stale) {
+            Arrays.fill(snapshot, (byte) 0);
+            throw new IOException("backup directory lock became stale during restore read", stale);
+        }
+    }
+
     static byte[] readSourceSnapshot(int parentDirectoryFd, String bundleName,
                                      SecretKey key) throws IOException {
         return readSourceSnapshot(parentDirectoryFd, bundleName, key, NATIVE_IO);

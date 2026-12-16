@@ -193,15 +193,30 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeMkdirAt(
     int result;
     if (!valid_component(name)) {
         result = EINVAL;
-    } else if (mkdirat(dirfd, name, (mode_t) mode) == 0) {
-        result = 0;
     } else {
-        result = errno;
+        int call_result;
+        do { call_result = mkdirat(dirfd, name, (mode_t) mode); }
+        while (call_result < 0 && errno == EINTR);
+        result = call_result == 0 ? 0 : errno;
     }
     (*env)->ReleaseStringUTFChars(env, name_value, name);
     return result;
 }
 
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectoryAt(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring name_value) {
+    (void) clazz;
+    if (name_value == NULL) return -EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return -ENOMEM;
+    int fd = valid_component(name)
+            ? openat_retry(dirfd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC, 0)
+            : (errno = EINVAL, -1);
+    int saved = fd < 0 ? errno : 0;
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    return fd < 0 ? -saved : fd;
+}
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeUnlinkAt(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value) {

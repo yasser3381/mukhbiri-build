@@ -2,29 +2,22 @@ package dz.mukhbiri.app;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Append-only durable generation ledger candidate.
  *
- * Every mutation is a new O_EXCL file created relative to the exact directory
- * descriptor owned by the already-held DirectoryFlockLockCandidate. File
- * contents are fsynced by nativeCreateAndSyncTracked; the directory is fsynced
- * before a fence/commit is reported. No mutable index or replace operation is
- * used. Any malformed, missing, non-contiguous, or conflicting record fails
- * closed. This is a harness candidate, not yet wired to a real migration path.
+ * Each record is an atomically-created empty directory whose canonical name
+ * contains the complete record. mkdirat(O_EXCL semantics) is supported on
+ * API24, unlike renameat2(RENAME_NOREPLACE). The child directory and parent
+ * directory are fsynced before an operation is reported successful.
  */
 final class DurableGenerationLedgerCandidate
         implements MigrationGenerationGateCandidate.GenerationLedger {
     private static final String FENCE_PREFIX = ".mgb-fence-";
     private static final String COMMIT_PREFIX = ".mgb-commit-";
     private static final String SUFFIX = ".rec";
-    private static final int MAX_RECORD_BYTES = 512;
-
     private final DirectoryFlockLockCandidate lock;
 
     DurableGenerationLedgerCandidate(DirectoryFlockLockCandidate lock) {
@@ -41,23 +34,20 @@ final class DurableGenerationLedgerCandidate
         MigrationGenerationGateCandidate.Snapshot snapshot = scanAndSync();
         if (snapshot.lastIssuedFence == Long.MAX_VALUE) throw new IOException("fencing token exhausted");
         long next = snapshot.lastIssuedFence + 1;
-        String name = fenceName(next);
-        byte[] bytes = ("F1\n" + next + "\n").getBytes(StandardCharsets.US_ASCII);
-        createDurable(name, bytes);
+        createDurable(fenceName(next));
         return next;
     }
 
     @Override public synchronized MigrationGenerationGateCandidate.CommitStatus commitIfCurrent(
             long expectedGeneration, long fence, String operationId, String sourceDigest) throws Exception {
-        if (expectedGeneration < 0 || fence < 1 || operationId == null
-                || !operationId.matches("[a-f0-9]{32}") || sourceDigest == null
-                || !sourceDigest.matches("[a-f0-9]{64}")) {
+        if (expectedGeneration < 0 || expectedGeneration == Long.MAX_VALUE || fence < 1
+                || operationId == null || !operationId.matches("[a-f0-9]{32}")
+                || sourceDigest == null || !sourceDigest.matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("invalid durable commit input");
         }
         MigrationGenerationGateCandidate.Snapshot snapshot = scanAndSync();
         Map<Long, FenceRecord> fences = readFences();
         Map<Long, CommitRecord> commits = readCommits(fences);
-
         for (CommitRecord record : commits.values()) {
             if (record.operationId.equals(operationId)) {
                 if (!record.sourceDigest.equals(sourceDigest)) {
@@ -73,11 +63,7 @@ final class DurableGenerationLedgerCandidate
                 || fence != snapshot.lastIssuedFence) {
             return MigrationGenerationGateCandidate.CommitStatus.STALE_FENCE;
         }
-
-        String name = commitName(expectedGeneration + 1);
-        byte[] bytes = ("C1\n" + (expectedGeneration + 1) + "\n" + fence + "\n"
-                + operationId + "\n" + sourceDigest + "\n").getBytes(StandardCharsets.US_ASCII);
-        createDurable(name, bytes);
+        createDurable(commitName(expectedGeneration + 1, fence, operationId, sourceDigest));
         return MigrationGenerationGateCandidate.CommitStatus.COMMITTED;
     }
 
@@ -85,8 +71,7 @@ final class DurableGenerationLedgerCandidate
         lock.assertOpen();
         int fd = lock.directoryFd();
         int syncError = NativeRenameNoReplace.syncDirectory(fd);
-        if (syncError != 0) throw errno("fsync generation ledger directory", syncError);
-        removeAbandonedTemporaryRecords();
+        if (syncError != 0) throw errno("fsync generation ledger parent directory", syncError);
         Map<Long, FenceRecord> fences = readFences();
         Map<Long, CommitRecord> commits = readCommits(fences);
         long generation = commits.size();
@@ -103,13 +88,10 @@ final class DurableGenerationLedgerCandidate
         Map<Long, FenceRecord> records = new HashMap<>();
         for (String name : NativeRenameNoReplace.listDirectory(lock.directoryFd())) {
             if (!name.startsWith(FENCE_PREFIX)) continue;
-            long id = parseNameId(name, FENCE_PREFIX);
-            byte[] bytes = NativeRenameNoReplace.readFileAt(lock.directoryFd(), name, MAX_RECORD_BYTES);
-            try {
-                String expected = "F1\n" + id + "\n";
-                if (!expected.equals(ascii(bytes))) throw new IOException("malformed fencing record: " + name);
-                if (records.put(id, new FenceRecord(id)) != null) throw new IOException("duplicate fencing record");
-            } finally { Arrays.fill(bytes, (byte) 0); }
+            long id = parseSequence(name.substring(FENCE_PREFIX.length(), name.length() - SUFFIX.length()), name);
+            if (!name.equals(fenceName(id))) throw new IOException("non-canonical fencing record name: " + name);
+            verifyRecordDirectory(name);
+            if (records.put(id, new FenceRecord(id)) != null) throw new IOException("duplicate fencing record");
         }
         for (long i = 1; i <= records.size(); i++) {
             if (!records.containsKey(i)) throw new IOException("fencing record sequence has a gap");
@@ -121,20 +103,22 @@ final class DurableGenerationLedgerCandidate
         Map<Long, CommitRecord> records = new HashMap<>();
         for (String name : NativeRenameNoReplace.listDirectory(lock.directoryFd())) {
             if (!name.startsWith(COMMIT_PREFIX)) continue;
-            long generation = parseNameId(name, COMMIT_PREFIX);
-            byte[] bytes = NativeRenameNoReplace.readFileAt(lock.directoryFd(), name, MAX_RECORD_BYTES);
-            try {
-                String[] fields = ascii(bytes).split("\n", -1);
-                if (fields.length != 6 || !"C1".equals(fields[0]) || !Long.toString(generation).equals(fields[1])
-                        || !fields[2].matches("[1-9][0-9]*") || !fields[3].matches("[a-f0-9]{32}")
-                        || !fields[4].matches("[a-f0-9]{64}") || !fields[5].isEmpty()) {
-                    throw new IOException("malformed generation commit record: " + name);
-                }
-                long fence = Long.parseLong(fields[2]);
-                if (!fences.containsKey(fence)) throw new IOException("commit references missing fence");
-                CommitRecord record = new CommitRecord(generation, fence, fields[3], fields[4]);
-                if (records.put(generation, record) != null) throw new IOException("duplicate commit generation");
-            } finally { Arrays.fill(bytes, (byte) 0); }
+            if (!name.endsWith(SUFFIX)) throw new IOException("invalid commit record suffix: " + name);
+            String body = name.substring(COMMIT_PREFIX.length(), name.length() - SUFFIX.length());
+            String[] fields = body.split("-", -1);
+            if (fields.length != 4 || !fields[2].matches("[a-f0-9]{32}")
+                    || !fields[3].matches("[a-f0-9]{64}")) {
+                throw new IOException("malformed generation commit record name: " + name);
+            }
+            long generation = parseSequence(fields[0], name);
+            long fence = parseSequence(fields[1], name);
+            if (!name.equals(commitName(generation, fence, fields[2], fields[3]))) {
+                throw new IOException("non-canonical generation commit record name: " + name);
+            }
+            verifyRecordDirectory(name);
+            if (!fences.containsKey(fence)) throw new IOException("commit references missing fence");
+            CommitRecord record = new CommitRecord(generation, fence, fields[2], fields[3]);
+            if (records.put(generation, record) != null) throw new IOException("duplicate commit generation");
         }
         long previousFence = 0;
         for (long i = 1; i <= records.size(); i++) {
@@ -147,72 +131,66 @@ final class DurableGenerationLedgerCandidate
         return records;
     }
 
-    private void createDurable(String name, byte[] bytes) throws Exception {
-        lock.assertOpen();
-        String temporaryName = ".mgb-ledger-tmp-" + UUID.randomUUID().toString().replace("-", "") + ".tmp";
-        int[] result = NativeRenameNoReplace.createAndSyncTracked(lock.directoryFd(), temporaryName, bytes);
-        IOException failure = NativeRenameNoReplacePublisher.createFailureFromResult(result);
-        if (failure != null) { cleanupTemporaryRecord(temporaryName, failure); throw failure; }
-        int renameError = NativeRenameNoReplace.renameNoReplace(lock.directoryFd(), temporaryName, name);
-        if (renameError != 0) {
-            IOException renameFailure = errno("publish ledger record with renameat2(RENAME_NOREPLACE)", renameError);
-            cleanupTemporaryRecord(temporaryName, renameFailure);
-            throw renameFailure;
-        }
-        int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
+    private void verifyRecordDirectory(String name) throws IOException {
+        int childFd = NativeRenameNoReplace.openDirectoryAt(lock.directoryFd(), name);
+        if (childFd < 0) throw errno("open no-follow ledger record directory " + name, -childFd);
+        int syncError = NativeRenameNoReplace.syncDirectory(childFd);
+        int closeError = NativeRenameNoReplace.closeDirectory(childFd);
         if (syncError != 0) {
-            throw new IOException("ledger record may be published but directory durability is unconfirmed; reconcile on reopen",
-                    errno("fsync generation ledger record", syncError));
+            IOException failure = errno("fsync ledger record directory " + name, syncError);
+            if (closeError != 0) failure.addSuppressed(errno("close ledger record directory", closeError));
+            throw failure;
         }
+        if (closeError != 0) throw errno("close ledger record directory " + name, closeError);
     }
 
-    private void removeAbandonedTemporaryRecords() throws Exception {
+    private void createDurable(String name) throws Exception {
         lock.assertOpen();
-        boolean removed = false;
-        for (String name : NativeRenameNoReplace.listDirectory(lock.directoryFd())) {
-            if (!name.startsWith(".mgb-ledger-tmp-")) continue;
-            if (!name.matches("\\.mgb-ledger-tmp-[a-f0-9]{32}\\.tmp")) {
-                throw new IOException("invalid temporary ledger record name: " + name);
-            }
-            int unlinkError = NativeRenameNoReplace.unlinkAt(lock.directoryFd(), name);
-            if (unlinkError != 0 && unlinkError != 2) throw errno("remove abandoned temporary ledger record", unlinkError);
-            removed = true;
+        int parentFd = lock.directoryFd();
+        int mkdirError = NativeRenameNoReplace.mkdirAt(parentFd, name, 0700);
+        if (mkdirError != 0) throw errno("mkdirat exclusive ledger record " + name, mkdirError);
+
+        int childFd = NativeRenameNoReplace.openDirectoryAt(parentFd, name);
+        if (childFd < 0) {
+            throw new IOException("ledger record directory exists but open failed; reconcile on reopen",
+                    errno("open new ledger record directory", -childFd));
         }
-        if (removed) {
-            int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
-            if (syncError != 0) throw errno("fsync directory after abandoned ledger cleanup", syncError);
+        int childSyncError = NativeRenameNoReplace.syncDirectory(childFd);
+        int closeError = NativeRenameNoReplace.closeDirectory(childFd);
+        if (childSyncError != 0) {
+            IOException failure = errno("fsync new ledger record directory", childSyncError);
+            if (closeError != 0) failure.addSuppressed(errno("close new ledger record directory", closeError));
+            throw failure;
+        }
+        if (closeError != 0) throw errno("close new ledger record directory", closeError);
+
+        int parentSyncError = NativeRenameNoReplace.syncDirectory(parentFd);
+        if (parentSyncError != 0) {
+            throw new IOException("ledger record may exist but parent durability is unconfirmed; reconcile on reopen",
+                    errno("fsync generation ledger parent directory", parentSyncError));
         }
     }
 
-    private void cleanupTemporaryRecord(String name, IOException primary) {
-        int unlinkError = NativeRenameNoReplace.unlinkAt(lock.directoryFd(), name);
-        if (unlinkError != 0 && unlinkError != 2) { primary.addSuppressed(errno("cleanup temporary ledger record", unlinkError)); return; }
-        int syncError = NativeRenameNoReplace.syncDirectory(lock.directoryFd());
-        if (syncError != 0) primary.addSuppressed(errno("fsync directory after ledger cleanup", syncError));
-    }
-    private static long parseNameId(String name, String prefix) throws IOException {
-        if (!name.startsWith(prefix) || !name.endsWith(SUFFIX)) throw new IOException("invalid ledger record name");
-        String number = name.substring(prefix.length(), name.length() - SUFFIX.length());
-        if (!number.matches("[0-9]{20}")) throw new IOException("invalid ledger record sequence name");
+    private static long parseSequence(String value, String recordName) throws IOException {
+        if (!value.matches("[0-9]{20}")) throw new IOException("invalid ledger sequence in " + recordName);
         try {
-            long value = Long.parseLong(number);
-            if (value < 1 || !name.equals(prefix + String.format(java.util.Locale.ROOT, "%020d", value) + SUFFIX))
-                throw new IOException("non-canonical ledger record name");
-            return value;
+            long parsed = Long.parseLong(value);
+            if (parsed < 1 || !String.format(java.util.Locale.ROOT, "%020d", parsed).equals(value)) {
+                throw new IOException("non-canonical ledger sequence in " + recordName);
+            }
+            return parsed;
         } catch (NumberFormatException error) {
-            throw new IOException("ledger record sequence overflow", error);
+            throw new IOException("ledger sequence overflow in " + recordName, error);
         }
     }
 
     private static String fenceName(long value) {
         return FENCE_PREFIX + String.format(java.util.Locale.ROOT, "%020d", value) + SUFFIX;
     }
-    private static String commitName(long value) {
-        return COMMIT_PREFIX + String.format(java.util.Locale.ROOT, "%020d", value) + SUFFIX;
-    }
-    private static String ascii(byte[] bytes) throws IOException {
-        for (byte value : bytes) if ((value & 0x80) != 0) throw new IOException("non-ASCII ledger record");
-        return new String(bytes, StandardCharsets.US_ASCII);
+    private static String commitName(long generation, long fence, String operationId, String sourceDigest) {
+        return COMMIT_PREFIX + String.format(java.util.Locale.ROOT, "%020d", generation) + "-"
+                + String.format(java.util.Locale.ROOT, "%020d", fence) + "-"
+                + operationId + "-" + sourceDigest + SUFFIX;
     }
     private static IOException errno(String operation, int error) {
         return new IOException(operation + " failed with errno=" + error);

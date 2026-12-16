@@ -54,3 +54,4 @@ if [[ "$instrumentation_status" -ne 0 ]] || ! grep -Fq "OK (52 tests)" "$log_fil
   exit 1
 fi
 echo "BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS"
+# Validation trigger: re-run API24 after Java test literal correction.

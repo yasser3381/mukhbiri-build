@@ -3398,3 +3398,35 @@
 - ملف `MukhbiriMigrationBackupPlugin.java` الخاص ما زال SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`، وداخل `status()` يخرج `integrationEnabled=false`. لا توجد في هذا الملف دوال lock token؛ عمليات status/write/read الحالية لا تشترط رمز القفل الأصلي.
 - لم يظهر ضمن شجرة الملفات المتتبعة في هذا الفرع Android app source directory أو MainActivity مسجل؛ لذلك لا يوجد بعد دليل من هذا المستودع على أن lock plugin المرشح مسجل في تطبيق Android النهائي. يلزم تحديد مستودع/خطوة البناء التي تضيف ملفات Android الأصلية قبل اختبار التكامل النهائي.
 - هذا الفحص قراءة فقط؛ لم يتغير المستودع الخاص.
+
+
+
+## القسم 262 — تتبّع سلسلة بناء Android وتصحيح صورة الربط الفعلية (16 ديسمبر 2026)
+
+### 262.1 إغلاق سؤال تحميل الجسر وتسجيل إضافة النسخ الاحتياطي
+أُعيد فحص مستودع التطبيق الخاص على الفرع `feature/daily-report-backup-gate-contract-2026-12-13` قراءةً فقط، وهذه المرة تتبعت سكربتات التجهيز لا ملفات HTML منفردة:
+
+- `prepare-www.js` ينسخ ملفات JavaScript وHTML من جذر المشروع إلى `www/`، ثم يحقن `data-recovery-core.js` و`lan-sync-v2-android-storage.js` و`lan-sync-v2-android-bootstrap.js` و`android-bridge.js` في رأس `www/index.html`. لذلك غياب `android-bridge.js` من HTML المصدر `index.html` لا يعني أن الجسر غير محمّل في نسخة www الناتجة؛ هذا يصحح الاستنتاج الاحترازي السابق في القسم 261.5.
+- `package.json` يحدد `webDir: www` عبر `capacitor.config.json`، ويعرّف script باسم `prepare-www`. لم أتعامل مع مجرد وجود script كدليل أن كل مسار إصدار يشغّله؛ يلزم لاحقاً التحقق من أمر البناء الفعلي الذي يستدعيه.
+- `post-sync.js` يبحث عن `MainActivity.java` داخل مشروع Android الناتج بعد Capacitor sync، ثم يولّد ملفات الإضافات الأصلية من ملفات الجذر، ومنها `MukhbiriMigrationBackupPlugin.java`، ويعيد توليد `MainActivity.java` لتسجيل `MukhbiriMigrationBackupPlugin.class` صراحةً. لذلك كون مجلد Android وMainActivity غير ظاهرين كملفات متتبعة في الفرع لا يعني عدم تسجيل إضافة النسخ الاحتياطي؛ المصدر الفعلي للتسجيل هو مولّد ما بعد المزامنة.
+- التسجيل المولّد يتضمن أيضاً OwnerAuth وOwnerIdentity وOwnerData وRootRecovery وLanSync، لكنه لا يتضمن `MukhbiriMigrationBackupLockPlugin` أو أي إضافة قفل أصلي مرشحة. هذه هي فجوة التسجيل الفعلية التي بقيت بعد تتبع سلسلة البناء.
+
+### 262.2 ما هو موصول حالياً وما ليس موصولاً
+- `index.html` المصدر يحمل `daily-report-migration-backup.js` و`lan-sync-v2-android-migration-backup-adapter.js` و`lan-sync-v2-persistence.js`؛ و`prepare-www.js` ينسخ هذه الملفات إلى `www/`.
+- `android-bridge.js` يقرأ `Capacitor.Plugins.MukhbiriMigrationBackup`، ويعرّف status/write/read، ثم يصدّر هذه الدوال ضمن `window.mukhbiriAPI`.
+- `lan-sync-v2-persistence.js` يستطيع إنشاء Android backup adapter تلقائياً عند وجود الإضافة الأصلية المسجلة. لكنه ينشئ persistence في `ensureLanSyncPersistence()` باستخدام `journal` و`snapshotStorage` و`emptyState` فقط؛ لا يمرّر `lockProvider`، ولا يفرض وجود قفل نظامي.
+- كائن `window.mukhbiriAPI` لا يصدّر `migrateDailyReportLedger` ولا واجهة preview/confirm/commit. التهيئة الظاهرة في الجسر تستدعي `persistence.ensureReady()` ضمن مسار المصالحة؛ لم يظهر في الجسر استدعاء لمسار migration نفسه. لذلك وجود backup adapter داخل persistence لا يساوي ربط النسخ الاحتياطي بعملية الترحيل.
+- إضافة `MukhbiriMigrationBackupPlugin.java` الخاصة ما زالت ترجع `integrationEnabled=false`، وعمليات status/write/read متزامنة بـ Java `synchronized` فقط ولا تتطلب lock token. هذا ليس قفلاً OS-wide ولا يثبت التنسيق مع عمليات persistence الأخرى.
+- طابور `tail` في persistence هو تسلسل Promise محلي داخل نسخة persistence واحدة؛ لا يحل محل قفل نظامي عابر للعمليات أو الأجهزة/المثيلات.
+
+### 262.3 الحالة المصححة والحدود
+- تم الآن إثبات مسار توليد `www/index.html` وحقن الجسر، ومسار توليد `MainActivity.java` وتسجيل إضافة النسخ الاحتياطي، من ملفات التجهيز في المستودع الخاص. هذا يصحح الجزء الذي كان غير محسوم في 261.5.
+- لم يثبت بعد أن كل مسارات البناء والإصدار تستدعي `prepare-www` بالترتيب الصحيح، ولم يُفحص APK ناتج أو يُشغّل اختبار على MainActivity الناتج من سكربت الإنتاج.
+- ما زال قفل Android الأصلي غير مسجل في مولّد MainActivity، وغير مطلوب من backup plugin، وغير موصول بـ persistence. كما لا توجد واجهة migration آمنة مكشوفة للجسر.
+- لم أغيّر أي ملف في المستودع الخاص، ولم أفعّل `integrationEnabled`، ولم أنفذ ترحيلاً أو استعادة أو كتابة بيانات مستخدم، ولم أدمج أو أنشر إصداراً.
+
+### 262.4 الخطوة التالية
+1. تتبّع workflow/أوامر بناء Android الفعلية لإثبات استدعاء `prepare-www` ثم `cap sync` ثم `post-sync.js` قبل Gradle، من دون افتراض ذلك من أسماء scripts.
+2. في harness العام، أنشئ اختباراً يستهلك نفس قواعد التجهيز/التسجيل ويكشف صراحةً غياب lock plugin من قائمة التسجيل الحالية، بدلاً من اختبار BridgeActivity مصطنع منفصل فقط.
+3. لا تضف lockProvider إلى الجسر ولا تكشف migration قبل أن يكون القفل الأصلي مسجلاً في نفس التطبيق، وأن تمر جميع عمليات journal/snapshot/backup تحت مجال القفل نفسه مع إعادة تحقق generation/fencing.
+4. أبقِ `integrationEnabled=false` ولا تدمج أو تنشر؛ لا تزال نتيجة exact-source الخاصة بـ `Os.link EACCES` عائقاً مستقلاً لا يجوز إخفاؤه.

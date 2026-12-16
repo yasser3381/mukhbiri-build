@@ -468,6 +468,83 @@ public final class MigrationBackupSourceParityTest {
 
 
     @Test
+    public void compareNoReplacePublicationMethodsUsingPluginStyleTempFile() throws Exception {
+        File dir = newDirectory();
+        File source = new File(dir, ".plugin-style-source.tmp");
+        File hardLinkTarget = new File(dir, "hard-link-published.bin");
+        byte[] payload = new byte[] { 0x41, 0x42, 0x43, 0x44, 0x45 };
+        java.io.FileDescriptor sourceFd = null;
+        try {
+            sourceFd = Os.open(source.getAbsolutePath(),
+                android.system.OsConstants.O_WRONLY
+                    | android.system.OsConstants.O_CREAT
+                    | android.system.OsConstants.O_EXCL, 0600);
+            int offset = 0;
+            while (offset < payload.length) {
+                int written = Os.write(sourceFd, payload, offset, payload.length - offset);
+                assertTrue("plugin-style temp write must make progress", written > 0);
+                offset += written;
+            }
+            Os.fsync(sourceFd);
+            Os.close(sourceFd);
+            sourceFd = null;
+
+            android.system.StructStat directoryStat = Os.stat(dir.getAbsolutePath());
+            android.system.StructStat sourceStat = Os.stat(source.getAbsolutePath());
+            Log.i("MigrationBackupParity", "NO_REPLACE_COMPARE source_creation=Os.open"
+                + " dirUid=" + directoryStat.st_uid
+                + " sourceUid=" + sourceStat.st_uid
+                + " dirMode=" + Integer.toOctalString(directoryStat.st_mode)
+                + " sourceMode=" + Integer.toOctalString(sourceStat.st_mode));
+            try {
+                Os.link(source.getAbsolutePath(), hardLinkTarget.getAbsolutePath());
+                android.system.StructStat linkedStat = Os.stat(hardLinkTarget.getAbsolutePath());
+                boolean sameInode = sourceStat.st_dev == linkedStat.st_dev
+                    && sourceStat.st_ino == linkedStat.st_ino;
+                Log.i("MigrationBackupParity", "NO_REPLACE_COMPARE hard_link=PASS same_inode=" + sameInode);
+                assertTrue("hard-link target must reference the source inode", sameInode);
+                assertArrayEquals(payload, readBytes(hardLinkTarget));
+            } catch (ErrnoException error) {
+                Log.i("MigrationBackupParity", "NO_REPLACE_COMPARE hard_link=FAIL errno="
+                    + error.errno + " message=" + error.getMessage());
+                assertTrue("hard-link diagnostic must retain errno", error.errno > 0);
+            }
+
+            String renameOperation = "51000000000000000000000000000001";
+            File renameTarget = Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                dir, renameOperation, payload);
+            assertArrayEquals("renameat2 candidate must publish exact bytes", payload, readBytes(renameTarget));
+            try {
+                Renameat2DurablePublisherCandidate.writeExclusiveDurable(
+                    dir, renameOperation, new byte[] { 9, 8, 7 });
+                fail("renameat2 candidate must reject an existing target");
+            } catch (Exception expected) {
+                assertArrayEquals("renameat2 collision must preserve original bytes",
+                    payload, readBytes(renameTarget));
+            }
+            Log.i("MigrationBackupParity", "NO_REPLACE_COMPARE renameat2=PASS collision_preserves_target=PASS");
+
+            String exclusiveOperation = "52000000000000000000000000000002";
+            File exclusiveTarget = ExclusiveCreatePublisherCandidate.publish(dir, exclusiveOperation, payload);
+            assertArrayEquals("exclusive-create candidate must publish exact bytes", payload, readBytes(exclusiveTarget));
+            try {
+                ExclusiveCreatePublisherCandidate.publish(
+                    dir, exclusiveOperation, new byte[] { 6, 5, 4 });
+                fail("exclusive-create candidate must reject an existing target");
+            } catch (Exception expected) {
+                assertArrayEquals("exclusive-create collision must preserve original bytes",
+                    payload, readBytes(exclusiveTarget));
+            }
+            Log.i("MigrationBackupParity", "NO_REPLACE_COMPARE exclusive_create=PASS collision_preserves_target=PASS");
+        } finally {
+            if (sourceFd != null) {
+                try { Os.close(sourceFd); } catch (Exception ignored) {}
+            }
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void diagnoseAppPrivateHardLinkCapability() throws Exception {
         File dir = newDirectory();
         File source = new File(dir, "hard-link-source");

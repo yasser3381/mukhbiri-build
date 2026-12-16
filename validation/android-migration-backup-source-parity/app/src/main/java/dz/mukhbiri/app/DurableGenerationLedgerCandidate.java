@@ -14,7 +14,7 @@ import java.util.Map;
  * directory are fsynced before an operation is reported successful.
  */
 final class DurableGenerationLedgerCandidate
-        implements MigrationGenerationGateCandidate.GenerationLedger {
+        implements MigrationGenerationGateCandidate.DirectoryBoundGenerationLedger {
     private static final String FENCE_PREFIX = ".mgb-fence-";
     private static final String COMMIT_PREFIX = ".mgb-commit-";
     private static final String SUFFIX = ".rec";
@@ -24,6 +24,10 @@ final class DurableGenerationLedgerCandidate
         if (lock == null) throw new IllegalArgumentException("directory lock is required");
         lock.assertOpen();
         this.lock = lock;
+    }
+
+    @Override public boolean isBoundTo(DirectoryFlockLockCandidate candidate) {
+        return lock == candidate;
     }
 
     @Override public synchronized MigrationGenerationGateCandidate.Snapshot readSnapshot() throws Exception {

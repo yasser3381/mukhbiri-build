@@ -3331,3 +3331,32 @@
 - أضيفت إعادة محاولة محدودة لتنزيل NDK (أربع محاولات مع إزالة مجلد NDK المؤقت عند فشل المحاولة والانتظار)، بينما تثبيت platform/build-tools/CMake منفصل. التعديل في workflow commit `edffe411fff39aee358851a0f270629cfc2c688e`.
 - توثيق سبب retry في README commit `af73c913ea5e245d58c1b2844d644b8e5295e699`.
 - تشغيلان جديدان بدأا نتيجة تتابع commit workflow ثم توثيق README: [49910169784](https://github.com/yasser3381/mukhbiri-build/actions/runs/49910169784) على `edffe411fff39aee358851a0f270629c2c688e`، و[49910235048](https://github.com/yasser3381/mukhbiri-build/actions/runs/49910235048) على `af73c913ea5e245d58c1b2844d644b8e5295e699`. كلاهما كان لا يزال في خطوة تثبيت Android API/NDK عند آخر تحقق؛ لا توجد نتيجة نهائية بعد. لا نعيد تشغيلهما ما داما جاريين.
+
+## القسم 260 — توسيع تحقق قفل عمليات النسخ وإبقاء القفل طوال I/O (16 ديسمبر 2026)
+
+### 260.1 إغلاق Run 113
+- [Run 113 — 49914508643](https://github.com/yasser3381/mukhbiri-build/actions/runs/49914508643)، commit `00056f5f7f5c5414ef97d8397fb982f6b7db5b7f`، انتهى `failure`.
+- نجحت خطوات NDK/Android SDK، وفحص source snapshot (`SOURCE_SNAPSHOT_PASS`)، وتجميع Debug وRelease (`BUILD SUCCESSFUL`)، وفحص native hooks.
+- اختبار Capacitor bridge نجح: `Starting 1 tests` ثم `Finished 1 tests`، والبناء ناجح.
+- اختبارات DirectoryFlock نجحت: `Starting 6 tests` ثم `Finished 6 tests`، والبناء ناجح.
+- مقارنة API28 أظهرت مجدداً `Os.link` يفشل بـ `EACCES (errno=13)`، بينما `renameat2` نجح مع حفظ الهدف عند التصادم، وexclusive-create نجح لكنه ليس بديلاً مكافئاً للنشر الذري النهائي.
+- مجموعة exact-source شغلت 90 اختباراً (مع حالتي skip)، وفشل اختبار واحد فقط: `exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link EACCES`. بقية مؤشرات renameat2/fault-injection الظاهرة في السجل نجحت. لذلك workflow الكامل فاشل، ولا نعد هذا نجاحاً للمصدر الأصلي.
+
+### 260.2 تشديد تغطية رمز القفل
+- عُدّل `MigrationLockCapacitorBridgeTest` ليتحقق أن `status` و`write` و`read` جميعها ترفض الاستدعاء بلا `lockToken`، بدلاً من اختبار status وحده.
+- في مراجعة دورة حياة المقبض، ظهر أن candidate كان يأخذ monitor للقفل حول `assertCurrent()` فقط، ثم يحرره أثناء I/O؛ بالتالي كان `releaseLock()` قد يغلق directory FD أثناء عملية backup جارية رغم وجود فحص قبل/بعد.
+- عُدّلت نسخة harness المرشحة بحيث تبقى عمليات `status` و`write` و`read` داخل `synchronized(operationLock)` حتى انتهاء كل القراءة/الكتابة والتحقق، ما يجعل `releaseLock()` ينتظر نهاية المقطع الحرج قبل إغلاق المقبض.
+- أضيف اختبار جسر يثبت أن `releaseLock()` يبقى منتظراً عندما يكون monitor الخاص بالمقبض محجوزاً، ثم يكتمل التحرير بعد فك الحجز. هذا اختبار لسلوك التنسيق على test host، وليس إثباتاً أن كل عمليات persistence في التطبيق تستخدم القفل.
+- commits: `00056f5f7f5c5414ef97d8397fb982f6b7db5b7f` (رفض العمليات الثلاث بلا token)، `8d170064b768eeb6a6fe805f3c23e4a835eddb8d` (توسيع عمر monitor في backup candidate)، `8b4ceeeb98f52c83b26f822092fb8b41ade460f8` (اختبار انتظار release)، و`eebc48e0571006f13407f420a950776a4b0ec013` (تصحيح حدود المقطع المتزامن لعملية read).
+- يجب اعتبار `eebc48e` رأس التغيير المرشح لهذه الدفعة؛ commits الوسيطة لا تمثل حالات مكتملة منفردة.
+
+### 260.3 التحقق الجاري
+- [Run 116 — 49917074732](https://github.com/yasser3381/mukhbiri-build/actions/runs/49917074732) على commit `eebc48e0571006f13407f420a950776a4b0ec013`.
+- عند آخر فحص: الوظيفة `private-source-parity` قيد التنفيذ؛ checkout وJava اكتملَا، وGradle كان قيد الإعداد. لم تصل بعد إلى compile أو instrumentation، فلا توجد نتيجة نجاح بعد.
+- افحص Run 116 حتى النهاية، وخصوصاً اختبار Capacitor bridge الجديد الذي يغطي رفض status/write/read بلا token وانتظار release، ثم افحص اختبارات DirectoryFlock ومجموعة exact-source. لا تكرر التشغيل إذا نجح.
+- فشل `Os.link EACCES` في exact-source ما زال عائقاً مستقلاً؛ لا تغيّر آلية النشر ولا تضف fallback عادي إلى rename. يلزم قرار/حل متوافق مع no-replace والديمومة، مع الاحتفاظ بإثبات المصدر الأصلي منفصلاً عن candidate.
+
+### 260.4 الحدود الثابتة
+- كل هذه التعديلات في مشروع التحقق العام فقط؛ لم يتغير المستودع الخاص أو التطبيق الإنتاجي.
+- test host ليس BridgeActivity الإنتاجي، ولا يوجد حتى الآن إثبات أن `android-bridge.js` يمرر lock provider إلى `createPersistence()` أو أن كل كتّاب journal/snapshot يستخدمون مجال القفل نفسه.
+- `integrationEnabled=false` كما هو؛ لم يتم تشغيل migration أو restore أو كتابة بيانات مستخدم، ولم يحدث merge أو release أو نشر.

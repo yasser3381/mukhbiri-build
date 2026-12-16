@@ -2947,3 +2947,12 @@
 - نجح قبل ذلك compile Debug/Release وفحص JNI، كما نجحت خطوة isolated directory-lock instrumentation. لا نعيد هذه الاختبارات على commit نفسه.
 - حدود ما ثبت: الاختبار الجديد يثبت استدعاء lifecycle cleanup وإغلاق المقبض المحفوظ وإمكانية إعادة الاستحواذ داخل instrumentation process؛ لكنه لا يثبت موت عملية Android فعلياً، ولا تنافس عمليتي تطبيق مستقلتين، ولا تسجيل plugin في التطبيق أو ربطه بجميع writers. ما زال Android lock bridge مرشحاً معزولاً وليس جزءاً من التطبيق.
 - بقي integrationEnabled=false، ولم يتغير المستودع الخاص أو التطبيق الإنتاجي، ولم يُفعّل الترحيل ولم يصدر أي إصدار.
+
+
+## القسم 242 — إثبات قفل Android عبر العمليات وتحريره عند موت العملية
+
+- أضيف في commit 5042108ce9a562065c0ac950065b9a3bf5f352e8 اختبار operatingSystemReleasesDirectoryFlockWhenOwnerProcessDies. تستحوذ خدمة اختبار تعمل في عملية Android منفصلة على directory flock، وترسل PID وإشارة الاستحواذ، ثم تنهي العملية نفسها دون إغلاق المقبض؛ ينتظر الاختبار موت العملية المالكة ثم يتحقق من أن عملية الاختبار تستطيع الاستحواذ على القفل نفسه والتحقق من صلاحيته. هذا يختبر تحرير kernel للقفل عند موت العملية، لا مجرد handleOnDestroy.
+- GitHub Actions [Run 49794925406](https://github.com/yasser3381/mukhbiri-build/actions/runs/49794925406): خطوة isolated Android directory-lock instrumentation نجحت؛ السجل يثبت Starting 6 tests وFinished 6 tests وBUILD SUCCESSFUL. وتشمل الاختبارات التنافس عبر عمليتين، تحرير القفل عند موت العملية المالكة، lifecycle cleanup، ورفض تبديل مسار المجلد الأب/الابن.
+- فشل workflow لاحقاً في exact-source filesystem instrumentation عند exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب Os.link مع EACCES (errno 13) في محاكي API 35. تجميع Debug/Release وفحوص JNI وخطوة القفل المعزولة نجحت قبل ذلك. لذلك نتيجة التشغيل الكلية failure، بينما نتيجة مجموعة القفل الستة success.
+- هذا الإثبات يخص مرشح DirectoryFlockLockCandidate وخدمة الاختبار المعزولة فقط. لم يُسجل MukhbiriMigrationBackupLockPlugin في تطبيق الإنتاج، ولم يُوصل android-migration-lock-provider.js إلى persistence الفعلية أو جميع مسارات الكتابة، ولم يُختبر بعد تشغيل عمليات الترحيل الفعلية عبر جسر JS/native على عمليتين مستقلتين.
+- بقي integrationEnabled=false، ولم يتغير المستودع الخاص أو التطبيق الإنتاجي، ولم يُفعّل الترحيل ولم يصدر أي إصدار.

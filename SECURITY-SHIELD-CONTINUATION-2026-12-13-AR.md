@@ -2983,3 +2983,14 @@
 - لا نعيد نفس الاختبارات على commit نفسه. عائق Os.link ما زال قائماً في نسخة المصدر الخاص التي يجري فحصها؛ لا نعطّل الاختبار ولا نعتبر EACCES نجاحاً. يلزم قرار/حل في source المعني أو إثبات بديل متوافق على بيئة Android مدعومة قبل اعتبار مسار النشر سليماً.
 - حدود الإثبات: الجسر يعمل في مضيف اختبار معزول يسجل plugin صراحة، وليس في التطبيق الفعلي. لم يُربط plugin بـMainActivity أو android-bridge.js أو جميع عمليات persistence في التطبيق الخاص، ولم تُفعّل integrationEnabled وما زالت false. كما أن هذا لا يثبت تكامل الترحيل end-to-end.
 - لا تغيير في المستودع الخاص أو الإنتاج، ولا تشغيل ترحيل على بيانات مستخدم، ولا إصدار Windows أو Android.
+
+
+## القسم 245 — مقارنة hard-link بين Android API 28 وAPI 35
+
+- أضيف تشخيص مستقل في workflow عبر commit e7c3c217fc38247644ca61ee1728966293c266a9 لتشغيل اختبار exactSourcePluginPublishesExclusivelyAndNeverReplaces على محاكي Android API 28، قبل مجموعة exact-source على API 35.
+- GitHub Actions [Run 49805145827](https://github.com/yasser3381/mukhbiri-build/actions/runs/49805145827) اكتمل بنتيجة workflow failure. خطوة التشخيص على API 28 بدأت اختباراً واحداً وانتهت بـ Finished 1 tests وBUILD SUCCESSFUL؛ أي إن hard-link publication نجح في هذه البيئة.
+- في التشغيل نفسه نجحت مجموعة Android directory-lock المعزولة: Finished 6 tests وBUILD SUCCESSFUL. كما نجح تجميع Debug وRelease وفحص native fault hooks.
+- بعد ذلك فشل اختبار exact-source نفسه على API 35: exactSourcePluginPublishesExclusivelyAndNeverReplaces، مع android.system.ErrnoException: link failed: EACCES (Permission denied). لذلك لا يمكن وصف المشكلة بأنها خاصة بـAPI 35 حصراً؛ النتيجة تثبت اختلافاً بين بيئتي API 28 وAPI 35 في هذا الاختبار، ولا تفسر وحدها سبب الاختلاف.
+- لم تُنفذ مجموعة exact-source الكاملة على API 35 بعد الفشل التشخيصي، لأنها أصبحت skipped في هذا التشغيل. لا نكرر الاختبارات الناجحة على commit نفسه، ولا نتجاوز EACCES أو نعطل اختبار no-replace.
+- الخطوة التالية: تحليل قيود النظام/سياسة SELinux ومسارات الملفات في بيئتي المحاكي، ومقارنة سياق UID/GID وmount/filesystem flags وعمليات إنشاء temp والهدف قبل link؛ ثم اختيار تعديل آمن فقط إذا أثبت التحليل السبب. يجب الحفاظ على ضمان عدم استبدال النسخة الموجودة وعدم نشر ملف جزئي.
+- ما زال هذا اختباراً على نسخة المصدر الخاصة المنسوخة إلى harness، وليس إثباتاً بأن التطبيق الإنتاجي يملك تكاملاً مكتملاً. لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل لـintegrationEnabled أو الترحيل، ولا إصدار Windows أو Android.

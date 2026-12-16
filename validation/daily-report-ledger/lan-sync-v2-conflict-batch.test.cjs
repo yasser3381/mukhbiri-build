@@ -69,7 +69,8 @@ test('persistence resolves multiple related entity conflicts as one durable tran
   const reopened = createPersistence({
     journal: createJournalStore({ deviceId: 'device_LEFT01', storage: left.journalBacking }),
     snapshotStorage: left.snapshotStorage,
-    emptyState: emptyState()
+    emptyState: emptyState(),
+    lockProvider: createTestTransactionLockProvider(left.journalBacking)
   });
   const loaded = JSON.parse(await reopened.load());
   assert.deepEqual(loaded.damageReports, [{ id: 'shared-damage', title: 'resolved' }]);

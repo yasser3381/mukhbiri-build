@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const core = require('./lan-sync-v2-core');
 const { createJournalStore } = require('./lan-sync-v2-journal');
 const { createPersistence } = require('./lan-sync-v2-persistence');
+const { createTestTransactionLockProvider } = require('./test-transaction-lock-provider.cjs');
 
 const COLLECTIONS = [
   'damageReports', 'materialRequests', 'emailContacts', 'supplyRequests',
@@ -48,35 +49,6 @@ function journalStorage() {
   };
 }
 
-const lockTails = new WeakMap();
-
-function testLockProviderFor(identity) {
-  let state = lockTails.get(identity);
-  if (!state) {
-    state = { tail: Promise.resolve() };
-    lockTails.set(identity, state);
-  }
-  return {
-    async acquire() {
-      const prior = state.tail;
-      let release;
-      state.tail = new Promise(resolve => { release = resolve; });
-      await prior;
-      let closed = false;
-      return {
-        async assertCurrent() {
-          if (closed) throw Object.assign(new Error('test lock is closed'), { code: 'TEST_LOCK_CLOSED' });
-        },
-        async close() {
-          if (closed) return;
-          closed = true;
-          release();
-        }
-      };
-    }
-  };
-}
-
 function fixture(deviceId, snapshot, journalBacking, suppliedLockProvider) {
   const snapshotStorage = snapshot || memoryStorage();
   const backing = journalBacking || journalStorage();
@@ -89,7 +61,7 @@ function fixture(deviceId, snapshot, journalBacking, suppliedLockProvider) {
     journal,
     snapshotStorage,
     emptyState: state(),
-    lockProvider: suppliedLockProvider || testLockProviderFor(backing)
+    lockProvider: suppliedLockProvider || createTestTransactionLockProvider(backing)
   });
   return { persistence, journal, snapshotStorage, journalBacking: backing };
 }

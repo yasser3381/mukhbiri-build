@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { diffSupportedState } = require('./lan-sync-v2-state-adapter');
 const ledger = require('./daily-report-ledger');
+const { createTestTransactionLockProvider } = require('./test-transaction-lock-provider.cjs');
 
 function state(overrides) {
   return Object.assign({
@@ -351,7 +352,7 @@ test('persistence replays the single ledger aggregate after a crash between jour
       storage: journalStorage,
       now: () => new Date('2026-12-11T13:00:00.000Z')
     });
-    return createPersistence({ journal, snapshotStorage, emptyState: state() });
+    return createPersistence({ journal, snapshotStorage, emptyState: state(), lockProvider: createTestTransactionLockProvider(journalStorage) });
   }
 
   const first = openPersistence();

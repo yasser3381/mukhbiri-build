@@ -158,7 +158,6 @@
 
     function resolveConflict(change) {
       return enqueue(function () { return withExclusiveLock(async function () {
-        await ensureReadyInternal();
         var result = await coordinator.resolveConflict(change);
         if (result.ok) hasData = true;
         return result;
@@ -176,7 +175,6 @@
 
     function resolveConflicts(changes) {
       return enqueue(function () { return withExclusiveLock(async function () {
-        await ensureReadyInternal();
         var result = await coordinator.resolveConflicts(changes);
         if (result.ok) hasData = true;
         return result;

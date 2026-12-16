@@ -147,6 +147,9 @@ function createMigrationTransaction(options) {
         backupSha256: verified.envelopeSha256,
         nextText: proposal.nextText
       });
+      if (result && ['STALE_GENERATION', 'STALE_FENCE'].includes(result.status)) {
+        return { ok: false, code: result.status, committed: false, backupVerified: true };
+      }
       const expectedCommittedGeneration = proposal.sourceGeneration + 1;
       if (!result || !['COMMITTED', 'ALREADY_COMMITTED'].includes(result.status)
           || result.operationId !== proposal.operationId || result.sourceSha256 !== proposal.sourceSha256

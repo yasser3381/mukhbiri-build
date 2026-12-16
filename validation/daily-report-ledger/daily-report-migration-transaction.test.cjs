@@ -192,3 +192,24 @@ test('rejects a commit response that advances more than one generation', async (
   const badPreview = await bad.preview();
   await assert.rejects(bad.commitPreview(badPreview, true), { code: 'MIGRATION_COMMIT_UNCONFIRMED' });
 });
+
+
+test('atomic commit stale-generation and stale-fence responses fail closed without reporting migration', async () => {
+  for (const status of ['STALE_GENERATION', 'STALE_FENCE']) {
+    const f = fixture();
+    const protocol = createMigrationTransaction({
+      readSnapshot: async () => f.snapshot(),
+      adaptLegacyState: () => ({ ok: true, state: { schemaVersion: 2 } }),
+      backup: { ensureVerified: async input => ({ ok: true, operationId: input.operationId, sourceText: input.sourceText,
+        sourceSha256: require('node:crypto').createHash('sha256').update(input.sourceText).digest('hex'), envelopeSha256: 'e'.repeat(64) }) },
+      lockProvider: { acquire: async () => ({ assertCurrent: async () => {}, reserveFence: async () => 1, close: async () => {} }) },
+      commitAtomic: async () => ({ status }),
+      createOperationId: () => 'c'.repeat(32)
+    });
+    const preview = await protocol.preview();
+    const result = await protocol.commitPreview(preview, true);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, status);
+    assert.equal(result.committed, false);
+  }
+});

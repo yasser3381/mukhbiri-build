@@ -3456,3 +3456,27 @@
 2. لا ينبغي إطلاق workflow القديم أو تغيير شروط مستودع الإنتاج لمجرد الحصول على تشغيل؛ أي تعديل workflow خاص سيغيّر المستودع المحمي وهو خارج نطاق هذه المتابعة.
 3. في harness العام، الخطوة المناسبة هي اختبار static contract مبني على snapshots موثقة من ملفات التجهيز/workflow: يثبت أن prepare-www يحقن الجسر، وأن post-sync يسجل backup plugin، وأن lock plugin غير مسجل حالياً، وأن workflows لا تغطي فرع feature. يجب أن يبقى هذا اختبار تدقيق/حاجز fail-closed، لا أن يحوّل النقص الحالي إلى نجاح تكامل.
 4. لا تزال بوابة التكامل مغلقة: لا lock plugin في MainActivity، لا lockProvider في persistence، لا migration API في الجسر، و`integrationEnabled=false`. لا تغيير في المستودع الخاص، ولا إصدار أو نشر.
+
+
+## القسم 264 — اختبار تدقيق ثابت لسلسلة Android packaging وفجوات تسجيل القفل وCI (16 ديسمبر 2026)
+
+### 264.1 ملفات التدقيق المحفوظة
+- أُضيف `validation/android-packaging-contract/source-evidence.json` كسجل أدلة مقتضب من الفرع الخاص `feature/daily-report-backup-gate-contract-2026-12-13`.
+- السجل يحتوي مقتطفات قصيرة وبصمات Git blob للملفات السبعة التي فُحصت: `package.json` و`capacitor.config.json` و`prepare-www.js` و`post-sync.js` وملفات workflows الثلاثة.
+- لم تُنسخ ملفات المصدر الخاصة كاملة إلى المستودع العام؛ المحتوى المنشور مقتطفات تدقيق فقط.
+
+### 264.2 الاختبار
+- أُضيف `android-packaging-contract.test.cjs` للتحقق من provenance وبصمات المصدر، وتعيين `webDir=www`، وحقن `android-bridge.js`، وتسجيل `MukhbiriMigrationBackupPlugin` دون إضافة القفل، وشروط branch في workflows.
+- أُضيفت خطوة الاختبار إلى `daily-report-ledger-validation.yml` على Ubuntu وWindows، وأضيف مسار الاختبار إلى قائمة paths التي تشغّل workflow.
+- الاختبار يحرس نتائج التدقيق المسجلة فقط؛ لا يقرأ المستودع الخاص مباشرة ولا يدعي نجاح APK أو runtime integration. يجب تحديث evidence وGit blob SHAs إذا تغيرت ملفات المصدر الخاصة.
+
+### 264.3 الحالة الأمنية
+- النتيجة المسجلة: إضافة النسخ الاحتياطي مسجلة، لكن إضافة القفل الأصلي غير مسجلة في MainActivity المولّد.
+- workflows الخاصة المفحوصة لا تغطي فرع feature الحالي في CI؛ لم يُغيّر أي workflow في المستودع الخاص.
+- لا migration API موصولة، ولا `lockProvider` في persistence، ولا تفعيل لـ `integrationEnabled`. لم يحدث ترحيل أو restore أو نشر أو إصدار.
+- الاختبار الجديد لا يحوّل فجوات التكامل إلى نجاح؛ هو حاجز تدقيق يحفظ الأدلة كي لا تضيع أو يعاد استنتاجها بصورة متناقضة.
+
+### 264.4 نقطة الاستئناف
+1. راجع نتيجة workflow الجديدة على Ubuntu وWindows.
+2. إذا كشف الاختبار خطأً في صياغة المقتطفات أو ترتيبها، أصلح الاختبار/fixture لا المصدر الخاص.
+3. بعد ذلك انتقل إلى اختبار توليد MainActivity من post-sync في بيئة harness مع التحقق من قائمة التسجيل الناتجة، مع إبقاء قفل النظام وmigration مغلقين حتى يكتمل التصميم الآمن.

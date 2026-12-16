@@ -1,0 +1,74 @@
+{
+  "source": {
+    "repository": "yasser3381/mukhbiri",
+    "ref": "feature/daily-report-backup-gate-contract-2026-12-13",
+    "capturedAt": "2026-12-16",
+    "note": "Compact audit excerpts only; no private source files are copied into this public repository."
+  },
+  "files": {
+    "package.json": {
+      "gitBlobSha": "4f4ff26ae5c588234d3904bf3223a608098d193a",
+      "excerpts": [
+        "\"prepare-www\": \"node prepare-www.js\"",
+        "\"capacitor:sync:after\": \"node post-sync.js\""
+      ]
+    },
+    "capacitor.config.json": {
+      "gitBlobSha": "bf54069321cfe801aea43fb3da7a51fd8e329720",
+      "excerpts": [
+        "\"webDir\": \"www\""
+      ]
+    },
+    "prepare-www.js": {
+      "gitBlobSha": "929d282b64647f269b1801ff37bb8810b2185e5b",
+      "excerpts": [
+        "inject('<meta charset=\"UTF-8\">'",
+        "<script src=\"android-bridge.js\"></script>"
+      ]
+    },
+    "post-sync.js": {
+      "gitBlobSha": "3e094086028b122baf2b786d9ea2f69f8c68d038",
+      "excerpts": [
+        "registerPlugin(MukhbiriMigrationBackupPlugin.class);"
+      ],
+      "lockPluginMentioned": false
+    },
+    ".github/workflows/preview-build.yml": {
+      "gitBlobSha": "8de8cad701ece736a289e769667fec28ce3d9524",
+      "excerpts": [
+        "workflow_dispatch:",
+        "github.ref == 'refs/heads/security/sync-token-storage-test-coverage-2026-11-26'",
+        "npm run prepare-www",
+        "npx cap add android",
+        "npx cap sync android",
+        "./gradlew --no-daemon assembleDebug assembleDebugAndroidTest"
+      ]
+    },
+    ".github/workflows/test-pr.yml": {
+      "gitBlobSha": "a0becdc99a1ce893f336612efeeab5406d65dfbc",
+      "excerpts": [
+        "security/sync-token-storage-test-coverage-2026-11-26",
+        "github.ref == 'refs/heads/security/sync-token-storage-test-coverage-2026-11-26'",
+        "npm run prepare-www",
+        "cap add android",
+        "cap sync android",
+        "connectedDebugAndroidTest"
+      ]
+    },
+    ".github/workflows/build-windows.yml": {
+      "gitBlobSha": "004705080280021229ea96e45ebfe78793bc8592",
+      "excerpts": [
+        "branches: [main]",
+        "github.ref == 'refs/heads/main'"
+      ]
+    }
+  },
+  "auditedFeatureBranch": "feature/daily-report-backup-gate-contract-2026-12-13",
+  "observedFindings": {
+    "backupPluginRegisteredByPostSync": true,
+    "lockPluginRegisteredByPostSync": false,
+    "testPrCoversFeatureBranch": false,
+    "previewAndroidJobCoversFeatureBranch": false,
+    "windowsBuildCoversFeatureBranch": false
+  }
+}

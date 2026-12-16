@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - "validation/daily-report-ledger/**"
+      - "validation/android-packaging-contract/**"
       - "validation/daily-report-ledger/desktop-windows/**"
       - "validation/daily-report-ledger/daily-report-migration-preview.test.cjs"
       - "validation/daily-report-ledger/daily-report-migration-backup.js"
@@ -33,6 +34,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Audit pinned Android packaging source contract
+        run: node --test validation/android-packaging-contract/android-packaging-contract.test.cjs
       - name: Check ledger syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger.js
       - name: Check migration syntax

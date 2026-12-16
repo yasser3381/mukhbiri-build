@@ -8,6 +8,9 @@ final class MigrationGenerationGateCandidate {
         long reserveFence() throws Exception;
         CommitStatus commitIfCurrent(long expectedGeneration, long fence, String operationId, String sourceDigest) throws Exception;
     }
+    interface DirectoryBoundGenerationLedger extends GenerationLedger {
+        boolean isBoundTo(DirectoryFlockLockCandidate lock);
+    }
     static final class Snapshot {
         final long generation, lastIssuedFence, lastCommittedFence;
         Snapshot(long generation, long lastIssuedFence, long lastCommittedFence) {
@@ -24,11 +27,18 @@ final class MigrationGenerationGateCandidate {
         }
     }
     private MigrationGenerationGateCandidate() {}
+    private static void requireMatchingLock(DirectoryFlockLockCandidate lock, GenerationLedger ledger) {
+        if (ledger instanceof DirectoryBoundGenerationLedger
+                && !((DirectoryBoundGenerationLedger) ledger).isBoundTo(lock)) {
+            throw new IllegalArgumentException("generation ledger and operation must share the exact directory lock instance");
+        }
+    }
     static Preview createPreview(DirectoryFlockLockCandidate lock, GenerationLedger ledger,
                                   String operationId, String sourceDigest) throws Exception {
         if(lock==null || ledger==null || operationId==null || !operationId.matches("[a-f0-9]{32}")
                 || sourceDigest==null || !sourceDigest.matches("[a-f0-9]{64}"))
             throw new IllegalArgumentException("invalid preview input");
+        requireMatchingLock(lock, ledger);
         lock.assertOpen();
         Snapshot snapshot=ledger.readSnapshot();
         long fence=ledger.reserveFence();
@@ -38,6 +48,7 @@ final class MigrationGenerationGateCandidate {
     static CommitStatus commit(DirectoryFlockLockCandidate lock, GenerationLedger ledger,
                                Preview preview, boolean explicitlyConfirmed) throws Exception {
         if(lock==null || ledger==null || preview==null) throw new IllegalArgumentException("missing commit input");
+        requireMatchingLock(lock, ledger);
         if(!explicitlyConfirmed) throw new SecurityException("explicit user confirmation is required");
         lock.assertOpen();
         CommitStatus status=ledger.commitIfCurrent(preview.sourceGeneration,preview.fence,preview.operationId,preview.sourceDigest);

@@ -20,6 +20,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -755,6 +758,39 @@ public final class BackupArtifactStatusClassifierTest {
             if (lock != null) lock.close();
             removeTree(moved);
             removeTree(replacement);
+        }
+    }
+
+    @Test
+    public void parentDirectoryFlockSerializesIndependentChildLockOpens() throws Exception {
+        File dir = newDirectory();
+        DirectoryFlockLockCandidate first = DirectoryFlockLockCandidate.acquire(dir);
+        CountDownLatch attempting = new CountDownLatch(1);
+        CountDownLatch acquired = new CountDownLatch(1);
+        AtomicReference<Throwable> threadFailure = new AtomicReference<>();
+        Thread contender = new Thread(() -> {
+            attempting.countDown();
+            try (DirectoryFlockLockCandidate second = DirectoryFlockLockCandidate.acquire(dir)) {
+                acquired.countDown();
+            } catch (Throwable error) {
+                threadFailure.set(error);
+            }
+        }, "backup-parent-flock-contender");
+        try {
+            contender.start();
+            assertTrue("contender did not start", attempting.await(5, TimeUnit.SECONDS));
+            assertFalse("second independent open must wait on the same parent inode",
+                acquired.await(250, TimeUnit.MILLISECONDS));
+            first.close();
+            assertTrue("contender did not acquire after first lock release",
+                acquired.await(5, TimeUnit.SECONDS));
+            contender.join(5000);
+            assertFalse("contender thread must terminate", contender.isAlive());
+            if (threadFailure.get() != null) throw new AssertionError("contender lock acquisition failed", threadFailure.get());
+        } finally {
+            first.close();
+            contender.join(5000);
+            removeTree(dir);
         }
     }
 

@@ -3172,3 +3172,23 @@
 - لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`. لم يتم تفعيل restore أو migration، ولم تجر كتابة إلى persistence، ولم يتم دمج أو إصدار أو نشر نسخة.
 - commit المصدر الذي خضع لاختبارات 47/47: `70b11d8399636347ff2fb3da8c502685c1824b3e`.
 - تم حفظ هذا القسم في commit المذكرة `b681513022eaf62471a71a421410508e302d98a4`، وهو HEAD الحالي لفرع التحقق بعد التوثيق.
+
+## القسم 254 — حقن فشل القراءة والإغلاق في قارئ bundle (16 ديسمبر 2026)
+
+### 254.1 التغيير في harness
+- أضيف عقد `BundleIo` package-private داخل `BackupArtifactBundleReader` مع تنفيذ أصلي افتراضي يمرر العمليات إلى `NativeRenameNoReplace`. المسار العادي ما زال يستخدم JNI نفسه؛ نقطة الحقن محصورة في قارئ Java واختبارات harness.
+- أضيف اختبار `bundleReaderClosesDescriptorWhenPayloadReadFails`: يحقن IOException عند قراءة `payload.bin` ويتحقق من أن قارئ bundle يحاول إغلاق واصف مجلد الحزمة مرة واحدة، ويحافظ على خطأ القراءة الأصلي.
+- أضيف اختبار `bundleReaderRejectsSnapshotWhenBundleDescriptorCloseFails`: ينفذ الإغلاق الفعلي للواصف ثم يحاكي إبلاغ close عن EIO، ويتحقق من أن القارئ لا يعيد snapshot عند فشل الإغلاق.
+- رُفع شرط script على API24 وAPI35 من 47 إلى 49 اختباراً، مع اشتراط تطابق العدد ورمز خروج instrumentation قبل PASS.
+
+### 254.2 حالة التحقق
+- commits التنفيذ المتتابعة: `83fab1ec24ef5d8c2fd2b673df02f86b3be0ab27` (IO seam)، `079b8f209a80a11a32f79e4481ff17a52f7efa2f` (اختبارا الفشل)، ثم `29bcf0c620985ed4bd52ce626ca03a52433c3096` (API24 count guard) و`9760094df0bf5d788fe57768d6cf5569312ef516` (API35 count guard).
+- API24: [Run 49892143226](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892143226) — قيد التنفيذ عند التوثيق، على commit `29bcf0c620985ed4bd52ce626ca03a52433c3096`.
+- API35: [Run 49892159050](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892159050) — قيد التنفيذ عند التوثيق، على commit `9760094df0bf5d788fe57768d6cf5569312ef516`.
+- لا تُسجل اختبارات 49/49 ناجحة قبل اكتمال التشغيلين والتحقق من النتيجة.
+
+### 254.3 حدود التغيير
+- حقن close في الاختبار ينفذ close الحقيقي أولاً ثم يحاكي EIO في قيمة الإرجاع؛ وهو يختبر سياسة القارئ عند الإبلاغ عن فشل الإغلاق، لا فشل kernel close فعلياً.
+- حقن read يجري عند حد Java adapter، وليس حقناً داخل syscall read الأصلي. مسار JNI الفعلي تمت مراجعته: يرفض symlink، يثبت هوية الملف وحجمه وmetadata قبل/بعد القراءة، ويبلغ عن أخطاء القراءة أو الإغلاق معاً؛ لكن لم يجر حقن أخطاء syscall read/close داخلياً.
+- لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`. لا تفعيل للاستعادة أو migration، ولا persistence writes أو دمج أو إصدار أو نشر.
+- HEAD فرع التحقق عند كتابة هذا القسم: `9760094df0bf5d788fe57768d6cf5569312ef516`.

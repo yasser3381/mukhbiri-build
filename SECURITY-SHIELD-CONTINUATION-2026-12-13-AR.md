@@ -3551,3 +3551,14 @@
 - ملف `MigrationBackupStorageTest.java` يبدأ أيضاً بـ `package dz.mukhbiri.app;`؛ لذلك فإن عدم عمل الاستبدال لا ينتج mismatch في الإعداد الحالي، لأن المصدر والهدف متطابقان بالفعل.
 - تم تعديل وصف الاختبار ليصنفها كـ **عيب قابل للظهور عند تغيير appId مستقبلاً**، وليس كفشل حالي مؤكد في بناء APK. الاختبار يثبت أن regex لا يواكب تغيير appId، لكنه لا يثبت أن البناء الحالي يتعطل.
 - هذا التصحيح لا يلغي أن regex مختلف/معيب؛ لكنه يضبط تقدير الأثر الحالي ويمنع المبالغة.
+
+
+### 266.3 نتيجة التحقق بعد تصحيح توصيف appId — Run 140
+- التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49925863200
+- commit المختبر: `c8bc2b2bd9d26e0d86d1f7a45443aa6a8c82f6cb`.
+- Run 140 انتهى `success` على Ubuntu وWindows.
+- اختبار MainActivity/package audit: 7/7 في كل نظام، ويتحقق من أن appId الحالي يطابق package المصدر، وأن regex المعيب لا يعيد الكتابة إذا تغير appId افتراضياً.
+- اختبار Android packaging contract: 8/8 في كل نظام.
+- مجموعة الاختبارات: Windows 189/189؛ Ubuntu 182 ناجحاً و0 فشل و7 متخطاة لاختصاصها بـ Windows.
+- تم تصحيح التوثيق لعدم ادعاء وجود mismatch حالي؛ لم يُعدّل private source.
+- لا حاجة لإعادة Run 140 على commit نفسه.

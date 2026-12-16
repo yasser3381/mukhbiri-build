@@ -3282,3 +3282,26 @@
 - [Run 49803085089](https://github.com/yasser3381/mukhbiri-build/actions/runs/49803085089) سجّل نجاح اختبار Capacitor bridge المسجل `MigrationLockCapacitorBridgeTest` (1/1) ونجاح DirectoryFlock (6/6)، ثم فشل exact-source filesystem test نفسه عند `Os.link`/ `EACCES`. لذلك لا يوصف أي من التشغيلين بأنه نجاح workflow كامل؛ نجاح مجموعتي القفل والجسر مستقل ومثبت في سجلاتهما.
 - لا يزال القفل غير مستخدم من `MukhbiriMigrationBackupPlugin.write/read/status`، ولا يمرره `android-bridge.js` إلى `createPersistence()`. وجود primitive واختباره لا يعني تكامله مع backup writer أو journal/snapshot. كما أن اختبار bridge استخدم `MigrationLockBridgeTestActivity`، وهو test host لا BridgeActivity الإنتاجي.
 - الخطوة التنفيذية التالية: نقل/تجميع primitive القفل في Android validation build الذي يحتوي backup plugin، ثم فرض القفل نفسه داخل عمليات backup status/write/read، وتمرير `createAndroidMigrationLockProvider(MukhbiriMigrationBackupLock)` إلى `createPersistence()`. بعدها تُضاف اختبارات متزامنة تثبت أن backup وpersistence ينتظران بعضهما عبر عمليتين مستقلتين، مع إعادة التحقق من الهوية بعد العملية. لا يكفي اختبار adapter وحده.
+
+
+## القسم 258 — تمرير سياق القفل نفسه إلى تحقق النسخة الاحتياطية (16 ديسمبر 2026)
+
+### 258.1 التغيير في عقد معاملة الترحيل
+- عُدّل `daily-report-migration-transaction.js` بحيث يمرر `lockContext: lock` إلى `backup.ensureVerified()` بعد أن تحصل المعاملة على القفل وتتحقق من هويته. هذا يمنع تصميم adapter النسخ الاحتياطي على أنه يحصل تلقائياً على قفل ثانٍ مستقل أثناء امتلاك المعاملة القفل بالفعل.
+- عُدّل `android-migration-lock-provider.js` ليعرض `getNativeToken()` على مقبض القفل، ويعيد الرمز المعتم فقط ما دام المقبض مفتوحاً؛ بعد الإغلاق يرفض الوصول إليه بالرمز `PERSISTENCE_LOCK_CLOSED`. المقصود أن يمرر adapter Android الرمز إلى إضافة النسخ الاحتياطي حتى تتحقق من نفس القفل، لا أن تعيد فتح flock.
+- أضيفت اختبارات تثبت أن backup verification يتلقى نفس مقبض القفل الذي تحمله معاملة الترحيل، وأن adapter Android يعرض الرمز فقط خلال عمر القفل ويمنعه بعد الإغلاق.
+
+### 258.2 نتائج CI المؤكدة
+- [Run 49908646844](https://github.com/yasser3381/mukhbiri-build/actions/runs/49908646844) على commit `4d3f89035bdc8aa64c53d808a5e5462d9b5d8142`: نجاح Ubuntu وWindows.
+- Ubuntu: `# tests 189`, `# pass 182`, `# fail 0`, `# skipped 7`.
+- Windows: `# tests 189`, `# pass 189`, `# fail 0`, `# skipped 0`.
+- نجحت خطوات syntax وtransaction modules والاختبار الكامل في النظامين. اختلاف skipped سببه اختبارات Windows-only على Ubuntu، لا إخفاقاً.
+
+### 258.3 الحدود المتبقية — لا يُدّعى اكتمال التكامل
+- هذا تغيير في عقد JavaScript المرشح فقط. لم يُعدّل بعد `MukhbiriMigrationBackupPlugin.java` ليقبل `lockToken` ويتحقق من أنه يمثل القفل النشط نفسه، ولم يُحوّل `MukhbiriMigrationBackupLockPlugin` إلى registry/service مشتركة يمكن لإضافة النسخ الاحتياطي الرجوع إليها.
+- لم يُربط `android-bridge.js` بعد بمحوّل القفل في `createPersistence()`، ولا توجد حتى الآن طريقة مثبتة لتمرير `lockContext` من معاملة الترحيل إلى استدعاء Capacitor backup عبر كل مسارات الاستعادة/الكتابة. لا تستعمل `getNativeToken()` في التطبيق بعد.
+- لا تزال إضافة القفل وDirectoryFlockLockCandidate موجودة في مشروع parity منفصل عن مشروع Android backup compile، واختبار الجسر السابق test host فقط. يجب توحيد build/source set وإثبات تسجيل الإضافتين معاً ثم اختبار backup وpersistence بعمليتين منفصلتين، مع عدم فتح قفل متداخل.
+- لم يتغير المستودع الخاص أو الإنتاج، وبقي `integrationEnabled=false`، ولم تُفعّل الاستعادة أو الترحيل أو أي كتابة بيانات.
+
+### 258.4 الخطوة التالية
+- بناء نقطة خدمة/registry مشتركة داخل Android build واحد: lock plugin ينشئ المقبض ويحتفظ بالرمز؛ backup plugin يستقبل الرمز ويستدعي assert على المقبض نفسه قبل/بعد القراءة أو الكتابة؛ وpersistence adapter يستعمل القفل ذاته. تُختبر حالات الرمز المفقود/المزور/المنتهي، استدعاء backup تحت lock قائم دون deadlock، وفقد هوية المجلد أثناء العملية.

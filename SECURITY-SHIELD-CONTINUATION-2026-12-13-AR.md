@@ -2967,3 +2967,19 @@
 - GitHub Actions [Run 49796915025](https://github.com/yasser3381/mukhbiri-build/actions/runs/49796915025): Ubuntu نجح بـ 189 اختباراً، 182 ناجحاً و7 متخطاة لأنها خاصة بـ Windows، دون أي فشل؛ Windows نجح بـ 189/189، دون فشل أو تخطٍ. اختبار Android adapter عبر persistence facade نجح على النظامين.
 - حدود الإثبات: واجهة Capacitor native هنا محاكاة عقدية داخل Node، وليست استدعاءً فعلياً للـ Android plugin. كما لم يثبت بعد أن كل كتابات التطبيق في Android تمر عبر المزود نفسه، ولا أن plugin مسجل وموصول في التطبيق. لا تزال خطوة اختبار عمليات Android مستقلة تنفذ عمليات persistence الفعلية عبر الجسر الحقيقي مطلوبة.
 - لا تغيير في المستودع الخاص أو الإنتاج، ولا تسجيل للـ plugin في التطبيق الفعلي، ولا تغيير لـ `integrationEnabled=false`، ولا تفعيل للترحيل أو إصدار نسخة.
+
+
+## القسم 244 — إثبات جسر Capacitor الحقيقي وفصل عائق hard-link
+
+- أضيف مضيف Capacitor اختباري معزول MigrationLockBridgeTestActivity يسجل MukhbiriMigrationBackupLockPlugin قبل إنشاء BridgeActivity، مع صفحة WebView اختبارية. لا يُضاف هذا النشاط إلى التطبيق الخاص أو الإنتاج.
+- أصلح commit f091172c486a3bbc6db8f33ee56b5eb787e62a24 سباقاً في اختبار JS: كان الاختبار يقرأ قيمة نتيجة acquire/assert القديمة قبل أن تنتهي عملية release. أصبح يمسح قيمة النتيجة قبل بدء release ثم ينتظر نتيجة جديدة.
+- GitHub Actions [Run 49803085089](https://github.com/yasser3381/mukhbiri-build/actions/runs/49803085089) على commit المذكور:
+  - تجميع plugin في Debug وRelease: نجاح.
+  - فحص أن native fault injection موجود في Debug فقط: نجاح.
+  - اختبار Capacitor bridge الحقيقي على Android API 35: Starting 1 tests ثم Finished 1 tests وBUILD SUCCESSFUL. يثبت تسجيل plugin في مضيف Capacitor اختباري، واستدعاء acquireLock وassertLock عبر JavaScript، ثم releaseLock بعد انتهاء OwnerSession.
+  - اختبارات DirectoryFlockLockCandidate المعزولة: Starting 6 tests ثم Finished 6 tests وBUILD SUCCESSFUL؛ وتشمل التنافس بين عمليتين، وتحرير القفل عند موت العملية، واختبارات lifecycle وهوية المجلد.
+  - مجموعة exact-source filesystem: فشلت باختبار واحد من 73 عند exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب Os.link وإرجاع EACCES (Permission denied). سجل التشخيص أظهر أن UID المجلد والملف متطابقان، وصلاحيات المجلد 0700 والملف 0600، ومع ذلك فشل hard-link في محاكي API 35. بقية اختبارات المجموعة أظهرت نجاحات PASS في سجل البروتوكول.
+- النتيجة الكلية للـworkflow هي failure بسبب اختبار hard-link أعلاه؛ لا نصف التشغيل كله بالنجاح. نجاح جسر Capacitor والقفل المعزول مستقل ومثبت.
+- لا نعيد نفس الاختبارات على commit نفسه. عائق Os.link ما زال قائماً في نسخة المصدر الخاص التي يجري فحصها؛ لا نعطّل الاختبار ولا نعتبر EACCES نجاحاً. يلزم قرار/حل في source المعني أو إثبات بديل متوافق على بيئة Android مدعومة قبل اعتبار مسار النشر سليماً.
+- حدود الإثبات: الجسر يعمل في مضيف اختبار معزول يسجل plugin صراحة، وليس في التطبيق الفعلي. لم يُربط plugin بـMainActivity أو android-bridge.js أو جميع عمليات persistence في التطبيق الخاص، ولم تُفعّل integrationEnabled وما زالت false. كما أن هذا لا يثبت تكامل الترحيل end-to-end.
+- لا تغيير في المستودع الخاص أو الإنتاج، ولا تشغيل ترحيل على بيانات مستخدم، ولا إصدار Windows أو Android.

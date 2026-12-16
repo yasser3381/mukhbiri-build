@@ -78,3 +78,20 @@ test('write guard rejects customized MainActivity without overwriting it', () =>
   ), /يحتوي تخصيصات غير مطابقة للقالب المعروف/);
   assert.equal(fsWrites.length, 0);
 });
+
+
+test('migration backup instrumentation vector package rewrite currently fails for a normal Java package', () => {
+  const pkg = snapshot.migrationBackupTestPackageRewrite.expectedAndroidPackageExample;
+  const originalVector = snapshot.migrationBackupTestPackageRewrite.inputVectorPackageLine + '\npublic class MigrationBackupStorageTest {}\n';
+  const fs = { readFileSync() { return originalVector; } };
+  const path = { join(...parts) { return parts.join('/'); } };
+  const root = '/isolated/source';
+  const generated = vm.runInNewContext(
+    snapshot.migrationBackupTestPackageRewrite.exactStatement + '\nmigrationBackupStorageTest',
+    { fs, path, root, pkg }
+  );
+  assert.match(generated, /^package dz\.mukhbiri\.app;\n/);
+  assert.doesNotMatch(generated, new RegExp('^package ' + pkg.replaceAll('.', '\\.') + ';'));
+  const corrected = originalVector.replace(/package [\w.]+;/, 'package ' + pkg + ';');
+  assert.match(corrected, /^package com\.example\.mukhbiri;\n/);
+});

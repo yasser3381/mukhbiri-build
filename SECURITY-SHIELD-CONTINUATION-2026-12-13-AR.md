@@ -3521,3 +3521,15 @@
 - Ubuntu: الاختبار الثابت السابق 8/8، واختبار توليد MainActivity الجديد 6/6، ومجموعة الاختبارات العامة 182 ناجحاً و0 فشل و7 متخطاة لاختصاصها بـ Windows؛ جميع خطوات الوظيفة انتهت بنجاح.
 - Windows: checkout اكتمل وNode setup كان جارياً عند آخر تحقق؛ لم تبدأ بعد خطوات الاختبار الجديدة. لذلك Run 138 لم يصل بعد إلى نتيجة نهائية شاملة.
 - لا تعِد اختبارات Ubuntu التي نجحت على هذا commit. تابع Windows job فقط حتى تظهر النتيجة النهائية.
+
+
+## القسم 266 — اكتشاف خلل إعادة كتابة package لاختبار Android الخاص بالنسخ الاحتياطي (16 ديسمبر 2026)
+
+- المصدر الخاص: `post-sync.js` على الفرع `feature/daily-report-backup-gate-contract-2026-12-13`، blob SHA `3e094086028b122baf2b786d9ea2f69f8c68d038`.
+- السطر الذي يقرأ `MigrationBackupStorageTest.java` يستخدم `replace(/package [\\w.]+;/, ...)`، بينما أسطر RootRecovery وLAN Sync المجاورة تستخدم `/package [\w.]+;/`.
+- ملف الاختبار الأصلي blob SHA `6f5a4605aed739531ea8c425ca24b111e50c2922` ويبدأ بـ `package dz.mukhbiri.app;`.
+- اختبار VM في harness ينفذ التعبير المقتبس نفسه مع package هدف `com.example.mukhbiri`، ويثبت أن التعبير الحالي يبقي `dz.mukhbiri.app` كما هي، بينما regex الصحيح يبدلها إلى package الهدف.
+- هذا خلل مصدر خاص مثبت بالتحليل والتنفيذ المعزول؛ لم نصلحه في المستودع الخاص ولم ننسخ ملف Java الخاص كاملاً إلى العام.
+- الأثر المحتمل: ملف instrumentation test المولّد قد يبقى في package غير متوافقة مع namespace/مسار التطبيق. يلزم إثبات أثره في بناء Android الفعلي بعد إصلاحه من صاحب المستودع؛ لا نزعم أن APK الحالي يفشل قبل إجراء build.
+- أُضيف الاختبار إلى مجموعة MainActivity generation audit الموجودة في workflow. لا يتطلب إعادة اختبار كامل سابق؛ CI سيشغّل اختبار التدقيق الجديد تلقائياً على Ubuntu وWindows.
+- لا تغيير في migration أو integrationEnabled أو lock wiring أو بيانات المستخدم.

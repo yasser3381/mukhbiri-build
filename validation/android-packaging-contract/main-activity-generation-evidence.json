@@ -23,5 +23,16 @@
     "MukhbiriRootRecoveryPlugin",
     "MukhbiriLanSyncPlugin"
   ],
-  "limitations": "The test executes the exact captured template expression and guard snippets from the pinned private post-sync.js blob. It does not execute the complete private post-sync script or build an APK."
+  "limitations": "The test executes the exact captured template expression and guard snippets from the pinned private post-sync.js blob. It does not execute the complete private post-sync script or build an APK.",
+  "migrationBackupTestPackageRewrite": {
+    "sourcePath": "post-sync.js",
+    "sourceGitBlobSha": "3e094086028b122baf2b786d9ea2f69f8c68d038",
+    "sourceLines": "82-86",
+    "exactStatement": "const migrationBackupStorageTest = fs.readFileSync(path.join(root, 'android-migration-backup-test-vectors', 'MigrationBackupStorageTest.java'), 'utf8').replace(/package [\\\\w.]+;/, 'package ' + pkg + ';');",
+    "inputVectorPath": "android-migration-backup-test-vectors/MigrationBackupStorageTest.java",
+    "inputVectorGitBlobSha": "6f5a4605aed739531ea8c425ca24b111e50c2922",
+    "inputVectorPackageLine": "package dz.mukhbiri.app;",
+    "expectedAndroidPackageExample": "com.example.mukhbiri",
+    "finding": "The double-escaped character class in the captured regex does not match ordinary Java package identifiers such as dz.mukhbiri.app; the source package line remains unchanged instead of being rewritten."
+  }
 }

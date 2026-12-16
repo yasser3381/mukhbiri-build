@@ -102,7 +102,9 @@ public final class MigrationLockCapacitorBridgeTest {
                 Object pending = evaluate(instrumentation, webView, "window.__migrationLockResult || ''");
                 assertEquals("release remains blocked while operation owns lock monitor", "", pending);
             }
-            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            // Do not clear the result here: releaseLock may complete immediately after
+            // the monitor is released. Clearing now could erase a successful callback
+            // before awaitResult observes it.
             Object releaseResult = awaitResult(instrumentation, webView, 15);
             assertEquals("{\"released\":true}", releaseResult);
         } finally {

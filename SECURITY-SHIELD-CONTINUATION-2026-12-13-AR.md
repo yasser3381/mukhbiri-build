@@ -2842,3 +2842,17 @@
 - حدود النتيجة: هذا مرشح تحقق وليس قفلاً معتمداً للإنتاج. يعتمد على عملية PowerShell فرعية؛ يفترض أن مجلد القفل خاص بالتطبيق ومحمي بـ ACL موثوق؛ ولا ينسق إلا المستدعين الذين يستخدمون المسار canonical نفسه. لم يُربط بعد بـ persistence أو journal أو snapshot أو import أو حل التعارضات. كما لا يجعل append للسجل واستبدال snapshot معاملة ذرية واحدة.
 - قبل اعتماده يجب تدقيق توفر PowerShell وسياسة التغليف، ACL وهوية المجلد الأب، سلوك helper عند إغلاق/تحديث Electron، canonicalization لمسار القفل، ثم إدخال نطاق قفل موحد في جميع عمليات الكتابة والقراءات التي تتطلب رؤية متسقة.
 - لم يحدث أي تغيير في المستودع الخاص أو التطبيق الإنتاجي، ولم يتم تفعيل الترحيل أو إصدار نسخة.
+
+
+## القسم 233 — فرض القفل على واجهة persistence وإعادة تحميل الحالة القديمة
+
+- جعلت `createPersistence` يشترط `lockProvider.acquire()`؛ لم يعد إنشاء واجهة التخزين ممكناً دون مزوّد قفل. وتُنفذ داخل القفل عمليات: `ensureReady` و`load` و`save` و`exportEnvelope` و`importEnvelope` و`migrateDailyReportLedger` و`resolveConflict` و`resolveConflicts`.
+- يظل حل التعارضات مسموحاً عندما تكون projection مغلقة بسبب التعارض: يستدعي المسار `coordinator.refreshJournal()` لإعادة تحميل سجل العمليات فقط، ثم ينفذ حل التعارض دون محاولة فتح projection المتعارضة مسبقاً.
+- أضيف `journal.reload()` لإسقاط cache وإعادة قراءة journal من التخزين الدائم، و`coordinator.refresh()` لإعادة بناء الحالة من journal وsnapshot تحت القفل. تتحقق الواجهة من وجود بيانات/لقطة قبل refresh حتى لا تنشئ snapshot فارغة لمجرد تكرار ensureReady على تخزين جديد.
+- عند فشل تحرير القفل بعد عملية مكتملة، يبلغ الخطأ `outcomeMayBeCommitted=true`. وإذا فُقد القفل بعد تنفيذ المهمة، يبلغ `PERSISTENCE_LOCK_LOST_AFTER_OPERATION` مع نفس علامة النتيجة المحتمل اعتمادها؛ يجب حينها reconciliation لا إعادة المحاولة العمياء.
+- أضيف اختبار regression لنسختين مستقلتين من persistence تفتحان backing journal/snapshot نفسه قبل الكتابة. تكتب الأولى سجلاً، ثم تكتب الثانية سجلاً آخر بعد إعادة تحميل الحالة الدائمة تحت القفل. بعد إعادة الفتح يجب أن يبقى السجلان معاً. الاختبار كشف أن القفل وحده لا يكفي إذا بقيت نسخة الذاكرة قديمة وتكتب فوق بيانات العملية الأخرى.
+- GitHub Actions [Run 49776112128](https://github.com/yasser3381/mukhbiri-build/actions/runs/49776112128) — conclusion success:
+  - Windows job `153347027496`: `179/179`، 0 fail، 0 skipped.
+  - Ubuntu job `153347027174`: `176 pass`، 0 fail، و3 Windows-only skipped.
+- حدود النتيجة: اختبار persistence استخدم test lock provider داخل العملية، ولم يجمع بعد قفل Windows OS الحقيقي مع file-backed journal/snapshot في اختبار end-to-end. كما لم يُربط هذا المسار بتطبيق الإنتاج، ولا يوجد بعد Windows/Android writer wiring شامل أو تنفيذ `commitAtomic` دائم أو اختبارات process-kill لكل حدود journal/snapshot.
+- بقيت كل التغييرات في مستودع التحقق العام. لم يتغير المستودع الخاص أو الإنتاج، ولم يتم تفعيل الترحيل أو إصدار نسخة.

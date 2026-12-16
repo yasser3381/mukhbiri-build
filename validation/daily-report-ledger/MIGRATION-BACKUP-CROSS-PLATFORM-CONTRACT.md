@@ -76,3 +76,18 @@ The validation harness includes `desktop-windows/windows-exclusive-file-lock-can
 Windows CI passed three platform-specific tests: independent-process serialization/release, kernel handle release after owner-process termination, and reparse-point rejection. Linux CI skips these three OS-specific tests and passes the remaining suite.
 
 This is a candidate, not an accepted production lock. It depends on a PowerShell child process, assumes the lock file's parent is a trusted application-private directory, and only coordinates callers that use the exact same canonical lock-file path. The lock is not yet injected into persistence, journal, snapshot, import, conflict resolution, or any other writer. It does not make the existing journal append plus snapshot replacement a single atomic commit. Before production use, review PowerShell availability/packaging policy, parent-directory ACL and identity, process lifecycle under Electron shutdown/update, lock-path canonicalization, and integrate one shared lock domain across every mutation and read that must observe a consistent transaction.
+
+
+## Persistence-wide lock enforcement and stale-cache refresh candidate (validation only)
+
+The persistence facade now requires a `lockProvider.acquire()` adapter. It holds the returned `assertCurrent()/close()` handle across initialization, load, save, export, import, migration, and conflict-resolution operations. A lock release failure after an operation is marked `outcomeMayBeCommitted`; loss detected after the operation is reported as `PERSISTENCE_LOCK_LOST_AFTER_OPERATION` for reconciliation rather than a blind retry.
+
+The journal adds `reload()`, which discards in-memory journal state and re-reads the durable journal. The coordinator adds `refresh()` to reload journal plus snapshot projection, and `refreshJournal()` for conflict resolution where the coordinator must remain closed until all journal conflicts are resolved. Under the lock, the persistence facade refreshes cached state whenever an existing snapshot/data set is present. Empty, never-initialized storage remains empty until a write is requested.
+
+A regression test creates two independent persistence instances over the same backing journal/snapshot and shared test lock. Both are opened before either writes; the first writes one record, then the second must reload durable state under the lock before adding a second record. Reopening must retain both records. This test caught a stale-cache defect: merely serializing writers is insufficient if a process retains an old in-memory journal and overwrites newer durable bytes.
+
+GitHub Actions [Run 49776112128](https://github.com/yasser3381/mukhbiri-build/actions/runs/49776112128) passed:
+- Windows job `153347027496`: 179 tests, 179 pass, 0 fail, 0 skipped.
+- Ubuntu job `153347027174`: 176 pass, 0 fail, 3 Windows-only tests skipped.
+
+Important limit: the persistence test uses a deterministic in-process test lock provider. The separate Windows OS lock candidate has its own Windows process tests, but they have not yet been combined end-to-end with the real Windows journal/snapshot file adapters. This is still a validation harness contract, not production wiring. Every actual writer in the app must use the same OS lock provider and refresh path; Android needs its own native provider with the same contract. Durable `commitAtomic` and process-kill recovery at journal/snapshot boundaries remain unimplemented.

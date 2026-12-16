@@ -5,9 +5,8 @@ import java.io.IOException;
 
 /**
  * Parent-directory flock plus a pinned child directory descriptor.
- * All cooperating backup operations below the same trusted parent serialize
- * on one stable inode, so replacing the child pathname cannot create a second
- * independent child-inode lock domain.
+ * Cooperating operations below the same trusted parent serialize on one
+ * stable inode, while the child descriptor remains pinned for relative I/O.
  */
 final class DirectoryFlockLockCandidate implements AutoCloseable {
     private int parentFd;
@@ -30,30 +29,42 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
         if (parentPath == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
             throw new IllegalArgumentException("trusted directory must have a named parent entry");
         }
+
         int parentFd = NativeRenameNoReplace.openDirectory(parentPath);
         if (parentFd < 0) throw new IOException("open trusted parent failed with errno=" + (-parentFd));
+
         int lockError = NativeRenameNoReplace.acquireDirectoryFlock(parentFd);
         if (lockError != 0) {
-            int closeError = NativeRenameNoReplace.closeDirectory(parent);
+            int closeError = NativeRenameNoReplace.closeDirectory(parentFd);
             IOException failure = new IOException("acquire parent directory flock failed with errno=" + lockError);
-            if (closeError != 0) failure.addSuppressed(new IOException("close parent after lock failure errno=" + closeError));
+            if (closeError != 0) {
+                failure.addSuppressed(new IOException("close parent after lock failure errno=" + closeError));
+            }
             throw failure;
         }
-        int child = NativeRenameNoReplace.openDirectoryAt(parent, name);
-        if (child < 0) {
-            NativeRenameNoReplace.releaseDirectoryFlock(parent);
-            NativeRenameNoReplace.closeDirectory(parent);
-            throw new IOException("open trusted child relative to locked parent failed with errno=" + (-child));
+
+        int childFd = NativeRenameNoReplace.openDirectoryAt(parentFd, name);
+        if (childFd < 0) {
+            int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(parentFd);
+            int closeError = NativeRenameNoReplace.closeDirectory(parentFd);
+            IOException failure = new IOException("open trusted child relative to locked parent failed with errno=" + (-childFd));
+            if (releaseError != 0) failure.addSuppressed(new IOException("release parent lock failed with errno=" + releaseError));
+            if (closeError != 0) failure.addSuppressed(new IOException("close parent failed with errno=" + closeError));
+            throw failure;
         }
+
         try {
-            if (!NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, name)) {
+            if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, childFd, name)) {
                 throw new IOException("trusted child directory identity changed during acquisition");
             }
-            return new DirectoryFlockLockCandidate(parentFd, child, name);
+            return new DirectoryFlockLockCandidate(parentFd, childFd, name);
         } catch (Throwable error) {
-            NativeRenameNoReplace.closeDirectory(child);
-            NativeRenameNoReplace.releaseDirectoryFlock(parent);
-            NativeRenameNoReplace.closeDirectory(parent);
+            int childCloseError = NativeRenameNoReplace.closeDirectory(childFd);
+            int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(parentFd);
+            int parentCloseError = NativeRenameNoReplace.closeDirectory(parentFd);
+            if (childCloseError != 0) error.addSuppressed(new IOException("close child after acquisition failure errno=" + childCloseError));
+            if (releaseError != 0) error.addSuppressed(new IOException("release parent after acquisition failure errno=" + releaseError));
+            if (parentCloseError != 0) error.addSuppressed(new IOException("close parent after acquisition failure errno=" + parentCloseError));
             if (error instanceof IOException) throw (IOException) error;
             if (error instanceof RuntimeException) throw (RuntimeException) error;
             if (error instanceof Error) throw (Error) error;

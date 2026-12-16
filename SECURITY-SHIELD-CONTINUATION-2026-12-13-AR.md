@@ -2939,3 +2939,11 @@
   - [Run 49782486042](https://github.com/yasser3381/mukhbiri-build/actions/runs/49782486042) — commit 0c8eb20 الذي يضم cleanup lifecycle؛ كان في تثبيت Android API 35 عند آخر فحص.
 - لم تكن أي من هذه التشغيلات قد أعطت نتيجة نهائية عند توثيق هذا القسم؛ لا يُعلن نجاح instrumentation قبل ظهور نتائج الاختبارين/الثلاثة صراحة.
 - لم يحدث تسجيل للـplugin في MainActivity أو ربطه بـandroid-bridge.js أو ربط جميع عمليات persistence به. لم يتم إثبات قفل متزامن عبر عمليتين منفصلتين، ولا process-death recovery، ولا commitAtomic/generation fencing على Android. لا تغيير في المستودع الخاص أو الإنتاج ولا تفعيل للترحيل.
+## القسم 241 — إثبات تحرير أقفال Android عند تدمير الإضافة
+
+- أضيف اختبار instrumentation مستقل pluginDestructionReleasesEveryHeldDirectoryLock في commit 9f86cea7288734a3f2b28799ba97a7ef875e9ddb. يضع الاختبار native lock handle داخل مجموعة الأقفال التي تديرها الإضافة، يستدعي handleOnDestroy()، ثم يتحقق من أن handle القديم أصبح مغلقاً وأن contender جديداً يستطيع الاستحواذ على القفل نفسه.
+- GitHub Actions [Run 49788181190](https://github.com/yasser3381/mukhbiri-build/actions/runs/49788181190) — النتيجة النهائية failure على مستوى workflow، لكن خطوة الاختبار المعزول للقفل نجحت: Finished 4 tests وBUILD SUCCESSFUL. وبذلك اجتازت اختبارات flock الأربعة، بما فيها lifecycle cleanup، على محاكي API 35.
+- فشل workflow لاحقاً في مجموعة exact-source الأوسع: 72 اختباراً، مع فشل واحد معروف في exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب Os.link وإرجاع EACCES (Permission denied). لا نخلط هذا الفشل باختبار القفل المعزول الذي نجح.
+- نجح قبل ذلك compile Debug/Release وفحص JNI، كما نجحت خطوة isolated directory-lock instrumentation. لا نعيد هذه الاختبارات على commit نفسه.
+- حدود ما ثبت: الاختبار الجديد يثبت استدعاء lifecycle cleanup وإغلاق المقبض المحفوظ وإمكانية إعادة الاستحواذ داخل instrumentation process؛ لكنه لا يثبت موت عملية Android فعلياً، ولا تنافس عمليتي تطبيق مستقلتين، ولا تسجيل plugin في التطبيق أو ربطه بجميع writers. ما زال Android lock bridge مرشحاً معزولاً وليس جزءاً من التطبيق.
+- بقي integrationEnabled=false، ولم يتغير المستودع الخاص أو التطبيق الإنتاجي، ولم يُفعّل الترحيل ولم يصدر أي إصدار.

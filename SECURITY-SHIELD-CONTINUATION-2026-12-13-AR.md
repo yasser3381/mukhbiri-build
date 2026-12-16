@@ -3210,9 +3210,10 @@
 - commits تعديل workflows: API24 `184da02281305499e6835ea752741cc0407cc839`، API35 `bae9683bb2bd2b6c1cb59a40eee0c4b6adf0ef09`.
 
 ### 255.3 تشغيلات التحقق
-- API24: [Run 49896200608](https://github.com/yasser3381/mukhbiri-build/actions/runs/49896200608) — قيد التنفيذ عند تحديث هذه المذكرة.
-- API35: [Run 49896209388](https://github.com/yasser3381/mukhbiri-build/actions/runs/49896209388) — قيد التنفيذ عند تحديث هذه المذكرة.
-- لا تسجل 51/51 ناجحة قبل تحقق سجلات instrumentation وعلامة PASS في كلا التشغيلين. لا تعاد اختبارات 51 على commits نفسها بعد نجاحها.
+- API24: [Run 49896200608](https://github.com/yasser3381/mukhbiri-build/actions/runs/49896200608) — workflow/job/compile/instrumentation كلها `success`؛ السجل يؤكد `BUILD SUCCESSFUL` و`OK (51 tests)` ثم `BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- API35: [Run 49896209388](https://github.com/yasser3381/mukhbiri-build/actions/runs/49896209388) — workflow/job/compile/instrumentation كلها `success`؛ السجل يؤكد `OK (51 tests)` ثم `BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- ظهرت أخطاء ADB عابرة وتحذيرات emulator أثناء الإقلاع، لكن خطوات الاستقرار/إعادة المحاولة أكملت، ثم نجحت instrumentation بالعدد المطلوب. لم تؤثر على النتيجة النهائية.
+- لا تعاد اختبارات 51 على commits نفسها بعد نجاحها.
 
 ### 255.4 الحدود
 - المدخل المحمي الجديد هو candidate في مستودع التحقق. لا تزال هناك دوال منخفضة المستوى تقبل واصفاً خاماً للاختبارات/التوافق؛ يجب ألا يستخدمها أي مسار تطبيق كمدخل استعادة عام.

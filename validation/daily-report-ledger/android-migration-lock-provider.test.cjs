@@ -13,6 +13,7 @@ test('maps native acquire/assert/release to persistence lockProvider contract', 
   };
   const provider = createAndroidMigrationLockProvider(native);
   const lock = await provider.acquire();
+  assert.equal(lock.getNativeToken(), 'token-0123456789abcdef');
   await lock.assertCurrent();
   await lock.close();
   await lock.close();
@@ -22,6 +23,7 @@ test('maps native acquire/assert/release to persistence lockProvider contract', 
     ['release', 'token-0123456789abcdef']
   ]);
   await assert.rejects(lock.assertCurrent(), { code: 'PERSISTENCE_LOCK_CLOSED' });
+  assert.throws(() => lock.getNativeToken(), { code: 'PERSISTENCE_LOCK_CLOSED' });
 });
 
 test('releases native lock even when caller operation fails', async () => {

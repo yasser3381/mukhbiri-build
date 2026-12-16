@@ -66,14 +66,18 @@ public final class MigrationLockCapacitorBridgeTest {
             evaluate(instrumentation, webView,
                     "(async()=>{try{const b=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
                     + "if(!b)throw new Error('backup plugin missing from shared host');"
-                    + "let rejected=false;try{await b.status();}catch(e){rejected=e.code==='LOCK_REQUIRED';}"
-                    + "if(!rejected)throw new Error('backup status did not reject missing lock token');"
+                    + "for(const [name,invoke] of ["
+                    + "['status',()=>b.status()],"
+                    + "['write',()=>b.write({data:'{}'})],"
+                    + "['read',()=>b.read({operationId:'0123456789abcdef0123456789abcdef'})]"
+                    + "]){let rejected=false;try{await invoke();}catch(e){rejected=e.code==='LOCK_REQUIRED';}"
+                    + "if(!rejected)throw new Error(name+' did not reject missing lock token');}"
                     + "const s=await b.status({lockToken:window.__migrationLockToken});"
                     + "if(s.integrationEnabled!==false)throw new Error('integration gate unexpectedly enabled');"
-                    + "window.__migrationLockResult='BACKUP_STATUS_USES_SHARED_LOCK:'+s.state;"
+                    + "window.__migrationLockResult='BACKUP_ALL_APIS_REQUIRE_SHARED_LOCK:'+s.state;"
                     + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
             Object backupResult = awaitResult(instrumentation, webView, 15);
-            assertTrue(String.valueOf(backupResult).startsWith("BACKUP_STATUS_USES_SHARED_LOCK:"));
+            assertTrue(String.valueOf(backupResult).startsWith("BACKUP_ALL_APIS_REQUIRE_SHARED_LOCK:"));
 
             // Release must remain available even after the owner session expires.
             MukhbiriOwnerSession.lock();

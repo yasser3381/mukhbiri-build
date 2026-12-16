@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - ".github/workflows/android-hardlink-capability-diagnostic.yml"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
   workflow_dispatch:
 
 permissions:
@@ -87,4 +88,4 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1800
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#diagnoseAppPrivateHardLinkCapability' :app:connectedDebugAndroidTest && { echo "HARDLINK_DIAGNOSTIC_LOGCAT_BEGIN api_level=${{ matrix.api-level }}"; adb logcat -d -s MigrationBackupParity:I || true; echo "HARDLINK_DIAGNOSTIC_LOGCAT_END api_level=${{ matrix.api-level }}"; }
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#compareNoReplacePublicationMethodsUsingPluginStyleTempFile' :app:connectedDebugAndroidTest && { echo "HARDLINK_DIAGNOSTIC_LOGCAT_BEGIN api_level=${{ matrix.api-level }}"; adb logcat -d -s MigrationBackupParity:I || true; echo "HARDLINK_DIAGNOSTIC_LOGCAT_END api_level=${{ matrix.api-level }}"; }

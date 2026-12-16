@@ -148,7 +148,7 @@ jobs:
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupDirectoryFlockTest :app:connectedDebugAndroidTest
 
-      - name: Diagnose exact-source hard-link publication on Android API 28
+      - name: Compare no-replace publication methods on Android API 28
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 28
@@ -156,7 +156,7 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1800
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#exactSourcePluginPublishesExclusivelyAndNeverReplaces' :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#compareNoReplacePublicationMethodsUsingPluginStyleTempFile' :app:connectedDebugAndroidTest && { echo "NO_REPLACE_COMPARE_LOGCAT_BEGIN api_level=28"; adb logcat -d -s MigrationBackupParity:I || true; echo "NO_REPLACE_COMPARE_LOGCAT_END api_level=28"; }
 
       - name: Run exact-source Android filesystem instrumentation
         uses: reactivecircus/android-emulator-runner@v2

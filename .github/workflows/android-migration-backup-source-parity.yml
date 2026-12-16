@@ -58,7 +58,23 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          packages=( "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" )
+          "$SDKMANAGER" "${packages[@]}"
+          attempt=1
+          max_attempts=4
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "Install NDK 27.2.12479018 attempt $attempt/$max_attempts"
+            if "$SDKMANAGER" "ndk;27.2.12479018"; then
+              break
+            fi
+            if [ "$attempt" -eq "$max_attempts" ]; then
+              echo "::error::NDK installation failed after $max_attempts attempts."
+              exit 1
+            fi
+            rm -rf "$SDK_ROOT/ndk/27.2.12479018" "$SDK_ROOT/.temp"
+            sleep 20
+            attempt=$((attempt + 1))
+          done
       - name: Verify preserved private source snapshots
         working-directory: validation/android-migration-backup-source-parity
         run: bash verify-source-parity.sh

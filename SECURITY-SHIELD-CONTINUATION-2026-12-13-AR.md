@@ -2810,3 +2810,20 @@
 - لكن البحث في `desktop-windows/main.js` و`desktop-windows/preload.js` لم يجد أي استدعاء لـ `migrateDailyReportLedger`، ولا تعرض preload API واجهة preview/confirm/commit للترحيل. وبالمثل لا يحتوي `android-bridge.js` استدعاءً للدالة أو تصديراً لها. إذن فجوة عدم وجود مسار تنفيذ migration متاح ومثبت للمستخدم قائمة على النظامين، رغم اختلاف طريقة تهيئة backup adapter.
 - لا يُستنتج من وجود adapter على Windows أو Android أن migration نفسها قد نُفذت أو أن backup gate يغطي كل التزامات المعاملة. الدالة الحالية في persistence ما زالت تفتقر إلى قفل OS-level مشترك وdurable generation/fencing وإعادة تحقق live state قبل commit والتأكيد الصريح.
 - لا تغيير في ملفات المصدر الخاص. هذا تدقيق قراءة فقط، ويحدد المطلوب التالي: تصميم API موحد للمنصتين يبدأ بـ preview غير مغير للبيانات، ثم confirm صريح، ثم commit محمي بقفل أصلي وgeneration/fencing وإعادة تحقق، مع اختبارات crash/retry/concurrency لكل نظام قبل ربط الواجهة.
+
+
+## القسم 231 — مرشح بروتوكول preview / confirmation / commit واختبار Windows + Ubuntu
+
+- أضيف إلى harness العام فقط ملف `validation/daily-report-ledger/daily-report-migration-transaction.js` مع اختبارات `daily-report-migration-transaction.test.cjs`. لا يستورد التطبيق الخاص ولا يربط واجهة Android أو Windows.
+- `preview()` يقرأ snapshot والجيل، يحلل نسخة cloned دون تعديل المصدر، وينشئ token opaque لمرة واحدة مربوطاً بالنص الأصلي exact sourceText وبصمته SHA-256 والجيل وoperationId. عند فشل التحويل لا ينشئ token صالحاً للالتزام.
+- `commitPreview(token, true)` يرفض غياب التأكيد الصريح، ثم يحصل على lock، ويتحقق من هويته، ويعيد قراءة المصدر قبل إنشاء backup. يحجز fencing token، ويتطلب نتيجة backup مطابقة لـ operationId وsourceText وsource digest وenvelope digest. ثم يعيد التحقق من القفل والمصدر بعد النسخ الاحتياطي وقبل استدعاء commitAtomic.
+- إذا تغير المصدر بعد المعاينة أو أثناء إنشاء النسخة الاحتياطية، لا ينفذ commit؛ وقد تبقى نسخة احتياطية orphan صحيحة، ولا يجوز اعتبارها دليلاً على حدوث الترحيل. كما أن token يستهلك قبل العملية ذات النتيجة المحتمل غموضها؛ أي commit غير مؤكد يتطلب reopen/reconciliation ومعاينة جديدة، لا إعادة المحاولة العمياء.
+- أضيفت معالجة صريحة لنتائج `STALE_GENERATION` و`STALE_FENCE` كي تعود كرفض آمن لا كنجاح. ويُرفض أي رد commit لا يطابق operationId/source digest أو لا يتقدم جيلاً واحداً بالضبط.
+- الاختبارات المستقلة المحلية على Node 22: 13/13 ناجحة. ثم أضيفت إلى workflow العام، ونجح التشغيل النهائي على commit `a245534c040a083b284ae7802d996adcdac6fe64`:
+  - GitHub Actions [Run 49772231445](https://github.com/yasser3381/mukhbiri-build/actions/runs/49772231445) — conclusion success.
+  - Ubuntu job `153333643819`: `1..174`, `# pass 174`, `# fail 0`.
+  - Windows job `153333644348`: `1..174`, `# pass 174`, `# fail 0`.
+  - اجتازت أيضاً خطوات syntax checks على النظامين.
+- هذه النتيجة تثبت سلوك طبقة orchestration المرشحة واختبارها على Windows/Ubuntu Node runtimes فقط. لا تثبت وجود Windows cross-process lock، ولا أن جميع الكتابات الأخرى تشارك القفل، ولا وجود تنفيذ `commitAtomic` يربط generation/fencing مع journal/snapshot ذرياً، ولا crash consistency على Windows أو Android.
+- الخطوة التقنية التالية قبل أي ربط: تنفيذ lock أصلي Windows عابر للعمليات وإدخاله في جميع مسارات الكتابة؛ ثم تنفيذ commitAtomic حقيقي يضمن generation/fence مع حدود journal/snapshot، وإجراء process-kill tests عند كل نقطة حرجة على النظامين. لا تزال `integrationEnabled=false` ولا واجهة ترحيل ولا تشغيل تلقائي.
+- لم يتغير المستودع الخاص أو تطبيق الإنتاج، ولم يحدث merge أو release أو نشر.

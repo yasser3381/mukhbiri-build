@@ -55,7 +55,9 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
             NativeRenameNoReplace.releaseDirectoryFlock(parent);
             NativeRenameNoReplace.closeDirectory(parent);
             if (error instanceof IOException) throw (IOException) error;
-            throw error;
+            if (error instanceof RuntimeException) throw (RuntimeException) error;
+            if (error instanceof Error) throw (Error) error;
+            throw new IOException("directory lock acquisition failed", error);
         }
     }
 

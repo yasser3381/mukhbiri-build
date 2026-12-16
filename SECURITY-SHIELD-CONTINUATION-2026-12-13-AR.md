@@ -3386,5 +3386,6 @@
 - بقي `integrationEnabled=false`، ولم يحدث ترحيل أو استعادة أو كتابة بيانات مستخدم أو تعديل للمستودع الخاص أو merge/release.
 
 ### 261.4 الخطوة التالية
-- بناء اختبار تكامل واحد يحمّل Android bridge مع persistence modules والـ native lock plugin المسجل في نفس test host، ويثبت أن `ensureLanSyncPersistence()` يمرر lockProvider فعلياً، وأن ensureReady/load/save/import/resolveConflict/resolveConflicts جميعها تحصل على المقبض الأصلي وتحرره بعد انتهاء I/O.
+- الخطوة الأولى هي تتبع نقطة تحميل `android-bridge.js` في Android app host الفعلي؛ ملف `validation/daily-report-ledger/index.html` لا يحتوي script tag لهذا الملف ولا `capacitor.js`، لذا لا يثبت وحده أن الجسر يعمل أو يُحمّل. يجب فحص loader/native activity قبل إنشاء اختبار تكامل واقعي.
+- بعد إثبات نقطة التحميل، بناء اختبار تكامل واحد يحمّل Android bridge مع persistence modules والـ native lock plugin المسجل في نفس test host، ويثبت أن `ensureLanSyncPersistence()` يمرر lockProvider فعلياً، وأن ensureReady/load/save/import/resolveConflict/resolveConflicts جميعها تحصل على المقبض الأصلي وتحرره بعد انتهاء I/O.
 - قبل ذلك، توثيق وفصل عائق `Os.link EACCES` عن نجاح مرشح `renameat2`، وعدم اعتماد candidate كبديل للمصدر الأصلي دون قرار نشر ذري no-replace مدعوم ومتحقق.

@@ -2926,3 +2926,16 @@
 - تم تعديل paths في workflow لتشمل ملف workflow نفسه حتى تؤدي تعديلاته إلى تشغيل CI.
 - التشغيل [Run 49781936653](https://github.com/yasser3381/mukhbiri-build/actions/runs/49781936653) بدأ على commit 5023badfae6ecfbe330217869615904a2a615fea، وحالته عند التوثيق in_progress في خطوة Compile exact private plugin in Debug and Release؛ لم يصل بعد إلى isolated lock instrumentation. لاحظ أن اختبار استبدال مجلد الأب أضيف في commit أحدث b502aa1، لذلك هذا التشغيل السابق لا يتضمن ذلك الاختبار.
 - لم يُسجل plugin في التطبيق، ولم تُوصل كل writers أو persistence lock provider، ولم يُثبت process-death cleanup. لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل.
+
+
+## القسم 240 — تحرير القفل عند تدمير Capacitor plugin
+
+- أضيفت معالجة lifecycle إلى MukhbiriMigrationBackupLockPlugin: عند handleOnDestroy تُعلّم الإضافة أنها في طور التدمير، وتُفرغ قائمة القفل المحتفظ بها تحت المزامنة، ثم تغلق جميع DirectoryFlockLockCandidate handles. أي acquire يكتمل بالتزامن مع التدمير يُرفض ويحرر القفل الذي حصل عليه بدلاً من تخزينه بعد إغلاق الإضافة.
+- أخطاء الإغلاق في مسار onDestroy تُسجل عبر Android Log؛ ويظل إغلاق واصف الملف عند موت العملية نفسها مضموناً من نظام التشغيل، لكن لا نعتبر ذلك بديلاً عن اختبار process-death مخصص.
+- Commit: 0c8eb20d015e5a3319adda3fd4e347148df6a336.
+- Android Actions:
+  - [Run 49781936653](https://github.com/yasser3381/mukhbiri-build/actions/runs/49781936653) — اجتاز compile Debug/Release وفحص وجود native fault hooks في Debug وغيابها في Release؛ كان في مرحلة isolated Android directory-lock instrumentation عند آخر فحص.
+  - [Run 49782044582](https://github.com/yasser3381/mukhbiri-build/actions/runs/49782044582) — نفس commit b502aa1 الذي يضم اختبار parent-path replacement؛ وصل إلى isolated Android directory-lock instrumentation بعد نجاح compile وفحوص JNI.
+  - [Run 49782486042](https://github.com/yasser3381/mukhbiri-build/actions/runs/49782486042) — commit 0c8eb20 الذي يضم cleanup lifecycle؛ كان في تثبيت Android API 35 عند آخر فحص.
+- لم تكن أي من هذه التشغيلات قد أعطت نتيجة نهائية عند توثيق هذا القسم؛ لا يُعلن نجاح instrumentation قبل ظهور نتائج الاختبارين/الثلاثة صراحة.
+- لم يحدث تسجيل للـplugin في MainActivity أو ربطه بـandroid-bridge.js أو ربط جميع عمليات persistence به. لم يتم إثبات قفل متزامن عبر عمليتين منفصلتين، ولا process-death recovery، ولا commitAtomic/generation fencing على Android. لا تغيير في المستودع الخاص أو الإنتاج ولا تفعيل للترحيل.

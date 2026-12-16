@@ -2789,3 +2789,15 @@
 - بذلك اجتاز فحص استبدال مسار الأب واختبارات المصنف على بيئتي API24 وAPI35 المحددتين، إضافة إلى اختبارات التوافق المساندة. لا تعني هذه النتائج أن كل سباقات نظام الملفات مستحيلة أو أن معاملة ترحيل البيانات الفعلية قد ثبتت ذريتها.
 - الحدود المتبقية: يجب اختبار crash consistency عند حدود النشر/تسجيل الجيل/الالتزام، وربط lock والناشر والدفتر بمسار migration حقيقي عبر واجهة preview ثم تأكيد صريح وcommit، مع إعادة التحقق من generation وfencing. لا تزال هذه مكونات harness؛ لم يُفعّل `integrationEnabled` ولم تُكشف دالة الترحيل للتطبيق.
 - لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يحدث دمج أو إصدار أو نشر.
+
+
+## القسم 229 — إعادة تدقيق ربط JavaScript في المستودع الخاص وتصحيح وصف الفجوة
+
+- أُعيد فحص فرع المصدر الخاص `feature/daily-report-backup-gate-contract-2026-12-13`، وما زال HEAD عند `26f05499fe51442a06b8baf4178504dadbd80792`. لم تُجرَ أي كتابة في المستودع الخاص.
+- تصحيح مهم لما ورد في وصف سابق: ملف `index.html` الحالي **يحمّل بالفعل** `daily-report-migration-backup.js` و`lan-sync-v2-android-migration-backup-adapter.js` و`lan-sync-v2-persistence.js`. لذلك لا يصح اعتبار غياب تحميل هذه الملفات هو الفجوة الحالية.
+- كذلك، `lan-sync-v2-persistence.js` ينشئ Android backup adapter تلقائياً عند وجود Capacitor plugin، ودالة `migrateDailyReportLedger()` تستدعي `ensureVerified()` وتتحقق من تطابق operationId وsourceText وبصمات المصدر/الغلاف قبل استدعاء `coordinator.save()`. هذا يثبت وجود بوابة backup داخل دالة persistence نفسها، وليس مجرد وجود ملفات منفصلة.
+- الفجوة المتبقية أدق من الوصف السابق: فحص `android-bridge.js` يثبت أنه يعرّف دوال `migrationBackupStatus/Write/Read` ويصدرها، لكنه لا يحتوي أي مرجع إلى `migrateDailyReportLedger` ولا يعرّف واجهة preview/confirm/commit لها. كما أن تهيئة persistence تستدعي `ensureReady()` فقط؛ لم يظهر استدعاء لدالة الترحيل في هذا المسار. البحث البرمجي في المستودع لم يُظهر استدعاءً آخر بالاسم، مع التنبيه إلى أن نتيجة بحث GitHub وحدها ليست إثباتاً شاملاً لغياب كل استدعاء ديناميكي.
+- ما زال plugin الخاص يعيد `integrationEnabled=false`. كما أن تحقق Java الخاص به يستخدم `new String(bytes, UTF_8)` في read وpost-write verification، ويستخدم `JSONObject/optInt/optLong` دون سياسة strict UTF-8 أو رفض مفاتيح JSON المكررة/الحقول الإضافية كما في validator المرشح في harness.
+- والأهم: دالة migration الحالية لا تتضمن OS-level lock مشتركاً يغطي backup والتحقق والكتابة النهائية، ولا generation/fencing durable revalidation بعد النسخة الاحتياطية، ولا تأكيداً صريحاً من المستخدم قبل commit. لذلك وجود `ensureVerified()` قبل `coordinator.save()` لا يكفي لاعتماد الترحيل أو كشفه في الواجهة.
+- الاستنتاج الحالي: ملفات envelope والـ adapter محمّلة، وطبقة persistence تحتوي دالة migration ذات backup gate، لكن مسار تنفيذ آمن ومتاح للمستخدم غير مكتمل. يجب إبقاء الدالة غير مكشوفة وعدم استدعائها تلقائياً إلى أن تكتمل بوابة preview/confirmation/commit والقفل الأصلي واختبارات الانقطاع والتنافس وإعادة التحقق.
+- هذا التدقيق للقراءة فقط. لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يُفعّل `integrationEnabled`، ولم يحدث دمج أو إصدار أو نشر.

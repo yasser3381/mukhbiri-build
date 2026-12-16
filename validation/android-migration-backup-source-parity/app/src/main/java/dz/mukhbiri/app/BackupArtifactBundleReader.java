@@ -17,25 +17,61 @@ final class BackupArtifactBundleReader {
     private static final String PREFIX = "daily-report-migration-";
     private static final String SUFFIX = ".bundle";
 
+    interface BundleIo {
+        int openDirectoryAt(int parentFd, String name);
+        int closeDirectory(int fd);
+        boolean isDirectoryAtCurrent(int parentFd, int childFd, String name) throws IOException;
+        String[] listDirectory(int directoryFd) throws IOException;
+        byte[] readFileAt(int directoryFd, String name, int maxBytes) throws IOException;
+    }
+
+    private static final BundleIo NATIVE_IO = new BundleIo() {
+        @Override public int openDirectoryAt(int parentFd, String name) {
+            return NativeRenameNoReplace.openDirectoryAt(parentFd, name);
+        }
+        @Override public int closeDirectory(int fd) {
+            return NativeRenameNoReplace.closeDirectory(fd);
+        }
+        @Override public boolean isDirectoryAtCurrent(int parentFd, int childFd, String name)
+                throws IOException {
+            return NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, childFd, name);
+        }
+        @Override public String[] listDirectory(int directoryFd) throws IOException {
+            return NativeRenameNoReplace.listDirectory(directoryFd);
+        }
+        @Override public byte[] readFileAt(int directoryFd, String name, int maxBytes)
+                throws IOException {
+            return NativeRenameNoReplace.readFileAt(directoryFd, name, maxBytes);
+        }
+    };
+
     private BackupArtifactBundleReader() {}
 
     static byte[] readSourceSnapshot(int parentDirectoryFd, String bundleName,
                                      SecretKey key) throws IOException {
+        return readSourceSnapshot(parentDirectoryFd, bundleName, key, NATIVE_IO);
+    }
+
+    static byte[] readSourceSnapshot(int parentDirectoryFd, String bundleName,
+                                     SecretKey key, BundleIo io) throws IOException {
         validateName(bundleName);
-        int bundleFd = NativeRenameNoReplace.openDirectoryAt(parentDirectoryFd, bundleName);
+        if (io == null) throw new IllegalArgumentException("bundle IO adapter is required");
+        int bundleFd = io.openDirectoryAt(parentDirectoryFd, bundleName);
         if (bundleFd < 0) throw new IOException("cannot open backup bundle directory");
         byte[] result = null;
         IOException failure = null;
         try {
-            result = readSourceSnapshotFromOpenedBundle(parentDirectoryFd, bundleFd, bundleName, key);
+            result = readSourceSnapshotFromOpenedBundle(
+                parentDirectoryFd, bundleFd, bundleName, key, io);
         } catch (IOException error) {
             failure = error;
         } catch (Exception error) {
             failure = new IOException("backup bundle verification failed", error);
         } finally {
-            int closeResult = NativeRenameNoReplace.closeDirectory(bundleFd);
+            int closeResult = io.closeDirectory(bundleFd);
             if (closeResult != 0) {
-                IOException closeError = new IOException("cannot close backup bundle directory descriptor");
+                IOException closeError = new IOException(
+                    "cannot close backup bundle directory descriptor");
                 if (failure != null) failure.addSuppressed(closeError);
                 else failure = closeError;
             }
@@ -48,17 +84,27 @@ final class BackupArtifactBundleReader {
     }
 
     static byte[] readSourceSnapshotFromOpenedBundle(int parentDirectoryFd, int bundleFd,
-                                                       String bundleName, SecretKey key) throws Exception {
+                                                       String bundleName, SecretKey key)
+            throws Exception {
+        return readSourceSnapshotFromOpenedBundle(
+            parentDirectoryFd, bundleFd, bundleName, key, NATIVE_IO);
+    }
+
+    static byte[] readSourceSnapshotFromOpenedBundle(int parentDirectoryFd, int bundleFd,
+                                                       String bundleName, SecretKey key,
+                                                       BundleIo io) throws Exception {
         validateName(bundleName);
-        if (parentDirectoryFd < 0 || bundleFd < 0 || key == null) {
-            throw new IllegalArgumentException("pinned directory descriptors and key are required");
+        if (parentDirectoryFd < 0 || bundleFd < 0 || key == null || io == null) {
+            throw new IllegalArgumentException(
+                "pinned directory descriptors, key and bundle IO adapter are required");
         }
-        if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentDirectoryFd, bundleFd, bundleName)) {
+        if (!io.isDirectoryAtCurrent(parentDirectoryFd, bundleFd, bundleName)) {
             throw new IOException("bundle path no longer identifies the opened directory");
         }
 
-        String[] entries = NativeRenameNoReplace.listDirectory(bundleFd);
-        if (entries.length != 2 || !contains(entries, "payload.bin") || !contains(entries, "COMPLETE")) {
+        String[] entries = io.listDirectory(bundleFd);
+        if (entries.length != 2 || !contains(entries, "payload.bin")
+                || !contains(entries, "COMPLETE")) {
             throw new IOException("bundle is incomplete or contains unexpected entries");
         }
 
@@ -68,9 +114,9 @@ final class BackupArtifactBundleReader {
         byte[] snapshot = null;
         boolean accepted = false;
         try {
-            payload = NativeRenameNoReplace.readFileAt(
+            payload = io.readFileAt(
                 bundleFd, "payload.bin", BackupArtifactVerifier.MAX_STORED_BYTES);
-            marker = NativeRenameNoReplace.readFileAt(bundleFd, "COMPLETE", 1024);
+            marker = io.readFileAt(bundleFd, "COMPLETE", 1024);
             if (!ExclusiveDirectoryBundleProtocolCandidate.validates(marker, operationId, payload)) {
                 throw new IOException("bundle completion marker does not match payload");
             }
@@ -78,11 +124,10 @@ final class BackupArtifactBundleReader {
             String artifactName = PREFIX + operationId + ".mgbak";
             snapshot = BackupArtifactVerifier.restoreSourceSnapshot(payload, artifactName, key);
 
-            String[] afterRead = NativeRenameNoReplace.listDirectory(bundleFd);
+            String[] afterRead = io.listDirectory(bundleFd);
             if (afterRead.length != 2 || !contains(afterRead, "payload.bin")
                     || !contains(afterRead, "COMPLETE")
-                    || !NativeRenameNoReplace.isDirectoryAtCurrent(
-                        parentDirectoryFd, bundleFd, bundleName)) {
+                    || !io.isDirectoryAtCurrent(parentDirectoryFd, bundleFd, bundleName)) {
                 throw new IOException("bundle identity or entries changed during restore read");
             }
             accepted = true;

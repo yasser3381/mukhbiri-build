@@ -3637,3 +3637,36 @@
 1. تابع Run 118 حتى اكتماله، وافحص نتيجة خطوة API 24 ووجود `EXCLUSIVE_DIRECTORY_API24 PASS` في Logcat.
 2. إذا تعذر تشغيل صورة API 24 أو فشل الاختبار، صنّف السبب بدقة (توفر emulator/system image، أو فشل build، أو فشل primitive) ولا تستنتج نجاح البديل من نجاح workflow جزئي.
 3. حتى عند النجاح، تبقى هذه primitives واختبار reader على مجلد ناقص فقط؛ يلزم لاحقاً اختبار writer/reader متكامل على envelope مشفر فعلي، واختبارات الانقطاع بعد كل حد durability، ثم مقارنة التوافق مع Windows.
+
+
+## القسم 270 — نتيجة Run 118: نجاح بروتوكول API 24 وكشف عائق Hard Link في المصدر المطابق (17 ديسمبر 2026)
+
+### 270.1 النتيجة الفعلية
+- GitHub Actions: https://github.com/yasser3381/mukhbiri-build/actions/runs/49928861987
+- workflow commit: `b1a98d799bf0316596c3031978d2b8fa49b60c37`.
+- انتهى job `private-source-parity` بحالة `failure`؛ لا تصنّف التشغيل كله على أنه نجاح.
+- نجح تجميع Debug وRelease، واجتاز فحص أن native fault-injection hooks موجودة في Debug فقط وغير موجودة في Release.
+- اجتازت اختبارات Capacitor lock bridge واختبارات Android directory-lock.
+- اختبار الحزمة ذات المجلد الحصري شُغّل فعلياً على Android 7.0 / API 24 في خطوة مستقلة، وظهر في Logcat:
+  `EXCLUSIVE_DIRECTORY_API24 PASS mkdirat=PASS marker_binding=PASS incomplete_recovery=PASS concurrent_one_winner=PASS`.
+- اختبار المقارنة على Android API 28 أثبت: `renameat2=PASS collision_preserves_target=PASS` و`exclusive_create=PASS collision_preserves_target=PASS`، بينما Hard Link أعاد `EACCES`.
+- في مجموعة instrumentation اللاحقة على API 35، ظهر اختبار API24 بحالة SKIPPED بسبب بوابة `Build.VERSION.SDK_INT == 24`؛ هذا التخطي لا يلغي نتيجة API24 الإيجابية من الخطوة المستقلة السابقة.
+- انتهت المجموعة الأخيرة بعد 92 اختباراً مع فشل واحد: `MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `android.system.ErrnoException: link failed: EACCES (Permission denied)`.
+
+### 270.2 الدلالة على المصدر المطابق
+- فُحصت نسخة المصدر المحفوظة في harness من `MukhbiriMigrationBackupPlugin.writeExclusiveDurable`. مسار النشر الحالي ينشئ ملفاً مؤقتاً ثم يستعمل `Os.link(temp, target)` للنشر الحصري، وبعدها يزامن المجلد ويقرأ الملف للتحقق.
+- لذلك فشل الاختبار ليس عيباً في اختبار المرشح فقط: إنه يكشف أن استراتيجية Hard Link الموجودة في نسخة المصدر المطابقة لا تعمل على بيئة Android app-private التي اختُبرت، حيث يرجع `EACCES`. إذا وقع الرفض على جهاز مماثل، سترفض عملية حفظ النسخة الاحتياطية بدلاً من إتمامها.
+- لا نعمم النتيجة على جميع أجهزة Android أو أنظمة الملفات؛ لكنها مانع توافق حقيقي يجب حله قبل الاعتماد على هذا المسار.
+- بدائل النشر `renameat2(RENAME_NOREPLACE)` و`openat(O_CREAT|O_EXCL)` نجحت في اختبار المقارنة على API 28، كما نجح اختبار API24 في primitives الخاصة بالمجلد الحصري وعلامة COMPLETE. لا يثبت أي من ذلك وحده أن البديل أصبح بروتوكول النسخ النهائي.
+
+### 270.3 القرار والحدود
+- Run 118 فشل إجمالاً، لكن بوابة API24 المستقلة نجحت؛ احتفظ بالنتيجتين منفصلتين.
+- لا تعِد Run 118 أو اختبارات API24/API28 على نفس commits دون تغيير المصدر/الاختبار ذي الصلة.
+- لا تغيّر نسخة المصدر المطابقة داخل harness لتخفي فشل Hard Link، ولا تعدّل مستودع الإنتاج في هذه المرحلة.
+- لا تغيير في `integrationEnabled`، ولا تسجيل فعلي جديد في التطبيق الإنتاجي، ولا تفعيل للترحيل، ولا نشر APK.
+
+### 270.4 نقطة الاستئناف
+1. صمّم في harness مسار نشر بديل مطابقاً لمتطلبات المصدر: ملف مشفر فعلي، نشر no-replace، fsync للملف والمجلد، read-back والتحقق من envelope، ومعالجة حالة incomplete/crash دون اعتبار ملف جزئي نسخة سليمة.
+2. اختبر المرشح على API24 وAPI28 وAPI35، مع اختبار collision والكتابة المتزامنة وفشل كل حد durability واستعادة حالة النشر غير المؤكد.
+3. افصل اختبار تشخيص المصدر المطابق الذي يثبت Hard Link EACCES عن بوابة نجاح المرشح؛ لا تحوّل فشل المصدر إلى نجاح اصطناعي.
+4. بعد اكتمال Android، نفّذ تكافؤ Windows، ثم راجع ربط plugin والقفل وتسلسل backup→verify→migration قبل أي قرار تفعيل.

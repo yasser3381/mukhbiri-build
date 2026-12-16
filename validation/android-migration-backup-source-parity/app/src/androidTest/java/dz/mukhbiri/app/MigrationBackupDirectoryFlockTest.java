@@ -195,4 +195,72 @@ public final class MigrationBackupDirectoryFlockTest {
         }
     }
 
+
+    @Test
+    public void operatingSystemReleasesDirectoryFlockWhenOwnerProcessDies() throws Exception {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root = new File(context.getFilesDir(),
+                "directory-flock-process-death-" + UUID.randomUUID().toString().replace("-", ""));
+        assertTrue(root.mkdir());
+        CountDownLatch connected = new CountDownLatch(1);
+        CountDownLatch acquiredBeforeDeath = new CountDownLatch(1);
+        CountDownLatch processDisconnected = new CountDownLatch(1);
+        AtomicReference<Integer> ownerPid = new AtomicReference<>();
+        AtomicReference<String> remoteError = new AtomicReference<>();
+        AtomicReference<android.os.Messenger> remote = new AtomicReference<>();
+        android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        android.os.Messenger reply = new android.os.Messenger(new android.os.Handler(mainHandler.getLooper(), message -> {
+            if (message.getData().containsKey(MigrationBackupLockContenderService.ERROR)) {
+                remoteError.set(message.getData().getString(MigrationBackupLockContenderService.ERROR));
+            }
+            ownerPid.set(message.getData().getInt(MigrationBackupLockContenderService.PID));
+            if (message.what == MigrationBackupLockContenderService.ACQUIRED_BEFORE_PROCESS_DEATH) {
+                acquiredBeforeDeath.countDown();
+            }
+            return true;
+        }));
+        android.content.ServiceConnection connection = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
+                remote.set(new android.os.Messenger(binder));
+                connected.countDown();
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) {
+                remote.set(null);
+                processDisconnected.countDown();
+            }
+        };
+        boolean bound = false;
+        try {
+            android.content.Intent intent = new android.content.Intent(context, MigrationBackupLockContenderService.class);
+            bound = context.bindService(intent, connection, android.content.Context.BIND_AUTO_CREATE);
+            assertTrue("death-test service bind accepted", bound);
+            assertTrue("death-test service connected", connected.await(5, TimeUnit.SECONDS));
+            android.os.Message acquireAndDie = android.os.Message.obtain(
+                    null, MigrationBackupLockContenderService.ACQUIRE_AND_DIE);
+            android.os.Bundle args = new android.os.Bundle();
+            args.putString(MigrationBackupLockContenderService.DIRECTORY, root.getAbsolutePath());
+            acquireAndDie.setData(args);
+            acquireAndDie.replyTo = reply;
+            remote.get().send(acquireAndDie);
+
+            assertTrue("separate process acquired lock before forced death",
+                    acquiredBeforeDeath.await(5, TimeUnit.SECONDS));
+            assertTrue("lock owner is a distinct process",
+                    ownerPid.get() != null && ownerPid.get() != android.os.Process.myPid());
+            assertTrue("process death disconnects its bound service",
+                    processDisconnected.await(10, TimeUnit.SECONDS));
+            assertTrue("remote acquire reported no error: " + remoteError.get(), remoteError.get() == null);
+
+            try (DirectoryFlockLockCandidate afterDeath = DirectoryFlockLockCandidate.acquire(root)) {
+                afterDeath.assertCurrent();
+            }
+        } finally {
+            if (bound) {
+                try { context.unbindService(connection); } catch (IllegalArgumentException ignored) { }
+            }
+            root.delete();
+        }
+    }
+
+
 }

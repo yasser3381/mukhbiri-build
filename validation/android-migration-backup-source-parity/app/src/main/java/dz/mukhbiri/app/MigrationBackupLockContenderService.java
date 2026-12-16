@@ -18,6 +18,8 @@ import java.io.IOException;
 public final class MigrationBackupLockContenderService extends Service {
     static final int ACQUIRE = 1;
     static final int RELEASE = 2;
+    static final int ACQUIRE_AND_DIE = 3;
+    static final int ACQUIRED_BEFORE_PROCESS_DEATH = 103;
     static final int ACQUIRED = 101;
     static final int RELEASED = 102;
     static final String DIRECTORY = "directory";
@@ -26,13 +28,15 @@ public final class MigrationBackupLockContenderService extends Service {
 
     private HandlerThread thread;
     private Messenger messenger;
+    private Handler commandHandler;
     private DirectoryFlockLockCandidate held;
 
     @Override public void onCreate() {
         super.onCreate();
         thread = new HandlerThread("migration-lock-ipc");
         thread.start();
-        messenger = new Messenger(new Handler(thread.getLooper(), this::handle));
+        commandHandler = new Handler(thread.getLooper(), this::handle);
+        messenger = new Messenger(commandHandler);
     }
 
     private boolean handle(Message message) {
@@ -44,6 +48,13 @@ public final class MigrationBackupLockContenderService extends Service {
                 if (path == null) throw new IOException("directory path missing");
                 held = DirectoryFlockLockCandidate.acquire(new File(path));
                 send(reply, ACQUIRED, null);
+            } else if (message.what == ACQUIRE_AND_DIE) {
+                if (held != null) throw new IOException("lock already held in contender process");
+                String path = message.getData().getString(DIRECTORY);
+                if (path == null) throw new IOException("directory path missing");
+                held = DirectoryFlockLockCandidate.acquire(new File(path));
+                send(reply, ACQUIRED_BEFORE_PROCESS_DEATH, null);
+                commandHandler.postDelayed(() -> Process.killProcess(Process.myPid()), 500);
             } else if (message.what == RELEASE) {
                 if (held != null) {
                     held.close();

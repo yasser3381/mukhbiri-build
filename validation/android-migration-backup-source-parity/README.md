@@ -11,3 +11,6 @@ The immutable plugin snapshot is stored under `source-snapshots/` and its Git bl
 The integration candidate requires the native lock token for backup status, write, and read operations. Each operation holds the same in-process lock handle for its complete critical section, checks directory identity before and after the operation, and serializes release against active backup operations. The lock plugin and backup plugin are registered together only in the test BridgeActivity.
 
 These tests validate a candidate inside this isolated Android harness. They do not prove that production Capacitor registration, Android persistence writers, Windows persistence, migration preview/confirmation, or final app entry points are wired. `integrationEnabled` remains false; no migration is enabled or performed.
+
+
+CI environment note: Android SDK setup retries transient NDK archive download corruption (unknown ZIP archive) before treating SDK provisioning as a persistent failure. This is infrastructure recovery, not an application-code fallback.

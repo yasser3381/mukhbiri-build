@@ -121,9 +121,12 @@ function createMigrationTransaction(options) {
         fail('MIGRATION_FENCE_INVALID', 'The platform lock returned an invalid fencing token.');
       }
 
+      // Pass the already-held lock context into backup publication. A backup adapter
+      // must reuse this native token rather than acquire a second flock recursively.
       const verified = await backup.ensureVerified({
         operationId: proposal.operationId,
-        sourceText: proposal.sourceText
+        sourceText: proposal.sourceText,
+        lockContext: lock
       });
       if (!verified || verified.ok !== true || verified.operationId !== proposal.operationId
           || verified.sourceText !== proposal.sourceText || verified.sourceSha256 !== proposal.sourceSha256

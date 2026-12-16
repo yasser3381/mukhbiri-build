@@ -2916,3 +2916,13 @@
 - GitHub Actions [Run 49780264692](https://github.com/yasser3381/mukhbiri-build/actions/runs/49780264692) لا يزال قيد التنفيذ في خطوة Compile exact private plugin in Debug and Release؛ لم تصل إلى Android instrumentation بعد، لذلك لا نعتبر جسر Android مجتازاً حتى الآن.
 - حدود مهمة: هذا plugin مرشح معزول ولم يُسجل في تطبيق الإنتاج، ولم يُوصل إلى android-bridge.js أو كل writers الخاصة بـ persistence. اختبار التنافس الحالي على Android يستخدم threadين وFDين مستقلين في العملية نفسها، وليس عمليتي تطبيق مستقلتين. لم يثبت بعد cleanup عند موت عملية التطبيق باختبار process-death، ولا الربط الفعلي مع journal/snapshot وcommitAtomic/generation fencing.
 - بقي integrationEnabled=false، ولم يحدث أي تغيير في المستودع الخاص أو الإنتاج أو تفعيل الترحيل أو إصدار نسخة.
+
+
+## القسم 239 — عزل اختبار قفل Android عن فشل التكافؤ المعروف
+
+- نتيجة [Android Run 49780264692](https://github.com/yasser3381/mukhbiri-build/actions/runs/49780264692): تجميع Debug وRelease واختبار تضمين JNI نجحا، لكن مجموعة instrumentation أخفقت باختبار واحد من MigrationBackupSourceParityTest عند Os.link مع EACCES (errno 13). بقية اختبارات البروتوكول أظهرت PASS في سجل logcat. هذا نفس عائق hard-link المعروف في بيئة المحاكي، وليس نتيجة تثبت نجاح أو فشل مرشح flock.
+- أضيفت خطوة مستقلة إلى workflow لتشغيل MigrationBackupDirectoryFlockTest وحده على Android API 35 قبل مجموعة exact-source الأوسع، كي تظهر نتيجة اختبار القفل الجديد بصورة منفصلة عن فشل hard-link.
+- أضيف اختباراً ثالثاً إلى MigrationBackupDirectoryFlockTest: استبدال مجلد الأب نفسه أثناء وجود القفل، ويجب أن يرفض assertCurrent المسار الجديد بسبب اختلاف inode. الكود في commit b502aa1a620668fec51f6e007edfb43ab1feb5e3.
+- تم تعديل paths في workflow لتشمل ملف workflow نفسه حتى تؤدي تعديلاته إلى تشغيل CI.
+- التشغيل [Run 49781936653](https://github.com/yasser3381/mukhbiri-build/actions/runs/49781936653) بدأ على commit 5023badfae6ecfbe330217869615904a2a615fea، وحالته عند التوثيق in_progress في خطوة Compile exact private plugin in Debug and Release؛ لم يصل بعد إلى isolated lock instrumentation. لاحظ أن اختبار استبدال مجلد الأب أضيف في commit أحدث b502aa1، لذلك هذا التشغيل السابق لا يتضمن ذلك الاختبار.
+- لم يُسجل plugin في التطبيق، ولم تُوصل كل writers أو persistence lock provider، ولم يُثبت process-death cleanup. لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل.

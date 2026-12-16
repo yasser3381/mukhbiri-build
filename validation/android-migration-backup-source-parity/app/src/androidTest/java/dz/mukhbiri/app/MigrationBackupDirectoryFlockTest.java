@@ -128,4 +128,71 @@ public final class MigrationBackupDirectoryFlockTest {
         }
     }
 
+
+    @Test
+    public void separateAndroidProcessWaitsForDirectoryFlockRelease() throws Exception {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File root = new File(context.getFilesDir(),
+                "directory-flock-cross-process-" + UUID.randomUUID().toString().replace("-", ""));
+        assertTrue(root.mkdir());
+        DirectoryFlockLockCandidate first = DirectoryFlockLockCandidate.acquire(root);
+        CountDownLatch acquired = new CountDownLatch(1);
+        CountDownLatch released = new CountDownLatch(1);
+        AtomicReference<Integer> contenderPid = new AtomicReference<>();
+        AtomicReference<String> remoteError = new AtomicReference<>();
+        android.os.Handler callbackHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        android.os.Messenger reply = new android.os.Messenger(new android.os.Handler(callbackHandler.getLooper(), message -> {
+            if (message.getData().containsKey(MigrationBackupLockContenderService.ERROR)) {
+                remoteError.set(message.getData().getString(MigrationBackupLockContenderService.ERROR));
+            }
+            contenderPid.set(message.getData().getInt(MigrationBackupLockContenderService.PID));
+            if (message.what == MigrationBackupLockContenderService.ACQUIRED) acquired.countDown();
+            if (message.what == MigrationBackupLockContenderService.RELEASED) released.countDown();
+            return true;
+        }));
+        java.util.concurrent.CountDownLatch connected = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<android.os.Messenger> remote = new AtomicReference<>();
+        android.content.ServiceConnection connection = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
+                remote.set(new android.os.Messenger(binder));
+                connected.countDown();
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) {
+                remote.set(null);
+            }
+        };
+        boolean bound = false;
+        try {
+            android.content.Intent intent = new android.content.Intent(context, MigrationBackupLockContenderService.class);
+            bound = context.bindService(intent, connection, android.content.Context.BIND_AUTO_CREATE);
+            assertTrue("contender service bind accepted", bound);
+            assertTrue("contender service connected", connected.await(5, TimeUnit.SECONDS));
+            android.os.Message acquire = android.os.Message.obtain(null, MigrationBackupLockContenderService.ACQUIRE);
+            android.os.Bundle args = new android.os.Bundle();
+            args.putString(MigrationBackupLockContenderService.DIRECTORY, root.getAbsolutePath());
+            acquire.setData(args);
+            acquire.replyTo = reply;
+            remote.get().send(acquire);
+
+            assertFalse("separate process must block while first process owns flock",
+                    acquired.await(300, TimeUnit.MILLISECONDS));
+            first.close();
+            assertTrue("separate process acquires after first process releases",
+                    acquired.await(5, TimeUnit.SECONDS));
+            assertTrue("contender must run in a distinct process",
+                    contenderPid.get() != null && contenderPid.get() != android.os.Process.myPid());
+            assertTrue("remote acquire must not report an error: " + remoteError.get(), remoteError.get() == null);
+
+            android.os.Message release = android.os.Message.obtain(null, MigrationBackupLockContenderService.RELEASE);
+            release.replyTo = reply;
+            remote.get().send(release);
+            assertTrue("remote process releases its native lock", released.await(5, TimeUnit.SECONDS));
+            assertTrue("remote release must not report an error: " + remoteError.get(), remoteError.get() == null);
+        } finally {
+            try { first.close(); } catch (Exception ignored) { }
+            if (bound) context.unbindService(connection);
+            root.delete();
+        }
+    }
+
 }

@@ -1,5 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
-        android:label="Migration Backup Source Parity" />
+        android:label="Migration Backup Source Parity">
+        <service
+            android:name=".MigrationBackupLockContenderService"
+            android:exported="false"
+            android:process=":migration_lock_contender" />
+    </application>
 </manifest>

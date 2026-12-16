@@ -22,7 +22,7 @@ import java.util.UUID;
 @CapacitorPlugin(name = "MukhbiriMigrationBackupLock")
 public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
     private static final String ROOT = "mukhbiri-migration-backups";
-    private final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
+    private static final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
     private boolean destroyed;
 
     @PluginMethod
@@ -49,6 +49,19 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
                 try { lock.close(); } catch (Exception closeError) { error.addSuppressed(closeError); }
             }
             call.reject("تعذّر الحصول على قفل عمليات النسخ والترحيل.");
+        }
+    }
+
+    static DirectoryFlockLockCandidate requireLock(String token) {
+        if (token == null || token.isEmpty()) return null;
+        DirectoryFlockLockCandidate lock;
+        synchronized (heldLocks) { lock = heldLocks.get(token); }
+        if (lock == null) return null;
+        try {
+            lock.assertCurrent();
+            return lock;
+        } catch (IOException error) {
+            return null;
         }
     }
 
@@ -86,7 +99,7 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
             return;
         }
         try {
-            lock.close();
+            synchronized (lock) { lock.close(); }
             JSObject result = new JSObject();
             result.put("released", true);
             call.resolve(result);

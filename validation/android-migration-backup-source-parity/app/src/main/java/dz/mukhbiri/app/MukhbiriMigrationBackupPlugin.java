@@ -55,6 +55,19 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     @PluginMethod
     public synchronized void status(PluginCall call) {
         if (!requireOwner(call)) return;
+        DirectoryFlockLockCandidate operationLock =
+                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
+        if (operationLock == null) {
+            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
+            return;
+        }
+        synchronized (operationLock) {
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل.");
+                return;
+            }
         try {
             File dir = backupDirectory();
             boolean files = containsBackupFiles(dir);
@@ -69,15 +82,34 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             out.put("hasKey", hasKey);
             out.put("keyUsable", keyUsable);
             out.put("integrationEnabled", false);
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل أثناء العملية.");
+                return;
+            }
             call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر التحقق من حالة نسخة الترحيل الاحتياطية.");
         }
+        }
     }
-
     @PluginMethod
     public synchronized void write(PluginCall call) {
         if (!requireOwner(call)) return;
+        DirectoryFlockLockCandidate operationLock =
+                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
+        if (operationLock == null) {
+            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
+            return;
+        }
+        synchronized (operationLock) {
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل.");
+                return;
+            }
         String text = call.getString("data");
         if (text == null) {
             call.reject("محتوى النسخة الاحتياطية غير صالح.");
@@ -116,6 +148,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             out.put("bytes", stored.length);
             out.put("verified", true);
             out.put("publication", "exclusive-link+file-fsync+directory-fsync+read-back");
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل أثناء العملية.");
+                return;
+            }
             call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة.");
@@ -125,11 +163,24 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (readBack != null) Arrays.fill(readBack, (byte) 0);
             if (verifiedPlain != null) Arrays.fill(verifiedPlain, (byte) 0);
         }
+        }
     }
-
     @PluginMethod
     public synchronized void read(PluginCall call) {
         if (!requireOwner(call)) return;
+        DirectoryFlockLockCandidate operationLock =
+                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
+        if (operationLock == null) {
+            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
+            return;
+        }
+        synchronized (operationLock) {
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل.");
+                return;
+            }
         String operationId = call.getString("operationId");
         if (!validOperationId(operationId)) {
             call.reject("معرّف عملية النسخ الاحتياطي غير صالح.");
@@ -163,6 +214,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             out.put("ok", true);
             out.put("operationId", operationId);
             out.put("data", text);
+            try {
+                operationLock.assertCurrent();
+            } catch (Exception lockError) {
+                call.reject("فُقد قفل عمليات النسخ والترحيل أثناء العملية.");
+                return;
+            }
             call.resolve(out);
         } catch (Exception error) {
             JSObject out = new JSObject();
@@ -174,8 +231,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (stored != null) Arrays.fill(stored, (byte) 0);
             if (plain != null) Arrays.fill(plain, (byte) 0);
         }
+        }
     }
-
     private boolean requireOwner(PluginCall call) {
         if (!MukhbiriOwnerSession.touch()) {
             call.reject("يلزم تسجيل دخول المالك المحلي قبل استخدام نسخة الترحيل الاحتياطية.");

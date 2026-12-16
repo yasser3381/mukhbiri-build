@@ -9,6 +9,7 @@ public final class MigrationLockBridgeTestActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MukhbiriMigrationBackupLockPlugin.class);
+        registerPlugin(MukhbiriMigrationBackupPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

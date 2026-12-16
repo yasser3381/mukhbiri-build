@@ -3533,3 +3533,14 @@
 - الأثر المحتمل: ملف instrumentation test المولّد قد يبقى في package غير متوافقة مع namespace/مسار التطبيق. يلزم إثبات أثره في بناء Android الفعلي بعد إصلاحه من صاحب المستودع؛ لا نزعم أن APK الحالي يفشل قبل إجراء build.
 - أُضيف الاختبار إلى مجموعة MainActivity generation audit الموجودة في workflow. لا يتطلب إعادة اختبار كامل سابق؛ CI سيشغّل اختبار التدقيق الجديد تلقائياً على Ubuntu وWindows.
 - لا تغيير في migration أو integrationEnabled أو lock wiring أو بيانات المستخدم.
+
+
+### 266.1 نتيجة CI — Run 139
+- التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49925573506
+- commit المختبر: `8b78c32990e05c74fe5ef69fa0c08df6770cd478`.
+- Run 139 انتهى `success` على Ubuntu وWindows.
+- اختبار packaging audit: 8/8 في كل نظام.
+- اختبار MainActivity/package rewrite audit: 7/7 في كل نظام؛ الاختبار السابع يكشف أن package الخاصة باختبار MigrationBackup لا يعاد كتابتها.
+- المجموعة العامة: Windows 189/189؛ Ubuntu 182 ناجحاً و0 فشل و7 متخطاة لأنها اختبارات Windows-only.
+- لا حاجة لإعادة هذه الاختبارات على commit نفسه.
+- مذكرة المواصلة تم تحديثها بعد نتيجة التشغيل؛ لم يتغير private source.

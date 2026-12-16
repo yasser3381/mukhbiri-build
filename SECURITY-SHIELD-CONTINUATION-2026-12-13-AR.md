@@ -3181,11 +3181,12 @@
 - أضيف اختبار `bundleReaderRejectsSnapshotWhenBundleDescriptorCloseFails`: ينفذ الإغلاق الفعلي للواصف ثم يحاكي إبلاغ close عن EIO، ويتحقق من أن القارئ لا يعيد snapshot عند فشل الإغلاق.
 - رُفع شرط script على API24 وAPI35 من 47 إلى 49 اختباراً، مع اشتراط تطابق العدد ورمز خروج instrumentation قبل PASS.
 
-### 254.2 حالة التحقق
+### 254.2 نتائج GitHub Actions المؤكدة
 - commits التنفيذ المتتابعة: `83fab1ec24ef5d8c2fd2b673df02f86b3be0ab27` (IO seam)، `079b8f209a80a11a32f79e4481ff17a52f7efa2f` (اختبارا الفشل)، ثم `29bcf0c620985ed4bd52ce626ca03a52433c3096` (API24 count guard) و`9760094df0bf5d788fe57768d6cf5569312ef516` (API35 count guard).
-- API24: [Run 49892143226](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892143226) — قيد التنفيذ عند التوثيق، على commit `29bcf0c620985ed4bd52ce626ca03a52433c3096`.
-- API35: [Run 49892159050](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892159050) — قيد التنفيذ عند التوثيق، على commit `9760094df0bf5d788fe57768d6cf5569312ef516`.
-- لا تُسجل اختبارات 49/49 ناجحة قبل اكتمال التشغيلين والتحقق من النتيجة.
+- Android API24: [Run 49892143226](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892143226) — workflow/job/compile/instrumentation كلها `success`؛ السجل يؤكد `BUILD SUCCESSFUL` و`OK (49 tests)` ثم `BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- Android API35: [Run 49892159050](https://github.com/yasser3381/mukhbiri-build/actions/runs/49892159050) — workflow/job/compile/instrumentation كلها `success`؛ السجل يؤكد `BUILD SUCCESSFUL` و`OK (49 tests)` ثم `BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- ظهرت محاولات ADB غير ناجحة وتحذيرات emulator أثناء الإقلاع في السجلين، لكن إعادة المحاولة داخل خطوات runner استقرت، واكتملت instrumentation بالعدد المطلوب؛ لم تؤثر على النتيجة النهائية.
+- لا تعاد هذه الاختبارات على commits نفسها.
 
 ### 254.3 حدود التغيير
 - حقن close في الاختبار ينفذ close الحقيقي أولاً ثم يحاكي EIO في قيمة الإرجاع؛ وهو يختبر سياسة القارئ عند الإبلاغ عن فشل الإغلاق، لا فشل kernel close فعلياً.

@@ -25,14 +25,14 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
         if (trustedPrivateDirectory == null || !trustedPrivateDirectory.isDirectory()) {
             throw new IllegalArgumentException("trusted app-private directory is required");
         }
-        File parent = trustedPrivateDirectory.getAbsoluteFile().getParentFile();
+        File parentPath = trustedPrivateDirectory.getAbsoluteFile().getParentFile();
         String name = trustedPrivateDirectory.getName();
-        if (parent == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
+        if (parentPath == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
             throw new IllegalArgumentException("trusted directory must have a named parent entry");
         }
-        int parent = NativeRenameNoReplace.openDirectory(parent);
-        if (parent < 0) throw new IOException("open trusted parent failed with errno=" + (-parent));
-        int lockError = NativeRenameNoReplace.acquireDirectoryFlock(parent);
+        int parentFd = NativeRenameNoReplace.openDirectory(parentPath);
+        if (parentFd < 0) throw new IOException("open trusted parent failed with errno=" + (-parentFd));
+        int lockError = NativeRenameNoReplace.acquireDirectoryFlock(parentFd);
         if (lockError != 0) {
             int closeError = NativeRenameNoReplace.closeDirectory(parent);
             IOException failure = new IOException("acquire parent directory flock failed with errno=" + lockError);
@@ -49,7 +49,7 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
             if (!NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, name)) {
                 throw new IOException("trusted child directory identity changed during acquisition");
             }
-            return new DirectoryFlockLockCandidate(parent, child, name);
+            return new DirectoryFlockLockCandidate(parentFd, child, name);
         } catch (Throwable error) {
             NativeRenameNoReplace.closeDirectory(child);
             NativeRenameNoReplace.releaseDirectoryFlock(parent);

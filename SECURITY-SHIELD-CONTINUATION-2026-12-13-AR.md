@@ -2902,3 +2902,17 @@
 - اختبار تكامل متزامن ينشئ envelopeين من مصدرين مستقلين، ثم يطلق عمليتي Node منفصلتين في الوقت نفسه لاستيرادهما إلى journal وsnapshot فعليين مشتركين. يستخدم كلاهما قفل Windows الحقيقي والانتظار المحدود؛ العملية التي تستحوذ لاحقاً تعيد تحميل السجل واللقطة قبل الاستيراد. عملية ثالثة تعيد الفتح وتثبت بقاء السجلين.
 - GitHub Actions [Run 49778278675](https://github.com/yasser3381/mukhbiri-build/actions/runs/49778278675) — conclusion success: Windows `183/183`، 0 fail، 0 skipped؛ Ubuntu `176 pass`، 0 fail، و7 Windows-only skipped.
 - النتيجة تخص مرشح التحقق المعزول فقط؛ لا تثبت ربط الإنتاج، أو Android native lock، أو تشغيل نسختين كاملتين من Electron، أو crash recovery عند كل حدود journal/snapshot، أو commit ذري يربط generation/fence بمتانة journal وsnapshot.
+
+
+## القسم 238 — مرشح جسر قفل Android ومحوّل persistence
+
+- أضيف في مستودع التحقق العام فقط MukhbiriMigrationBackupLockPlugin.java كمرشح Capacitor مستقل باسم MukhbiriMigrationBackupLock. واجهته: acquireLock وassertLock وreleaseLock، وتستخدم DirectoryFlockLockCandidate لقفل inode المجلد الأب عبر flock(LOCK_EX) مع تثبيت FD للمجلد الابن والتحقق من أن المسار ما زال يشير إلى inode نفسه.
+- أضيف android-migration-lock-provider.js لربط واجهة Capacitor بعقد lockProvider.acquire() -> { assertCurrent(), close() } الذي تشترطه lan-sync-v2-persistence.js. لا يُنشئ المزوّد اتصالاً تلقائياً؛ يجب تمرير instance مسجل صراحة.
+- أضيفت اختبارات Node للمحوّل: التوافق مع عقد القفل، التحرير بعد فشل assert، رفض plugin ناقص أو token غير صالح، وإعادة محاولة release عند فشل جسر عابر. عولجت نقطة مهمة: releaseLock لا يشترط استمرار جلسة المالك، حتى لا يمنع انتهاء الجلسة تنفيذ finally/release؛ كما أن التحرير المتكرر يعيد نجاحاً idempotent، ولا يغلق المحوّل handle محلياً إلا بعد نجاح استدعاء التحرير.
+- أضيف Android instrumentation test على المرشح الأصلي للتحقق من أن FD مستقل ثانياً ينتظر حتى تحرير الأول، وأن استبدال مجلد الابن يُرفض بواسطة assertCurrent.
+- GitHub Actions [Run 49780264682](https://github.com/yasser3381/mukhbiri-build/actions/runs/49780264682) — conclusion success:
+  - Ubuntu: 188 tests، 181 pass، 0 fail، 7 skipped (اختبارات Windows-only).
+  - Windows: 188/188 pass، 0 fail، 0 skipped.
+- GitHub Actions [Run 49780264692](https://github.com/yasser3381/mukhbiri-build/actions/runs/49780264692) لا يزال قيد التنفيذ في خطوة Compile exact private plugin in Debug and Release؛ لم تصل إلى Android instrumentation بعد، لذلك لا نعتبر جسر Android مجتازاً حتى الآن.
+- حدود مهمة: هذا plugin مرشح معزول ولم يُسجل في تطبيق الإنتاج، ولم يُوصل إلى android-bridge.js أو كل writers الخاصة بـ persistence. اختبار التنافس الحالي على Android يستخدم threadين وFDين مستقلين في العملية نفسها، وليس عمليتي تطبيق مستقلتين. لم يثبت بعد cleanup عند موت عملية التطبيق باختبار process-death، ولا الربط الفعلي مع journal/snapshot وcommitAtomic/generation fencing.
+- بقي integrationEnabled=false، ولم يحدث أي تغيير في المستودع الخاص أو الإنتاج أو تفعيل الترحيل أو إصدار نسخة.

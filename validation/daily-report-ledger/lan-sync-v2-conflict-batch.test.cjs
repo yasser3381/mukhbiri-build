@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createJournalStore } = require('./lan-sync-v2-journal');
 const { createPersistence } = require('./lan-sync-v2-persistence');
+const { createTestTransactionLockProvider } = require('./test-transaction-lock-provider.cjs');
 
 const fields = ['damageReports','materialRequests','emailContacts','supplyRequests','exitDocuments','loanDocuments','triFolds','customExperiments'];
 function emptyState(overrides) {
@@ -29,7 +30,7 @@ function fixture(deviceId) {
     storage: journalBacking,
     now: () => new Date('2026-12-11T00:00:00.000Z')
   });
-  const persistence = createPersistence({ journal, snapshotStorage, emptyState: emptyState() });
+  const persistence = createPersistence({ journal, snapshotStorage, emptyState: emptyState(), lockProvider: createTestTransactionLockProvider(journalBacking) });
   return { persistence, journal, snapshotStorage, journalBacking };
 }
 

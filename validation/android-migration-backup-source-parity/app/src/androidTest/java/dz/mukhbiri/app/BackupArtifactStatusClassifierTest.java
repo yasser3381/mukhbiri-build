@@ -1215,4 +1215,124 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+    @Test
+    public void bundleReaderRejectsForgedCompletionOperationId() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File bundle = new File(dir, name);
+            byte[] payload = readBytes(new File(bundle, "payload.bin"));
+            byte[] forged = ExclusiveDirectoryBundleProtocolCandidate.createMarker(OTHER_OPERATION_ID, payload);
+            write(bundle, "COMPLETE", forged);
+            Arrays.fill(payload, (byte) 0);
+            Arrays.fill(forged, (byte) 0);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("marker with another operation ID must be rejected");
+            } catch (Exception expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsUnavailableOrIncorrectKey() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            byte[] wrongBytes = new byte[32];
+            Arrays.fill(wrongBytes, (byte) 0x55);
+            SecretKeySpec wrongKey = new SecretKeySpec(wrongBytes, "AES");
+            Arrays.fill(wrongBytes, (byte) 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, wrongKey);
+                fail("wrong encryption key must not restore plaintext");
+            } catch (Exception expected) { }
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, null);
+                fail("missing encryption key must fail closed");
+            } catch (IllegalArgumentException expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsTruncatedPayload() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File bundle = new File(dir, name);
+            byte[] payload = readBytes(new File(bundle, "payload.bin"));
+            byte[] truncated = Arrays.copyOf(payload, payload.length - 7);
+            write(bundle, "payload.bin", truncated);
+            Arrays.fill(payload, (byte) 0);
+            Arrays.fill(truncated, (byte) 0);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("truncated payload must not restore");
+            } catch (Exception expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsPayloadSymlink() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File bundle = new File(dir, name);
+            File payload = new File(bundle, "payload.bin");
+            assertTrue(payload.delete());
+            File external = write(dir, "external-payload", new byte[128]);
+            Os.symlink(external.getAbsolutePath(), payload.getAbsolutePath());
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("payload symlink must not be followed");
+            } catch (Exception expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsCompletionMarkerSymlink() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File bundle = new File(dir, name);
+            File marker = new File(bundle, "COMPLETE");
+            assertTrue(marker.delete());
+            File external = write(dir, "external-marker", new byte[128]);
+            Os.symlink(external.getAbsolutePath(), marker.getAbsolutePath());
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("COMPLETE symlink must not be followed");
+            } catch (Exception expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
 }

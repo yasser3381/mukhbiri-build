@@ -3575,3 +3575,15 @@
 - هذه اختبارات source-pinned expressions وليست تنفيذ كامل `post-sync.js` أو Capacitor sync أو APK build. لم يُنسخ كامل المصدر الخاص إلى المستودع العام، ولم يُعدل المصدر الخاص.
 - أُضيف اختبار مستقل إلى workflow Ubuntu/Windows؛ النتيجة ستوثق بعد اكتمال CI.
 - لم يتغير integrationEnabled، ولم يُفعل الترحيل، ولم تُنشر نسخة.
+
+
+### 267.1 نتيجة CI — Run 141
+- التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/49926501988
+- commit المختبر: `16a7297023bd87a5781d69cf7b1d59d64c785b9a`.
+- Run 141 انتهى `success` على Ubuntu وWindows.
+- Android post-sync output contract: 6/6 على كل نظام.
+- Android packaging contract: 8/8 على كل نظام.
+- MainActivity generation/package audit: 7/7 على كل نظام.
+- مجموعة اختبارات المشروع: Windows 189/189؛ Ubuntu 182 ناجحاً و0 فشل و7 متخطاة لأنها Windows-only.
+- لا حاجة لإعادة هذه الاختبارات على commit نفسه.
+- هذا لا يمثل Capacitor sync حقيقياً أو APK build؛ بقيت الاختبارات source-pinned expressions كما هو موضح في حدودها.

@@ -933,4 +933,39 @@ public final class BackupArtifactStatusClassifierTest {
             assertEquals(1L, ledger.readSnapshot().lastIssuedFence);
         } finally { removeTree(dir); }
     }
+    @Test
+    public void generationGateRejectsMismatchedDurableDirectoryLock() throws Exception {
+        File firstDirectory = newDirectory();
+        File secondDirectory = newDirectory();
+        try (DirectoryFlockLockCandidate firstLock = DirectoryFlockLockCandidate.acquire(firstDirectory);
+             DirectoryFlockLockCandidate secondLock = DirectoryFlockLockCandidate.acquire(secondDirectory)) {
+            DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(secondLock);
+            try {
+                MigrationGenerationGateCandidate.createPreview(
+                    firstLock, ledger, OPERATION_ID, "a".repeat(64));
+                fail("preview must reject a durable ledger bound to a different directory lock");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("same directory lock"));
+            }
+            assertEquals("rejected preview must not reserve a fence", 0L, ledger.readSnapshot().lastIssuedFence);
+
+            MigrationGenerationGateCandidate.Preview preview =
+                MigrationGenerationGateCandidate.createPreview(
+                    secondLock, ledger, OPERATION_ID, "a".repeat(64));
+            try {
+                MigrationGenerationGateCandidate.commit(firstLock, ledger, preview, true);
+                fail("commit must reject a durable ledger bound to a different directory lock");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("same directory lock"));
+            }
+            assertEquals("rejected commit must not advance generation", 0L, ledger.readSnapshot().generation);
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
+                MigrationGenerationGateCandidate.commit(secondLock, ledger, preview, true));
+            assertEquals(1L, ledger.readSnapshot().generation);
+        } finally {
+            removeTree(firstDirectory);
+            removeTree(secondDirectory);
+        }
+    }
+
 }

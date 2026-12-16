@@ -1438,7 +1438,7 @@ public final class BackupArtifactStatusClassifierTest {
             String name = createReaderBundle(dir, OPERATION_ID, true);
             lock = DirectoryFlockLockCandidate.acquire(dir);
             restored = BackupArtifactBundleReader.readSourceSnapshot(lock, name, TEST_KEY);
-            assertArrayEquals("{\\"settings\\":{},\\"reference\\":{}}".getBytes(StandardCharsets.UTF_8), restored);
+            assertArrayEquals("{\"settings\":{},\"reference\":{}}".getBytes(StandardCharsets.UTF_8), restored);
         } finally {
             if (restored != null) Arrays.fill(restored, (byte) 0);
             if (lock != null) lock.close();

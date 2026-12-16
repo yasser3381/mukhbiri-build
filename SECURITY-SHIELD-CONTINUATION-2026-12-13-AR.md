@@ -3054,3 +3054,32 @@
 - بقي `integrationEnabled=false`. لم يتم تسجيل plugin المرشح في التطبيق الفعلي، ولم يُوصل إلى `android-bridge.js` أو جميع كتابات persistence، ولم يتم تفعيل الترحيل.
 - نتائج المقارنة تثبت سلوك candidates في harness والمحاكيات المحددة فقط، ولا تثبت تكامل Android النهائي أو نسخة Windows النهائية. لا دمج أو إصدار أو نشر، ولم تُمس بيانات المستخدم أو مفاتيح الإنتاج.
 - رأس فرع التحقق بعد تحديث خطوة workflow: `761274f1f35912dbf73bb6b0fc43195e58087807`. المقارنة: [Run 49846968222](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846968222). فحص exact-source: [Run 49846945557](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846945557).
+
+
+## القسم 249 — إعادة فحص exact-source بعد تغيير ترتيب التشخيص (16 ديسمبر 2026)
+
+### 249.1 نتيجة Run 108
+- GitHub Actions [Run 49852813513](https://github.com/yasser3381/mukhbiri-build/actions/runs/49852813513) اكتمل بالفشل في job `private-source-parity`. لا يُسجل كنجاح شامل.
+- نجح التحقق من لقطات المصدر الخاص، وCompile exact private plugin في Debug وRelease، والتحقق من أن native fault hooks موجودة في Debug APK فقط.
+- نجح اختبار Capacitor bridge المعزول: 1/1، ونجح اختبار DirectoryFlock المعزول: 6/6.
+- نجحت خطوة مقارنة طرق النشر على API 28: اختبار واحد، مع سجل واضح:
+  - `Os.link`: EACCES errno 13.
+  - `renameat2`: PASS مع collision preservation.
+  - `exclusive-create`: PASS مع collision preservation.
+- مجموعة exact-source على محاكي API 35 أكملت 76 اختباراً، لكن فشلت حالة واحدة:
+  `MigrationBackupSourceParityTest#exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `android.system.ErrnoException: link failed: EACCES (Permission denied)`.
+  وظهرت حالات API24 compatibility وAPI28 kernel compatibility كـSKIPPED على هذا المحاكي؛ لا تُحسب نجاحاً.
+- سجل API35 كرر المقارنة المطابقة لطريقة إنشاء الملف:
+  `hard_link=FAIL errno=13`, `renameat2=PASS collision_preserves_target=PASS`, `exclusive_create=PASS collision_preserves_target=PASS`.
+- كما ظهرت اختبارات مرشح renameat2 لحقن أخطاء fsync والتنظيف وقراءة ما بعد النشر وإغلاق FD مع markers نجاح، لكنها لا تحول فشل exact-source إلى نجاح.
+
+### 249.2 التفسير والقرار
+- أصبح لدينا الآن دليل متكرر من API28 وAPI35 في الاختبار المقارن، ومن exact-source على API35، بأن مسار hard-link الحالي في plugin المصدر الخاص يتعثر بـEACCES في بيئات المحاكاة هذه.
+- لا يوجد حتى الآن تفسير جذري مثبت لسبب EACCES، ولا يجوز تعميم النتيجة على كل أجهزة Android. كما أن النتيجة التاريخية المختلفة في Run 49805145827 تبقى موثقة ولا تُمحى.
+- لا نعيد تشغيل exact-source test نفسه على نفس commit. الفشل معروف ومحدد؛ الخطوة الصحيحة هي تصميم/اختبار تغيير بروتوكول النشر في harness، ثم مراجعة parity كاملة قبل أي نقل لاحق. لا نغيّر plugin الخاص مباشرة.
+- مرشح renameat2 يظل مساراً واعداً فقط للأنظمة التي تدعمه. مسار API24 يبقى exclusive bundle protocol الذي سبق اختباره في Run 49535837106، لا single-file exclusive-create ولا ordinary rename.
+
+### 249.3 حدود السلامة
+- لم يتغير التطبيق الخاص أو الإنتاج، ولم يتغير `integrationEnabled=false`. لم يتم توصيل أو تفعيل migration.
+- لا يُعتبر نجاح Debug/Release compile أو bridge/lock instrumentation دليلاً على أن backup publisher الخاص يعمل؛ اختبار النشر exact-source ما زال حاجزاً فاشلاً.
+- فرع التحقق العام بعد تحديث المذكرة: سيُثبت commit المذكرة في سجل GitHub. رابط Run 108: https://github.com/yasser3381/mukhbiri-build/actions/runs/49852813513

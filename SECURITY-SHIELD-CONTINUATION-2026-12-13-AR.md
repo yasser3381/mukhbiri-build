@@ -697,8 +697,7 @@
 ## 30. إغلاق مسار قراءة Android وتنظيف مصفوفات JavaScript المؤقتة
 
 ### 30.1 تصحيح حالة Runs السابقة
-- Run 132 ID `49157718840` وRun 133 ID `49157722729` مكتملان بنتيجة `success`، كما هو مثبت في القسم 28. لا حاجة لإعادتهما.
-- Run 134 ID `49158771759` مكتمل بنتيجة `success` على commit `a35231bda25584770df3c541648db2251c88b986`؛ نجحت جميع خطوات التجميع وAndroid filesystem instrumentation. هذا يصحح وصفه القديم في القسم 29 الذي كان يذكر أن Instrumentation ما زال جارياً.
+- Run 132 ID `49157718840` وRun 133 ID `49157722729` مكتملان بنتيجة `success`، كما هو مثبت في القسم 28. لا حاجة لإعادتهما.- Run 134 ID `49158771759` مكتمل بنتيجة `success` على commit `a35231bda25584770df3c541648db2251c88b986`؛ نجحت جميع خطوات التجميع وAndroid filesystem instrumentation. هذا يصحح وصفه القديم في القسم 29 الذي كان يذكر أن Instrumentation ما زال جارياً.
 - Run 134: https://github.com/yasser3381/mukhbiri-build/actions/runs/49158771759
 
 ### 30.2 مراجعة مسار الاستعادة/القراءة في Android
@@ -1397,7 +1396,6 @@
 ### النطاق والحماية
 - كل التغيير والتحقق في المستودع العام `yasser3381/mukhbiri-build` وعلى فرع التحقق المذكور.
 - لم يُعدّل مستودع التطبيق الخاص `yasser3381/mukhbiri` أو `main`، ولم يُدمج PR، ولم يحدث توقيع أو نشر أو ترحيل بيانات فعلية.
-
 ## القسم 51 — توسيع تصنيف read لأخطاء Keystore وعبث AES-GCM (13 ديسمبر 2026)
 
 ### الفجوة التي عولجت
@@ -2097,8 +2095,7 @@
   2. يحاكي فشل malloc مع close failure، ويتحقق من نوع OOM ووجود close_errno واستعادة fd baseline.
 - الاختبارات تعيد نقاط الحقن إلى الصفر في finally.
 
-### 71.2 CI
-- Android compile + instrumentation: [Run 49182314929](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314929) — بدأ على commit `ad619157cb0a84e641a50f9f1ea6bdb662213d32`؛ ما زال in_progress عند كتابة هذا القسم.
+### 71.2 CI- Android compile + instrumentation: [Run 49182314929](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314929) — بدأ على commit `ad619157cb0a84e641a50f9f1ea6bdb662213d32`؛ ما زال in_progress عند كتابة هذا القسم.
 - Directory filesystem probe: [Run 49182314972](https://github.com/yasser3381/mukhbiri-build/actions/runs/49182314972) — بدأ على commit نفسه؛ ما زال in_progress عند كتابة هذا القسم.
 - لا يُسجل نجاح معالجة OOM قبل اكتمال التشغيلين وفحص نتائج Gradle وInstrumentation.
 
@@ -2797,8 +2794,7 @@
 - تصحيح مهم لما ورد في وصف سابق: ملف `index.html` الحالي **يحمّل بالفعل** `daily-report-migration-backup.js` و`lan-sync-v2-android-migration-backup-adapter.js` و`lan-sync-v2-persistence.js`. لذلك لا يصح اعتبار غياب تحميل هذه الملفات هو الفجوة الحالية.
 - كذلك، `lan-sync-v2-persistence.js` ينشئ Android backup adapter تلقائياً عند وجود Capacitor plugin، ودالة `migrateDailyReportLedger()` تستدعي `ensureVerified()` وتتحقق من تطابق operationId وsourceText وبصمات المصدر/الغلاف قبل استدعاء `coordinator.save()`. هذا يثبت وجود بوابة backup داخل دالة persistence نفسها، وليس مجرد وجود ملفات منفصلة.
 - الفجوة المتبقية أدق من الوصف السابق: فحص `android-bridge.js` يثبت أنه يعرّف دوال `migrationBackupStatus/Write/Read` ويصدرها، لكنه لا يحتوي أي مرجع إلى `migrateDailyReportLedger` ولا يعرّف واجهة preview/confirm/commit لها. كما أن تهيئة persistence تستدعي `ensureReady()` فقط؛ لم يظهر استدعاء لدالة الترحيل في هذا المسار. البحث البرمجي في المستودع لم يُظهر استدعاءً آخر بالاسم، مع التنبيه إلى أن نتيجة بحث GitHub وحدها ليست إثباتاً شاملاً لغياب كل استدعاء ديناميكي.
-- ما زال plugin الخاص يعيد `integrationEnabled=false`. كما أن تحقق Java الخاص به يستخدم `new String(bytes, UTF_8)` في read وpost-write verification، ويستخدم `JSONObject/optInt/optLong` دون سياسة strict UTF-8 أو رفض مفاتيح JSON المكررة/الحقول الإضافية كما في validator المرشح في harness.
-- والأهم: دالة migration الحالية لا تتضمن OS-level lock مشتركاً يغطي backup والتحقق والكتابة النهائية، ولا generation/fencing durable revalidation بعد النسخة الاحتياطية، ولا تأكيداً صريحاً من المستخدم قبل commit. لذلك وجود `ensureVerified()` قبل `coordinator.save()` لا يكفي لاعتماد الترحيل أو كشفه في الواجهة.
+- ما زال plugin الخاص يعيد `integrationEnabled=false`. كما أن تحقق Java الخاص به يستخدم `new String(bytes, UTF_8)` في read وpost-write verification، ويستخدم `JSONObject/optInt/optLong` دون سياسة strict UTF-8 أو رفض مفاتيح JSON المكررة/الحقول الإضافية كما في validator المرشح في harness.- والأهم: دالة migration الحالية لا تتضمن OS-level lock مشتركاً يغطي backup والتحقق والكتابة النهائية، ولا generation/fencing durable revalidation بعد النسخة الاحتياطية، ولا تأكيداً صريحاً من المستخدم قبل commit. لذلك وجود `ensureVerified()` قبل `coordinator.save()` لا يكفي لاعتماد الترحيل أو كشفه في الواجهة.
 - الاستنتاج الحالي: ملفات envelope والـ adapter محمّلة، وطبقة persistence تحتوي دالة migration ذات backup gate، لكن مسار تنفيذ آمن ومتاح للمستخدم غير مكتمل. يجب إبقاء الدالة غير مكشوفة وعدم استدعائها تلقائياً إلى أن تكتمل بوابة preview/confirmation/commit والقفل الأصلي واختبارات الانقطاع والتنافس وإعادة التحقق.
 - هذا التدقيق للقراءة فقط. لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يُفعّل `integrationEnabled`، ولم يحدث دمج أو إصدار أو نشر.
 
@@ -3003,3 +2999,31 @@
 - Commit التعديل: 9cdcec02098e08367e0f810a38e58c097df7f477.
 - GitHub Actions [Run 49837319191](https://github.com/yasser3381/mukhbiri-build/actions/runs/49837319191) بدأ بمهمتين منفصلتين؛ كلتاهما قيد التنفيذ عند تدوين هذا القسم. لم تصدر نتائج اختبار hard-link بعد.
 - لا تغيير في مصدر الإضافة الخاص أو التطبيق الإنتاجي، ولا تفعيل للترحيل أو integrationEnabled، ولا إصدار.
+
+
+## القسم 247 — حسم نتيجة تشخيص hard-link على API 28 وAPI 35 (16 ديسمبر 2026)
+
+### 247.1 نتيجة التشغيل التشخيصي المستقل
+- اكتمل GitHub Actions [Run 49841295642](https://github.com/yasser3381/mukhbiri-build/actions/runs/49841295642) بنجاح في مهمتين مستقلتين:
+  - Android API 35: Job 153575344450 — success.
+  - Android API 28: Job 153575345056 — success.
+- سجل كل محاكي تنفيذ اختبار واحد وظهور `BUILD SUCCESSFUL`. وسجل logcat في المهمتين:
+  - API 35: `HARDLINK_DIAG result=FAIL errno=13`، أي `EACCES (Permission denied)`.
+  - API 28: `HARDLINK_DIAG result=FAIL errno=13`، أي `EACCES (Permission denied)`.
+- في كلتا البيئتين كان UID للمجلد هو نفسه UID للملف، ووضع المجلد `0700` والملف `0600`. لذلك لم يفسر اختلاف المالك أو صلاحيات Unix التقليدية هذا الرفض في الاختبار.
+- نجاح job يعني أن اختبار التشخيص سجل errno كما صُمم، وليس أن hard-link نجح.
+
+### 247.2 التفسير وحدود الاستنتاج
+- لم يعد من الدقيق وصف المشكلة بأنها خاصة بـ API 35؛ التشغيل الحالي سجل EACCES على API 28 وAPI 35.
+- توجد نتيجة تاريخية مختلفة يجب عدم إخفائها: في [Run 49805145827](https://github.com/yasser3381/mukhbiri-build/actions/runs/49805145827) نجح اختبار النشر الحصري للمصدر على API 28، بينما فشل API 35. لذلك لا نستنتج أن hard-link ممنوع دائماً على كل أجهزة API 28 أو 35؛ توجد فروق بين تشغيلات/بيئات المحاكي تحتاج تفسيراً.
+- الاختبار التشخيصي الحالي أنشأ المصدر عبر `FileOutputStream`، بينما plugin المصدر ينشئ ملفه المؤقت عبر `Os.open(O_CREAT | O_EXCL, 0600)`. رغم تطابق UID وmode الظاهرين، لم يختبر هذا التشغيل بعد اختلاف طريقة إنشاء المصدر أو سبب التباين التاريخي.
+- لا نعتبر `Os.link` مسار نشر موثوقاً حتى يُحسم التباين باختبار مقارن يطابق إنشاء الملف المؤقت الأصلي ويختبر بدائل no-replace في الدليل نفسه. ولا يجوز استبداله بـ ordinary rename أو تعطيل اختبار عدم الاستبدال.
+
+### 247.3 الخطوة التالية المحددة
+- إضافة اختبار مقارن واحد داخل app-private directory ينشئ ملف المصدر بالطريقة نفسها التي يستخدمها plugin (`Os.open` وmode 0600)، ويسجل نتائج `Os.link` و`renameat2(RENAME_NOREPLACE)` وexclusive-create دون استبدال أي هدف موجود.
+- يجب أن يميز الاختبار بين errno حقيقي وفشل المحاكي، ويتحقق من بقاء بايتات الهدف عند collision. لا تُعد اختبارات القفل أو جسر Capacitor الناجحة على commit سابق.
+
+### 247.4 حدود التغيير
+- لم يتغير مصدر التطبيق الخاص أو فرع التطوير أو `main`. لم يحدث دمج أو إصدار أو نشر.
+- بقي `integrationEnabled=false`، ولم يُفعّل الترحيل، ولم تُمس بيانات أو مفاتيح إنتاج.
+- رأس فرع التحقق قبل تحديث هذه المذكرة: `c7b0a35f5e231882b6fcfe682465b64326e877c5`. نتيجة التشغيل التشخيصي: [Run 49841295642](https://github.com/yasser3381/mukhbiri-build/actions/runs/49841295642).

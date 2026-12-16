@@ -76,6 +76,33 @@ final class BackupArtifactVerifier {
         }
     }
 
+    static byte[] restoreSourceSnapshot(byte[] stored, String artifactName, SecretKey key) throws Exception {
+        if (stored == null || artifactName == null || key == null) {
+            throw new IllegalArgumentException("stored bytes, artifact name and key are required");
+        }
+        Matcher matcher = FILE_NAME.matcher(artifactName);
+        if (!matcher.matches()) throw new IllegalArgumentException("invalid backup artifact name");
+        String operationId = matcher.group(1);
+        byte[] plain = null;
+        byte[] source = null;
+        try {
+            plain = decryptStored(stored, operationId, key);
+            String envelopeText = decodeUtf8Strict(plain);
+            validateEnvelope(envelopeText, operationId);
+            JSONObject envelope = new JSONObject(envelopeText);
+            source = envelope.getString("sourceText").getBytes(StandardCharsets.UTF_8);
+            if (source.length > 25 * 1024 * 1024) {
+                throw new IllegalArgumentException("restored source snapshot exceeds size bound");
+            }
+            byte[] result = source;
+            source = null;
+            return result;
+        } finally {
+            if (plain != null) Arrays.fill(plain, (byte) 0);
+            if (source != null) Arrays.fill(source, (byte) 0);
+        }
+    }
+
     private static byte[] readBoundedRegularFileNoFollow(File file) throws Exception {
         FileDescriptor descriptor = null;
         Exception primary = null;

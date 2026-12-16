@@ -2739,3 +2739,13 @@
 - تم تحديث شرط العدد في script API24 وAPI35 إلى OK (34 tests)، في commit 7938ad6c2b7ec6f69962f290de77a2e1a117175f.
 - workflows API24 وAPI35 حالتهما active، لكن لا يوجد GitHub Actions run مرتبط بالـ HEAD الحالي عند الفحص. لذلك لا يوجد بعد تحقق CI على النسخة التي تتضمن إصلاح متغير parent واختبار التنافس وعدد 34. لا نعيد تشغيل run 49689848741 أو 49689848666 لأنهما مربوطان بcommit أقدم وفشلا في compile قبل الإصلاح.
 - لا يعتمد التغيير قبل تشغيل workflow على commit 7938ad6c2b7ec6f69962f290de77a2e1a117175f وظهور BUILD SUCCESSFUL وOK (34 tests) وعلامة PASS على API24 وAPI35.
+
+### ملحق القسم 226.2 — اعتماد اختبار قفل المجلد الأب على API24 وAPI35
+
+- اكتمل تشغيل commit `7938ad6c2b7ec6f69962f290de77a2e1a117175f` بنجاح على المنصتين:
+  - API24 [Run 49690574975](https://github.com/yasser3381/mukhbiri-build/actions/runs/49690574975): جميع الخطوات completed/success، وظهر في السجل `BUILD SUCCESSFUL` ثم `OK (34 tests)` و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - API35 [Run 49690574770](https://github.com/yasser3381/mukhbiri-build/actions/runs/49690574770): جميع الخطوات completed/success، وظهر `BUILD SUCCESSFUL` ثم `OK (34 tests)` و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- بذلك تم التحقق من إصلاح compile الخاص بمتغيري parentPath/parentFd، ومن اختبار تنافس فتح قفلين مستقلين على المجلد الأب، على بيئتي Android المختبرتين. لا حاجة لإعادة هذه الاختبارات على commit نفسه.
+- HEAD الحالي لفرع التحقق بعد تسجيل النتائج هو `c901c9e02ffd8abd04ad77be7adad12aaea260c5`، وهو commit توثيق مباشر فوق commit الاختبارات الناجح.
+- الحدود لم تتغير: هذه اختبارات مرشح داخل harness. فحص الهوية قبل النشر والالتزام لا يثبت وحده مقاومة جميع تبديلات المجلد الأب بين الفحص والعملية، ولا يثبت crash consistency لمعاملة ترحيل بيانات فعلية. لم يُربط هذا المرشح بمسار migration في التطبيق، ولم يُفعّل `integrationEnabled`.
+- لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يحدث دمج أو إصدار أو نشر.

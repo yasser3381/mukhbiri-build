@@ -1,5 +1,7 @@
 package dz.mukhbiri.app;
 
+import android.util.Log;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -21,6 +23,7 @@ import java.util.UUID;
 public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
     private static final String ROOT = "mukhbiri-migration-backups";
     private final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
+    private boolean destroyed;
 
     @PluginMethod
     public void acquireLock(PluginCall call) {
@@ -34,6 +37,7 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
             lock = DirectoryFlockLockCandidate.acquire(directory);
             String token = UUID.randomUUID().toString();
             synchronized (heldLocks) {
+                if (destroyed) throw new IOException("plugin is being destroyed");
                 heldLocks.put(token, lock);
             }
             JSObject result = new JSObject();
@@ -89,6 +93,25 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
         } catch (Exception error) {
             call.reject("تعذّر تحرير قفل عمليات النسخ والترحيل بصورة سليمة.");
         }
+    }
+
+
+    @Override
+    protected void handleOnDestroy() {
+        Map<String, DirectoryFlockLockCandidate> toClose;
+        synchronized (heldLocks) {
+            destroyed = true;
+            toClose = new HashMap<>(heldLocks);
+            heldLocks.clear();
+        }
+        for (Map.Entry<String, DirectoryFlockLockCandidate> entry : toClose.entrySet()) {
+            try {
+                entry.getValue().close();
+            } catch (IOException error) {
+                Log.e("MigrationBackupLock", "Failed to release native lock during plugin destruction", error);
+            }
+        }
+        super.handleOnDestroy();
     }
 
     private boolean requireOwner(PluginCall call) {

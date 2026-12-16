@@ -38,6 +38,8 @@ jobs:
         run: node --test validation/android-packaging-contract/android-packaging-contract.test.cjs
       - name: Execute pinned MainActivity generation and write-guard contract
         run: node --test validation/android-packaging-contract/main-activity-generation.test.cjs
+      - name: Execute pinned Android post-sync output contract
+        run: node --test validation/android-packaging-contract/post-sync-output-contract.test.cjs
       - name: Check ledger syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger.js
       - name: Check migration syntax

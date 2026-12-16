@@ -3562,3 +3562,16 @@
 - مجموعة الاختبارات: Windows 189/189؛ Ubuntu 182 ناجحاً و0 فشل و7 متخطاة لاختصاصها بـ Windows.
 - تم تصحيح التوثيق لعدم ادعاء وجود mismatch حالي؛ لم يُعدّل private source.
 - لا حاجة لإعادة Run 140 على commit نفسه.
+
+
+## Section 267 — تدقيق مخرجات post-sync الخاصة بنسخ Android الاحتياطي وGradle
+
+- المصدر المقروء فقط: `yasser3381/mukhbiri`، الفرع `feature/daily-report-backup-gate-contract-2026-12-13`، `post-sync.js` blob SHA `3e094086028b122baf2b786d9ea2f69f8c68d038`.
+- أُضيفت أدلة مقتطفات وتحويلات مصدرية إلى `validation/android-packaging-contract/post-sync-output-evidence.json`، واختبارات VM معزولة تنفذ التعبيرات المقتبسة دون نسخ الملف الخاص كاملاً.
+- تدقيق manifest: يبقي `android:allowBackup=true`، ويشير إلى `@xml/backup_rules` و`@xml/data_extraction_rules`، ويضيف INTERNET وREQUEST_INSTALL_PACKAGES وPOST_NOTIFICATIONS.
+- كل من `backup_rules.xml` و`data_extraction_rules.xml` يستثني `mukhbiri-migration-backups/`؛ وفي data extraction يظهر الاستثناء في cloud-backup وdevice-transfer. لا ينبغي احتساب Android Auto Backup كنسخة استعادة لمجلد النسخ الاحتياطية الخاص بالترحيل.
+- Gradle transformation يضيف مسار مكتبات Capacitor Background Runner ويرفع minSdk إلى 24 إذا كان أقل.
+- MainActivity يظل يسجل `MukhbiriMigrationBackupPlugin` دون `MukhbiriMigrationBackupLockPlugin`.
+- هذه اختبارات source-pinned expressions وليست تنفيذ كامل `post-sync.js` أو Capacitor sync أو APK build. لم يُنسخ كامل المصدر الخاص إلى المستودع العام، ولم يُعدل المصدر الخاص.
+- أُضيف اختبار مستقل إلى workflow Ubuntu/Windows؛ النتيجة ستوثق بعد اكتمال CI.
+- لم يتغير integrationEnabled، ولم يُفعل الترحيل، ولم تُنشر نسخة.

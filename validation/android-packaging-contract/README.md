@@ -30,3 +30,25 @@ behavior of the correctly escaped regex.
 This is a confirmed source-audit defect in the private branch snapshot, not a fix. The private
 repository remains unchanged. The Android instrumentation build has not yet been used to prove
 whether this causes the generated test source to fail compilation in the current build context.
+
+
+## Android post-sync output contract audit
+
+The companion `post-sync-output-contract.test.cjs` executes source-pinned transformation
+expressions extracted from the private `post-sync.js` blob identified in
+`post-sync-output-evidence.json`. It checks manifest attributes/permissions, Android backup
+exclusion rules, Background Runner Gradle configuration, and native lock-plugin registration.
+
+Run:
+
+```sh
+node --test validation/android-packaging-contract/post-sync-output-contract.test.cjs
+```
+
+The tests do not copy or execute the complete private `post-sync.js`, perform Capacitor sync,
+or build an APK. The evidence is intentionally limited to captured expressions.
+
+Finding: `mukhbiri-migration-backups/` is excluded from legacy full backup and from both Android
+cloud-backup and device-transfer extraction rules. Android Auto Backup must not be counted as
+a recovery copy of these migration artifacts. The generated MainActivity registers
+`MukhbiriMigrationBackupPlugin` but not `MukhbiriMigrationBackupLockPlugin`.

@@ -1,0 +1,29 @@
+{
+  "source": {
+    "repository": "yasser3381/mukhbiri",
+    "ref": "feature/daily-report-backup-gate-contract-2026-12-13",
+    "path": "post-sync.js",
+    "gitBlobSha": "3e094086028b122baf2b786d9ea2f69f8c68d038",
+    "manifestAndBackupLines": "231-289",
+    "backgroundRunnerLines": "300-320",
+    "capturedAt": "2026-12-16"
+  },
+  "currentAppId": {
+    "path": "capacitor.config.json",
+    "gitBlobSha": "bf54069321cfe801aea43fb3da7a51fd8e329720",
+    "value": "dz.mukhbiri.app"
+  },
+  "manifestTransformExpression": "let m = '<manifest><application android:allowBackup=\"false\"></application></manifest>';\nif (!m.includes('android.permission.INTERNET')) m = m.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\" />\\n    <application');\nif (!m.includes('android.permission.REQUEST_INSTALL_PACKAGES')) m = m.replace('<application', '<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />\\n    <application');\nif (m.includes('android:allowBackup=\"false\"')) m = m.replace('android:allowBackup=\"false\"', 'android:allowBackup=\"true\"');\nelse if (!m.includes('android:allowBackup')) m = m.replace(/<application/, '<application android:allowBackup=\"true\"');\nif (!m.includes('android:fullBackupContent=')) m = m.replace(/<application/, '<application android:fullBackupContent=\"@xml/backup_rules\"');\nif (!m.includes('android:dataExtractionRules=')) m = m.replace(/<application/, '<application android:dataExtractionRules=\"@xml/data_extraction_rules\"');\nif (!m.includes('POST_NOTIFICATIONS')) m = m.replace('<application', '<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\\n    <application');",
+  "backupRulesExpression": "const backupRules =\n  '<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n'\n  + '<full-backup-content>\\n'\n  + '    <include domain=\"root\" path=\".\" requireFlags=\"clientSideEncryption\" />\\n'\n  + '    <include domain=\"file\" path=\".\" requireFlags=\"clientSideEncryption\" />\\n'\n  + '    <include domain=\"database\" path=\".\" requireFlags=\"clientSideEncryption\" />\\n'\n  + '    <include domain=\"sharedpref\" path=\".\" requireFlags=\"clientSideEncryption\" />\\n'\n  + '    <include domain=\"external\" path=\".\" requireFlags=\"clientSideEncryption\" />\\n'\n  + '    <exclude domain=\"sharedpref\" path=\"mukhbiri_secure_storage_v1.xml\" />\\n'\n  + '    <exclude domain=\"sharedpref\" path=\"mukhbiri_owner_auth_v1.xml\" />\\n'\n  + '    <exclude domain=\"sharedpref\" path=\"mukhbiri_global_owner_root_recovery_v1.xml\" />\\n'\n  + '    <exclude domain=\"file\" path=\"mukhbiri-owner-secure-stage/\" />\\n'\n  + '    <exclude domain=\"file\" path=\"mukhbiri-migration-backups/\" />\\n'\n  + '</full-backup-content>\\n';",
+  "dataExtractionRulesExpression": "const dataExtractionRules =\n  '<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n'\n  + '<data-extraction-rules>\\n'\n  + '    <cloud-backup disableIfNoEncryptionCapabilities=\"true\">\\n'\n  + '        <exclude domain=\"sharedpref\" path=\"mukhbiri_secure_storage_v1.xml\" />\\n'\n  + '        <exclude domain=\"sharedpref\" path=\"mukhbiri_owner_auth_v1.xml\" />\\n'\n  + '        <exclude domain=\"sharedpref\" path=\"mukhbiri_global_owner_root_recovery_v1.xml\" />\\n'\n  + '        <exclude domain=\"file\" path=\"mukhbiri-owner-secure-stage/\" />\\n'\n  + '        <exclude domain=\"file\" path=\"mukhbiri-migration-backups/\" />\\n'\n  + '    </cloud-backup>\\n'\n  + '    <device-transfer>\\n'\n  + '        <exclude domain=\"sharedpref\" path=\"mukhbiri_secure_storage_v1.xml\" />\\n'\n  + '        <exclude domain=\"sharedpref\" path=\"mukhbiri_owner_auth_v1.xml\" />\\n'\n  +        '<exclude domain=\"file\" path=\"mukhbiri-owner-secure-stage/\" />\\n'\n  + '        <exclude domain=\"file\" path=\"mukhbiri-migration-backups/\" />\\n'\n  + '    </device-transfer>\\n'\n  + '</data-extraction-rules>\\n';",
+  "backgroundRunnerGradleExpression": "let g = \"repositories {\\n}\\ndefaultConfig { minSdkVersion = 21 }\\n\";\nif (!g.includes('background-runner')) {\n  const dir = \"'../../node_modules/@capacitor/background-runner/android/src/main/libs'\";\n  if (/flatDir\\s*\\{\\s*dirs\\s+/.test(g)) g = g.replace(/(flatDir\\s*\\{\\s*dirs\\s+)/, '$1' + dir + ', ');\n  else g = g.replace(/repositories\\s*\\{/, 'repositories {\\n    flatDir { dirs ' + dir + ' }');\n}\nlet v = \"minSdkVersion = 21\\n\";\nif (/minSdkVersion\\s*=\\s*(\\d+)/.test(v) && +/minSdkVersion\\s*=\\s*(\\d+)/.exec(v)[1] < 24) v = v.replace(/minSdkVersion\\s*=\\s*\\d+/, 'minSdkVersion = 24');",
+  "expected": {
+    "allowBackup": "true",
+    "fullBackupContent": "@xml/backup_rules",
+    "dataExtractionRules": "@xml/data_extraction_rules",
+    "excludedMigrationBackupDirectory": "mukhbiri-migration-backups/",
+    "minSdkVersion": 24,
+    "lockPluginRegistered": false
+  },
+  "limitation": "Source-pinned extraction tests execute captured transformation expressions in VM contexts. They do not execute the complete private post-sync.js, perform Capacitor sync, or build an APK. Full private source is not copied into the public harness."
+}

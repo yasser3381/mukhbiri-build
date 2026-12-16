@@ -62,6 +62,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             return;
         }
         synchronized (operationLock) {
+        synchronized (operationLock) {
             try {
                 operationLock.assertCurrent();
             } catch (Exception lockError) {
@@ -93,6 +94,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             call.reject("تعذّر التحقق من حالة نسخة الترحيل الاحتياطية.");
         }
         }
+        }
     }
     @PluginMethod
     public synchronized void write(PluginCall call) {
@@ -103,6 +105,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
             return;
         }
+        synchronized (operationLock) {
         synchronized (operationLock) {
             try {
                 operationLock.assertCurrent();
@@ -164,6 +167,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (verifiedPlain != null) Arrays.fill(verifiedPlain, (byte) 0);
         }
         }
+        }
     }
     @PluginMethod
     public synchronized void read(PluginCall call) {
@@ -174,6 +178,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
             return;
         }
+        synchronized (operationLock) {
         synchronized (operationLock) {
             try {
                 operationLock.assertCurrent();
@@ -497,5 +502,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         StringBuilder out = new StringBuilder(value.length * 2);
         for (byte item : value) out.append(String.format(java.util.Locale.ROOT, "%02x", item & 0xff));
         return out.toString();
+        }
     }
 }

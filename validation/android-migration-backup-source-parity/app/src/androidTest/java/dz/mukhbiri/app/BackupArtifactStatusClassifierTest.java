@@ -1428,4 +1428,73 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+
+    @Test
+    public void guardedBundleReaderRequiresAndUsesCurrentDirectoryLock() throws Exception {
+        File dir = newDirectory();
+        DirectoryFlockLockCandidate lock = null;
+        byte[] restored = null;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            lock = DirectoryFlockLockCandidate.acquire(dir);
+            restored = BackupArtifactBundleReader.readSourceSnapshot(lock, name, TEST_KEY);
+            assertArrayEquals("{\\"settings\\":{},\\"reference\\":{}}".getBytes(StandardCharsets.UTF_8), restored);
+        } finally {
+            if (restored != null) Arrays.fill(restored, (byte) 0);
+            if (lock != null) lock.close();
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void guardedBundleReaderDiscardsSnapshotWhenDirectoryPathIsReplacedDuringRead()
+            throws Exception {
+        File dir = newDirectory();
+        File moved = new File(dir.getParentFile(), dir.getName() + "-moved");
+        DirectoryFlockLockCandidate lock = null;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            lock = DirectoryFlockLockCandidate.acquire(dir);
+            final File originalPath = dir;
+            final AtomicInteger replaced = new AtomicInteger();
+            BackupArtifactBundleReader.BundleIo io = new BackupArtifactBundleReader.BundleIo() {
+                @Override public int openDirectoryAt(int parent, String child) {
+                    return NativeRenameNoReplace.openDirectoryAt(parent, child);
+                }
+                @Override public int closeDirectory(int fd) {
+                    return NativeRenameNoReplace.closeDirectory(fd);
+                }
+                @Override public boolean isDirectoryAtCurrent(int parent, int child, String childName)
+                        throws java.io.IOException {
+                    return NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, childName);
+                }
+                @Override public String[] listDirectory(int fd) throws java.io.IOException {
+                    return NativeRenameNoReplace.listDirectory(fd);
+                }
+                @Override public byte[] readFileAt(int fd, String childName, int maxBytes)
+                        throws java.io.IOException {
+                    byte[] value = NativeRenameNoReplace.readFileAt(fd, childName, maxBytes);
+                    if ("payload.bin".equals(childName) && replaced.compareAndSet(0, 1)) {
+                        if (!originalPath.renameTo(moved) || !originalPath.mkdir()) {
+                            throw new java.io.IOException("test could not replace backup directory path");
+                        }
+                    }
+                    return value;
+                }
+            };
+            try {
+                byte[] unexpected = BackupArtifactBundleReader.readSourceSnapshot(
+                    lock, name, TEST_KEY, io);
+                Arrays.fill(unexpected, (byte) 0);
+                fail("reader must discard plaintext after trusted directory path replacement");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("lock became stale"));
+            }
+            assertEquals(1, replaced.get());
+        } finally {
+            if (lock != null) lock.close();
+            removeTree(dir);
+            removeTree(moved);
+        }
+    }
 }

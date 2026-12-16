@@ -3027,3 +3027,30 @@
 - لم يتغير مصدر التطبيق الخاص أو فرع التطوير أو `main`. لم يحدث دمج أو إصدار أو نشر.
 - بقي `integrationEnabled=false`، ولم يُفعّل الترحيل، ولم تُمس بيانات أو مفاتيح إنتاج.
 - رأس فرع التحقق قبل تحديث هذه المذكرة: `c7b0a35f5e231882b6fcfe682465b64326e877c5`. نتيجة التشغيل التشخيصي: [Run 49841295642](https://github.com/yasser3381/mukhbiri-build/actions/runs/49841295642).
+
+
+## القسم 248 — مقارنة بدائل النشر الحصري وتحديد حدود fallback (16 ديسمبر 2026)
+
+### 248.1 نتيجة المقارنة المطابقة لطريقة إنشاء الملف المؤقت
+- أضيف الاختبار `compareNoReplacePublicationMethodsUsingPluginStyleTempFile` في commit `44cf9914ef61f0a1e68c5946f43d7b82570be2ce`. ينشئ الملف المصدر عبر `Os.open(O_WRONLY | O_CREAT | O_EXCL, 0600)` ثم يكتب ويجري fsync ويغلق، أي أقرب إلى أسلوب إنشاء temp في plugin المصدر من التشخيص السابق المعتمد على FileOutputStream.
+- اكتمل GitHub Actions [Run 49846968222](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846968222) بنجاح في مهمتي API 28 وAPI 35. سجل كل محاكي:
+  - `NO_REPLACE_COMPARE hard_link=FAIL errno=13` — `Os.link` يرفض العملية بـEACCES رغم تطابق UID وظهور directory mode 0700 وsource mode 0600.
+  - `NO_REPLACE_COMPARE renameat2=PASS collision_preserves_target=PASS`.
+  - `NO_REPLACE_COMPARE exclusive_create=PASS collision_preserves_target=PASS`.
+- نجاح التشغيل هنا يعني أن اختبار المقارنة اكتمل وسجل النتائج، لا أن hard-link نجح. النتيجة تكرر EACCES في API 28 و35 في هاتين البيئتين، لكنها لا تلغي النتيجة التاريخية المختلفة في Run 49805145827، ولا تعمم على كل أجهزة Android أو أنظمة الملفات.
+
+### 248.2 ما الذي يصلح وما الذي لا يصلح كمسار نشر
+- مرشح `renameat2(RENAME_NOREPLACE)` يكتب أولاً إلى اسم مؤقت داخل directory FD مثبت، يجري fsync للملف، ثم ينشر الاسم النهائي دون استبدال، ويجري fsync للمجلد ثم read-back ومقارنة البايتات. المقارنة الحالية أثبتت نجاح النشر والحفاظ على الهدف عند collision في محاكيي API 28 و35.
+- مرشح single-file `exclusive-create` ينشئ الاسم النهائي مباشرة قبل اكتمال الكتابة؛ لذلك قد يرى قارئ آخر ملف `.mgbak` جزئياً عند انقطاع الكتابة. نجاحه في اختبار collision لا يجعله مكافئاً للنشر الذري. يجب أن تبقى الملفات غير المكتملة في حالة recovery-required، وألا تُقرأ كنسخة صالحة أو تُستبدل تلقائياً.
+- على API 24 سبق أن أعاد `renameat2` الرمز ENOSYS؛ المسار الاحتياطي الذي يستحق الاستمرار هو بروتوكول الحزمة الحصرية (مجلد حصري + payload متزامن + COMPLETE marker مرتبط بـoperationId والحجم والdigest)، وليس ordinary rename ولا single-file exclusive-create بوصفه نشرًا ذرياً. هذا البروتوكول سبق اختباره في Run 49535837106.
+- الاتجاه المرشح للتحقق اللاحق: `renameat2(RENAME_NOREPLACE)` على البيئات التي تدعمه، وAPI24 exclusive bundle protocol عند عدم توفره. لا يُعتمد أي مسار في التطبيق الخاص قبل دمج اختبارات التوافق والاستعادة والقراءة والتصنيف والقفل تحت بروتوكول واحد.
+
+### 248.3 نتيجة فحص تطابق المصدر والـworkflow
+- GitHub Actions [Run 49846945557](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846945557) نجح في compile Debug/Release وفحص native fault hooks، كما نجح اختبار Capacitor bridge المعزول واختبار DirectoryFlock المعزول. ثم فشل اختبار exact-source `exactSourcePluginPublishesExclusivelyAndNeverReplaces` على API 28 بسبب `Os.link` وEACCES؛ وبسبب توقف الخطوة، تخطت مجموعة exact-source الكاملة على API 35. لا نصف هذا الـworkflow بالنجاح.
+- حدّثت خطوة التشخيص في `.github/workflows/android-migration-backup-source-parity.yml` لتشغيل المقارنة الجديدة على API 28 وتسجيل logcat، بدلاً من إيقاف الـworkflow مبكراً بإعادة اختبار hard-link القديم نفسه. التغيير في commit `761274f1f35912dbf73bb6b0fc43195e58087807`. سيظل اختبار exact-source الفعلي لاحقاً حاجزاً مستقلاً؛ لا يتم تجاهل فشله أو تعطيله.
+
+### 248.4 حدود السلامة وما لم يتغير
+- لم يتغير plugin المصدر الخاص الذي لا يزال يستخدم `Os.link`، ولم يُجر أي تعديل في `yasser3381/mukhbiri` أو فرع التطبيق الخاص أو الإنتاج.
+- بقي `integrationEnabled=false`. لم يتم تسجيل plugin المرشح في التطبيق الفعلي، ولم يُوصل إلى `android-bridge.js` أو جميع كتابات persistence، ولم يتم تفعيل الترحيل.
+- نتائج المقارنة تثبت سلوك candidates في harness والمحاكيات المحددة فقط، ولا تثبت تكامل Android النهائي أو نسخة Windows النهائية. لا دمج أو إصدار أو نشر، ولم تُمس بيانات المستخدم أو مفاتيح الإنتاج.
+- رأس فرع التحقق بعد تحديث خطوة workflow: `761274f1f35912dbf73bb6b0fc43195e58087807`. المقارنة: [Run 49846968222](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846968222). فحص exact-source: [Run 49846945557](https://github.com/yasser3381/mukhbiri-build/actions/runs/49846945557).

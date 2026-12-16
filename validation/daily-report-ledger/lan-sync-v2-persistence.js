@@ -78,8 +78,20 @@
       var primary = null;
       try {
         await lock.assertCurrent();
+        if (task.refreshJournalOnly === true) {
+          await coordinator.refreshJournal();
+        } else if (hasData || coordinator.status().opened || journal.status().operationCount > 0) {
+          opening = null;
+          await coordinator.refresh();
+          hasData = true;
+        }
         var result = await task();
-        await lock.assertCurrent();
+        try { await lock.assertCurrent(); }
+        catch (lostError) {
+          lostError.code = 'PERSISTENCE_LOCK_LOST_AFTER_OPERATION';
+          lostError.outcomeMayBeCommitted = true;
+          throw lostError;
+        }
         return result;
       } catch (error) {
         primary = error;
@@ -157,11 +169,13 @@
     }
 
     function resolveConflict(change) {
-      return enqueue(function () { return withExclusiveLock(async function () {
+      var task = async function () {
         var result = await coordinator.resolveConflict(change);
         if (result.ok) hasData = true;
         return result;
-      }); });
+      };
+      task.refreshJournalOnly = true;
+      return enqueue(function () { return withExclusiveLock(task); });
     }
 
     function importEnvelope(envelope) {
@@ -174,11 +188,13 @@
     }
 
     function resolveConflicts(changes) {
-      return enqueue(function () { return withExclusiveLock(async function () {
+      var task = async function () {
         var result = await coordinator.resolveConflicts(changes);
         if (result.ok) hasData = true;
         return result;
-      }); });
+      };
+      task.refreshJournalOnly = true;
+      return enqueue(function () { return withExclusiveLock(task); });
     }
 
     function status() {

@@ -151,6 +151,17 @@ function createJournalStore(options) {
     } finally { busy = false; }
   }
 
+  
+  async function reload() {
+    if (busy) fail('JOURNAL_BUSY', 'A journal operation is already in progress.');
+    opened = false;
+    poisoned = false;
+    counter = 0;
+    operations = [];
+    heads = new Map();
+    return open();
+  }
+
   async function appendBatch(changes) {
     requireOpen();
     if (busy) fail('JOURNAL_BUSY', 'A journal write is already in progress.');
@@ -328,7 +339,7 @@ function createJournalStore(options) {
     return { opened, poisoned, deviceId, counter, operationCount: operations.length, conflictCount: projection ? projection.conflicts.length : 0 };
   }
 
-  return Object.freeze({ open, appendBatch, importEnvelope, exportEnvelope, resolveConflict, resolveConflicts, getOperations, getHeads, getProjection, status });
+  return Object.freeze({ open, reload, appendBatch, importEnvelope, exportEnvelope, resolveConflict, resolveConflicts, getOperations, getHeads, getProjection, status });
 }
 
 return Object.freeze({ FORMAT, FORMAT_VERSION, createJournalStore, validateDocument });

@@ -113,6 +113,35 @@ test('persistence requires and holds one transaction lock across every public op
   assert.equal(released, acquired);
 });
 
+
+test('separate persistence instances reload journal and snapshot under the shared lock before writing', async () => {
+  const snapshot = memoryStorage();
+  const backing = journalStorage();
+  const first = fixture('device_SHARED01', snapshot, backing);
+  const second = fixture('device_SHARED01', snapshot, backing);
+
+  await first.persistence.ensureReady();
+  await second.persistence.ensureReady();
+
+  await first.persistence.save(JSON.stringify(state({
+    damageReports: [{ id: 'from-first-process', title: 'first write' }]
+  })));
+  await second.persistence.save(JSON.stringify(state({
+    damageReports: [
+      { id: 'from-first-process', title: 'first write' },
+      { id: 'from-second-process', title: 'second write' }
+    ]
+  })));
+
+  const reopened = fixture('device_SHARED01', snapshot, backing);
+  const loaded = JSON.parse(await reopened.persistence.load());
+  assert.deepEqual(loaded.damageReports, [
+    { id: 'from-first-process', title: 'first write' },
+    { id: 'from-second-process', title: 'second write' }
+  ]);
+  assert.equal(reopened.persistence.status().operationCount, 2);
+});
+
 test('persistence facade imports and exports complete transaction envelopes with verified snapshot replay', async () => {
   const source = fixture('device_SOURCE');
   await source.persistence.ensureReady();

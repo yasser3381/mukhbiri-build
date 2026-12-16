@@ -709,6 +709,61 @@ public final class BackupArtifactStatusClassifierTest {
 
 
     @Test
+    public void lockedPublisherAndLedgerSharePinnedDirectoryAfterPathReplacement() throws Exception {
+        File dir = newDirectory();
+        File moved = new File(dir.getParentFile(), dir.getName() + ".pinned");
+        File replacement = dir;
+        byte[] payload = "locked-backup-payload".getBytes(StandardCharsets.UTF_8);
+        DirectoryFlockLockCandidate lock = null;
+        try {
+            assertFalse("pinned destination must not pre-exist", moved.exists());
+            lock = DirectoryFlockLockCandidate.acquire(dir);
+            DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+            long fence = ledger.reserveFence();
+            assertEquals(1L, fence);
+
+            assertTrue("rename of locked directory for path-replacement probe failed", dir.renameTo(moved));
+            assertTrue("replacement directory creation failed", replacement.mkdir());
+
+            String targetName = ExclusiveCreatePublisherCandidate.publishUnderLock(
+                lock, OPERATION_ID, payload);
+            assertEquals(ExclusiveCreatePublisherCandidate.targetName(OPERATION_ID), targetName);
+            byte[] readBack = NativeRenameNoReplace.readFileAt(
+                lock.directoryFd(), targetName, ExclusiveCreatePublisherCandidate.MAX_BYTES);
+            try {
+                assertArrayEquals(payload, readBack);
+            } finally {
+                java.util.Arrays.fill(readBack, (byte) 0);
+            }
+
+            String sourceDigest = hex(java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
+                ledger.commitIfCurrent(0L, fence, OPERATION_ID, sourceDigest));
+            assertEquals(1L, ledger.readSnapshot().generation);
+
+            assertTrue("backup must be published in the pinned directory inode",
+                new File(moved, targetName).isFile());
+            assertFalse("publisher must not reopen the replaced pathname",
+                new File(replacement, targetName).exists());
+
+            String[] pinnedEntries = NativeRenameNoReplace.listDirectory(lock.directoryFd());
+            boolean sawFence = false;
+            boolean sawCommit = false;
+            for (String entry : pinnedEntries) {
+                if (entry.startsWith(".mgb-fence-")) sawFence = true;
+                if (entry.startsWith(".mgb-commit-")) sawCommit = true;
+            }
+            assertTrue("durable fence record must share the pinned directory", sawFence);
+            assertTrue("durable commit record must share the pinned directory", sawCommit);
+            assertEquals(0, replacement.list().length);
+        } finally {
+            if (lock != null) lock.close();
+            removeTree(moved);
+            removeTree(replacement);
+        }
+    }
+
+    @Test
     public void durableLedgerPersistsMonotonicFenceAcrossReopen() throws Exception {
         File dir = newDirectory();
         try {

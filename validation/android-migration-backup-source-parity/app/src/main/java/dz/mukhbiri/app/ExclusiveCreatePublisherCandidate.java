@@ -47,6 +47,56 @@ final class ExclusiveCreatePublisherCandidate {
         return "daily-report-migration-" + operationId + ".mgbak";
     }
 
+    /**
+     * Publishes under a caller-owned directory lock. All filesystem operations use
+     * the exact directory FD held by the lock; this method never reopens the path
+     * and never closes the caller's descriptor. The returned name is stable even
+     * if the directory's original pathname is replaced while the lock is held.
+     */
+    static String publishUnderLock(DirectoryFlockLockCandidate lock,
+            String operationId, byte[] bytes) throws Exception {
+        if (lock == null || operationId == null || !operationId.matches("[a-f0-9]{32}")
+                || bytes == null || bytes.length < 1 || bytes.length > MAX_BYTES) {
+            throw new IllegalArgumentException("invalid locked exclusive-create publication input");
+        }
+        lock.assertOpen();
+        int directoryFd = lock.directoryFd();
+        String name = targetName(operationId);
+        int[] result = NativeRenameNoReplace.createAndSyncTracked(directoryFd, name, bytes);
+        if (result == null || result.length != 3 || result[0] < 0 || result[1] < 0
+                || (result[2] != 0 && result[2] != 1)) {
+            throw new IOException("native exclusive create returned an invalid status tuple");
+        }
+        boolean created = result[2] == 1;
+        if (result[0] != 0 || result[1] != 0) {
+            IOException cause = errno(
+                result[0] != 0 ? "exclusive create/write/fsync target" : "close exclusive target",
+                result[0] != 0 ? result[0] : result[1]);
+            if (result[0] != 0 && result[1] != 0) {
+                cause.addSuppressed(errno("close exclusive target", result[1]));
+            }
+            if (created) throw new IncompleteTargetException(name, cause);
+            throw cause;
+        }
+
+        int syncError = NativeRenameNoReplace.syncDirectory(directoryFd);
+        if (syncError != 0) {
+            throw new PublishedButUnconfirmedException(name,
+                errno("fsync directory after locked exclusive create", syncError));
+        }
+        byte[] readBack = NativeRenameNoReplace.readFileAt(directoryFd, name, MAX_BYTES);
+        try {
+            if (!MessageDigest.isEqual(bytes, readBack)) {
+                throw new PublishedButUnconfirmedException(name,
+                    new IOException("locked exclusive target read-back mismatch"));
+            }
+        } finally {
+            Arrays.fill(readBack, (byte) 0);
+        }
+        lock.assertOpen();
+        return name;
+    }
+
     static File publish(File directory, String operationId, byte[] bytes) throws Exception {
         if (directory == null || !directory.isDirectory() || bytes == null
                 || bytes.length < 1 || bytes.length > MAX_BYTES) {

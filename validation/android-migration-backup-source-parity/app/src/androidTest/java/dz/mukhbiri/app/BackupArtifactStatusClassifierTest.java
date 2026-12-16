@@ -1070,4 +1070,149 @@ public final class BackupArtifactStatusClassifierTest {
         }
     }
 
+    private String createReaderBundle(File parent, String operationId, boolean complete) throws Exception {
+        String name = "daily-report-migration-" + operationId + ".bundle";
+        byte[] plain = validEnvelopeBytes(operationId);
+        byte[] payload = null;
+        byte[] marker = null;
+        int parentFd = -1;
+        int bundleFd = -1;
+        try {
+            payload = encrypt(operationId, plain);
+            parentFd = NativeRenameNoReplace.openDirectory(parent);
+            assertTrue(parentFd >= 0);
+            assertEquals(0, NativeRenameNoReplace.mkdirAt(parentFd, name, 0700));
+            bundleFd = NativeRenameNoReplace.openDirectoryAt(parentFd, name);
+            assertTrue(bundleFd >= 0);
+            int[] payloadResult = NativeRenameNoReplace.createAndSyncTracked(bundleFd, "payload.bin", payload);
+            assertNull(NativeRenameNoReplacePublisher.createFailureFromResult(payloadResult));
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(bundleFd));
+            if (complete) {
+                marker = ExclusiveDirectoryBundleProtocolCandidate.createMarker(operationId, payload);
+                int[] markerResult = NativeRenameNoReplace.createAndSyncTracked(bundleFd, "COMPLETE", marker);
+                assertNull(NativeRenameNoReplacePublisher.createFailureFromResult(markerResult));
+                assertEquals(0, NativeRenameNoReplace.syncDirectory(bundleFd));
+            }
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(parentFd));
+            return name;
+        } finally {
+            if (bundleFd >= 0) NativeRenameNoReplace.closeDirectory(bundleFd);
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            if (plain != null) Arrays.fill(plain, (byte) 0);
+            if (payload != null) Arrays.fill(payload, (byte) 0);
+            if (marker != null) Arrays.fill(marker, (byte) 0);
+        }
+    }
+
+    @Test
+    public void bundleReaderReturnsOnlyAuthenticatedSourceSnapshot() throws Exception {
+        File dir = newDirectory();
+        byte[] expected = "{\\"settings\\":{},\\"reference\\":{}}".getBytes(StandardCharsets.UTF_8);
+        byte[] restored = null;
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            restored = BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+            assertArrayEquals(expected, restored);
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            if (restored != null) Arrays.fill(restored, (byte) 0);
+            Arrays.fill(expected, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsMissingCompletionMarker() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, false);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("bundle without COMPLETE must not restore");
+            } catch (java.io.IOException expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsPayloadChangedAfterCompletion() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File payloadFile = new File(new File(dir, name), "payload.bin");
+            byte[] changed = readBytes(payloadFile);
+            changed[changed.length - 1] ^= 0x01;
+            write(payloadFile.getParentFile(), "payload.bin", changed);
+            Arrays.fill(changed, (byte) 0);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("changed payload must not restore");
+            } catch (java.io.IOException expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsUnexpectedSymlinkEntry() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            File bundle = new File(dir, name);
+            Os.symlink("payload.bin", new File(bundle, "unexpected").getAbsolutePath());
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            try {
+                BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, TEST_KEY);
+                fail("bundle with unexpected symlink entry must not restore");
+            } catch (java.io.IOException expected) { }
+        } finally {
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void bundleReaderRejectsBundlePathReplacementAfterDescriptorOpen() throws Exception {
+        File dir = newDirectory();
+        int parentFd = -1;
+        int bundleFd = -1;
+        File moved = null;
+        try {
+            String name = createReaderBundle(dir, OPERATION_ID, true);
+            parentFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(parentFd >= 0);
+            bundleFd = NativeRenameNoReplace.openDirectoryAt(parentFd, name);
+            assertTrue(bundleFd >= 0);
+            File original = new File(dir, name);
+            moved = new File(dir, name + ".moved");
+            assertTrue("move opened bundle directory", original.renameTo(moved));
+            assertTrue("create replacement at original bundle path", original.mkdir());
+            try {
+                BackupArtifactBundleReader.readSourceSnapshotFromOpenedBundle(
+                    parentFd, bundleFd, name, TEST_KEY);
+                fail("reader must reject bundle path that no longer identifies pinned directory");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+        } finally {
+            if (bundleFd >= 0) NativeRenameNoReplace.closeDirectory(bundleFd);
+            if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
+            removeTree(dir);
+        }
+    }
+
 }

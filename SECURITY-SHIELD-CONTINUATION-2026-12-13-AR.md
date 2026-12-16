@@ -2827,3 +2827,18 @@
 - هذه النتيجة تثبت سلوك طبقة orchestration المرشحة واختبارها على Windows/Ubuntu Node runtimes فقط. لا تثبت وجود Windows cross-process lock، ولا أن جميع الكتابات الأخرى تشارك القفل، ولا وجود تنفيذ `commitAtomic` يربط generation/fencing مع journal/snapshot ذرياً، ولا crash consistency على Windows أو Android.
 - الخطوة التقنية التالية قبل أي ربط: تنفيذ lock أصلي Windows عابر للعمليات وإدخاله في جميع مسارات الكتابة؛ ثم تنفيذ commitAtomic حقيقي يضمن generation/fence مع حدود journal/snapshot، وإجراء process-kill tests عند كل نقطة حرجة على النظامين. لا تزال `integrationEnabled=false` ولا واجهة ترحيل ولا تشغيل تلقائي.
 - لم يتغير المستودع الخاص أو تطبيق الإنتاج، ولم يحدث merge أو release أو نشر.
+
+
+## القسم 232 — مرشح قفل Windows عابر للعمليات
+
+- أضيف في harness العام فقط `validation/daily-report-ledger/desktop-windows/windows-exclusive-file-lock-candidate.js` واختباره. يستخدم helper صغيراً عبر Windows PowerShell/.NET P/Invoke لفتح ملف قفل واحد بالمسار canonical نفسه باستخدام `CreateFileW` وshare mode = 0 و`OPEN_ALWAYS` و`FILE_FLAG_OPEN_REPARSE_POINT`. يحتفظ helper بمقبض نظام التشغيل حتى يغلق stdin؛ وينبغي أن يحرر Windows المقبض تلقائياً إذا ماتت عملية helper.
+- الاختبارات الثلاثة الخاصة بـ Windows نجحت:
+  1. عملية مستقلة ثانية لا تحصل على القفل أثناء امتلاك العملية الأولى له، ثم تنجح بعد الإغلاق.
+  2. إنهاء عملية المالك يحرر المقبض على مستوى Windows، وتستطيع عملية أخرى الاستحواذ.
+  3. رفض مسار قفل يشير إلى symlink/reparse point.
+- GitHub Actions [Run 49773478889](https://github.com/yasser3381/mukhbiri-build/actions/runs/49773478889) — conclusion success.
+  - Windows job `153337920204`: 177 اختباراً، 177 pass، 0 fail، وتشمل الاختبارات الثلاثة السابقة.
+  - Ubuntu job `153337920108`: 174 pass، 0 fail، و3 اختبارات Windows-only skipped كما هو متوقع.
+- حدود النتيجة: هذا مرشح تحقق وليس قفلاً معتمداً للإنتاج. يعتمد على عملية PowerShell فرعية؛ يفترض أن مجلد القفل خاص بالتطبيق ومحمي بـ ACL موثوق؛ ولا ينسق إلا المستدعين الذين يستخدمون المسار canonical نفسه. لم يُربط بعد بـ persistence أو journal أو snapshot أو import أو حل التعارضات. كما لا يجعل append للسجل واستبدال snapshot معاملة ذرية واحدة.
+- قبل اعتماده يجب تدقيق توفر PowerShell وسياسة التغليف، ACL وهوية المجلد الأب، سلوك helper عند إغلاق/تحديث Electron، canonicalization لمسار القفل، ثم إدخال نطاق قفل موحد في جميع عمليات الكتابة والقراءات التي تتطلب رؤية متسقة.
+- لم يحدث أي تغيير في المستودع الخاص أو التطبيق الإنتاجي، ولم يتم تفعيل الترحيل أو إصدار نسخة.

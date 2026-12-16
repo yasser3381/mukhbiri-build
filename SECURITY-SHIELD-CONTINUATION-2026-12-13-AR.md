@@ -2749,3 +2749,16 @@
 - HEAD الحالي لفرع التحقق بعد تسجيل النتائج هو `c901c9e02ffd8abd04ad77be7adad12aaea260c5`، وهو commit توثيق مباشر فوق commit الاختبارات الناجح.
 - الحدود لم تتغير: هذه اختبارات مرشح داخل harness. فحص الهوية قبل النشر والالتزام لا يثبت وحده مقاومة جميع تبديلات المجلد الأب بين الفحص والعملية، ولا يثبت crash consistency لمعاملة ترحيل بيانات فعلية. لم يُربط هذا المرشح بمسار migration في التطبيق، ولم يُفعّل `integrationEnabled`.
 - لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يحدث دمج أو إصدار أو نشر.
+
+
+## القسم 227 — منع خلط قفل التشغيل مع قفل دفتر الأجيال
+
+- كشفت مراجعة واجهة `MigrationGenerationGateCandidate` أن `createPreview(lock, ledger, ...)` و`commit(lock, ledger, ...)` كانتا تقبلان قفلاً مختلفاً عن القفل الذي يحتفظ به `DurableGenerationLedgerCandidate`. هذا يسمح بتمرير قفل لمجلد إلى البوابة مع دفتر أجيال محمي بقفل مجلد آخر؛ كل مكوّن منفرداً قد يعمل، لكن ضمان وحدة نطاق الحماية لا يكون مفروضاً عند حدود API.
+- أضيف عقد `DirectoryBoundGenerationLedger`، وأصبح دفتر الأجيال الدائم يصرّح بالقفل المرتبط به. تتحقق البوابة من تطابق هوية كائن القفل قبل أي حجز fence في المعاينة وقبل أي التزام. دفاتر الاختبار in-memory لا تنفذ العقد لأنها ليست تخزيناً دائماً مربوطاً بدليل.
+- أضيف اختبار `generationGateRejectsMismatchedDurableDirectoryLock`: يثبت رفض معاينة بقفل مختلف دون حجز fence، ورفض commit بقفل مختلف دون تغيير generation، ثم يثبت نجاح المسار عند استخدام القفل نفسه.
+- تغييرات المصدر والاختبار في commits: `4bf0e329aeadf39ac682e26b63f7e27611542198`، `b0b9c0a648b9138283a808935754663577b1efce`، `67268e6a6c90387b1ae1aafb03772f5fc396a879`. تم تحديث العدد المتوقع إلى 35 في scripts API24 وAPI35.
+- التحقق الآلي جارٍ:
+  - API24 [Run 49694048827](https://github.com/yasser3381/mukhbiri-build/actions/runs/49694048827)، job `153074714343`: setup اكتمل، ومرحلة compile classifier instrumentation قيد التنفيذ عند كتابة هذا الملحق.
+  - API35 [Run 49694055870](https://github.com/yasser3381/mukhbiri-build/actions/runs/49694055870)، job `153074738220`: setup اكتمل، ومرحلة compile classifier instrumentation قيد التنفيذ عند كتابة هذا الملحق.
+- لا تعتمد نتيجة هذا التعديل قبل ظهور `BUILD SUCCESSFUL` و`OK (35 tests)` وعلامة PASS على المنصتين. التشغيلان يخصان commits تتضمن كامل تعديلات المصدر والاختبار؛ API24 على commit `24378b19e6a9e5eb8222e720ecef247fcb269092`، وAPI35 على commit `b9239c497bad5bbf0a8e48281e193531f88525ae`.
+- لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار أو نشر. ما زالت هذه بوابة تحقق في harness وليست تكاملاً إنتاجياً.

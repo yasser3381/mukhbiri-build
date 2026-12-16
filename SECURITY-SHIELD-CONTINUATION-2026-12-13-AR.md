@@ -2856,3 +2856,15 @@
   - Ubuntu job `153347027174`: `176 pass`، 0 fail، و3 Windows-only skipped.
 - حدود النتيجة: اختبار persistence استخدم test lock provider داخل العملية، ولم يجمع بعد قفل Windows OS الحقيقي مع file-backed journal/snapshot في اختبار end-to-end. كما لم يُربط هذا المسار بتطبيق الإنتاج، ولا يوجد بعد Windows/Android writer wiring شامل أو تنفيذ `commitAtomic` دائم أو اختبارات process-kill لكل حدود journal/snapshot.
 - بقيت كل التغييرات في مستودع التحقق العام. لم يتغير المستودع الخاص أو الإنتاج، ولم يتم تفعيل الترحيل أو إصدار نسخة.
+
+
+## القسم 234 — ربط قفل Windows الحقيقي بملفات journal وsnapshot فعلية
+
+- أضيف المرشح validation/daily-report-ledger/desktop-windows/windows-atomic-text-storage-candidate.js. يكتب إلى ملف مؤقت حصري، ينفذ fsync للملف، ثم يستبدل الهدف عبر MoveFileExW مع MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH (flags=9)، ثم يعيد قراءة الهدف ويتحقق من تطابق النص حرفياً. هذا مرشح Windows للتحقق فقط، ولا يدعي directory-fsync ولا يحل محل adapter الإنتاج.
+- أضيف اختبار يجمع فعلياً: نسختين مستقلتين من persistence مع journal instances منفصلة؛ ملف journal وملف snapshot فعليين في مجلد مؤقت؛ ومزوّد قفل Windows الحقيقي الذي يحتفظ بمقبض CreateFileW الحصري عبر PowerShell/.NET helper. تفتح النسختان قبل الكتابة؛ الأولى تحفظ سجلاً، والثانية تحفظ سجلاً آخر، ثم تفتح نسخة ثالثة من الملفات وتتحقق من بقاء السجلين معاً.
+- GitHub Actions [Run 49776863699](https://github.com/yasser3381/mukhbiri-build/actions/runs/49776863699) — conclusion success:
+  - Windows job 153349631586: 180/180، 0 fail، 0 skipped؛ اختبار file-backed persistence مع OS lock الحقيقي نجح.
+  - Ubuntu job 153349632346: 176 pass، 0 fail، و4 Windows-only skipped.
+- دقة النطاق: نسختا persistence تعملان ككائنين مستقلين داخل عملية Node واحدة؛ أما مقبض القفل الحقيقي فيملكه PowerShell helper process منفصل لكل استحواذ. لم نختبر بعد عمليتي Electron/Node مستقلتين بالكامل على الملفات نفسها. ولم يُربط المرشح بتطبيق الإنتاج الخاص، ولا يثبت بعد ذرية journal+snapshot كمعاملة ترحيل واحدة أو crash recovery عند كل حدود الكتابة.
+- المتبقي قبل أي اعتماد: اختبار عمليتين تطبيقيتين مستقلتين، مراجعة ACL وهوية المجلد الأب وreparse points، تحديد سياسة انتظار/إعادة محاولة عند انشغال القفل، تنفيذ commitAtomic واسترداد الانقطاع، ثم توفير Android native lock provider مطابق للعقد وربطه بكل الكتابات.
+- لا تغييرات في المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل أو إصدار نسخة.

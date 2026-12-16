@@ -91,3 +91,16 @@ GitHub Actions [Run 49776112128](https://github.com/yasser3381/mukhbiri-build/ac
 - Ubuntu job `153347027174`: 176 pass, 0 fail, 3 Windows-only tests skipped.
 
 Important limit: the persistence test uses a deterministic in-process test lock provider. The separate Windows OS lock candidate has its own Windows process tests, but they have not yet been combined end-to-end with the real Windows journal/snapshot file adapters. This is still a validation harness contract, not production wiring. Every actual writer in the app must use the same OS lock provider and refresh path; Android needs its own native provider with the same contract. Durable `commitAtomic` and process-kill recovery at journal/snapshot boundaries remain unimplemented.
+
+
+## Windows file-backed persistence + OS lock integration candidate (validation only)
+
+Added desktop-windows/windows-atomic-text-storage-candidate.js. It writes each journal/snapshot text to a unique exclusive temporary file, fsyncs that file, then uses MoveFileExW with MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH (flags 9) to replace the target. It reads the target back and requires exact text equality. This adapter is Windows-only and does not claim directory-fsync semantics; it is not the application's production storage adapter.
+
+Added an end-to-end harness test that constructs two independent persistence facades with separate journal instances, separate file-storage adapter objects, and the real Windows PowerShell/.NET CreateFileW exclusive lock provider, all pointed at the same temporary journal, snapshot, and lock paths. Both facades are opened before writes; one writes a record, the other then writes a second record. A third facade reopens from disk and verifies that both records remain. This exercises the actual Windows lock handle and file-backed journal/snapshot adapters together, rather than an in-memory test lock.
+
+GitHub Actions [Run 49776863699](https://github.com/yasser3381/mukhbiri-build/actions/runs/49776863699) passed:
+- Windows job 153349631586: 180 tests, 180 pass, 0 fail, 0 skipped. The new file-backed OS-lock integration test passed.
+- Ubuntu job 153349632346: 176 pass, 0 fail, 4 Windows-only tests skipped.
+
+Scope limits: the two persistence facades are independent instances inside one Node test process; the OS lock itself is held by separate PowerShell helper processes. This is not yet a test with two independent Electron/Node application processes. The candidate adapter is not wired into the private app, and it does not yet implement a full atomic journal+snapshot migration commit or process-kill recovery at each boundary. Parent-directory ACL/reparse-point policy and lock wait/retry behavior still require review. Android needs a matching native lock-provider implementation and the same persistence refresh contract.

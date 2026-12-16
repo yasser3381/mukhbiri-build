@@ -3121,3 +3121,25 @@
 ### 251.3 حدود العمل
 - لم يتغير التطبيق الخاص أو الإنتاج، ولم يتغير `integrationEnabled=false`. لا تفعيل للترحيل أو الاستعادة، ولا دمج أو إصدار أو نشر.
 - المرجع الحالي لنتيجة تصنيف bundle: API24 [Run 49872033738](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872033738)، API35 [Run 49872072624](https://github.com/yasser3381/mukhbiri-build/actions/runs/49872072624).
+
+
+## القسم 252 — قارئ استعادة حزم النسخ الاحتياطي واختبار API 24/35 (16 ديسمبر 2026)
+
+### 252.1 التغيير في harness
+- أضيف `BackupArtifactBundleReader.java` كقارئ مستقل لحزم `.bundle`. يفتح مجلد الحزمة نسبةً إلى واصف مجلد النسخ المثبت، ويقرأ `payload.bin` و`COMPLETE` عبر عمليات descriptor-relative مع no-follow وحدود أحجام وفحوص regular-file في الطبقة الأصلية.
+- يفرض القارئ اسم bundle مطابقاً للنمط المتوقع، ووجود الملفين المسموحين فقط دون عناصر إضافية، ويتحقق من تطابق marker مع operationId وطول payload وSHA-256 عبر `ExclusiveDirectoryBundleProtocolCandidate.validates(...)`.
+- أضيف إلى `BackupArtifactVerifier` مسار `restoreSourceSnapshot(...)`: يفك AES-GCM عبر مسار التحقق الموجود، ثم يعيد التحقق الصارم من UTF-8 وعقد envelope، ولا يعيد source snapshot إلا بعد نجاح المصادقة والتحقق. تُصفّر buffers المؤقتة للـplaintext والـpayload والـmarker بعد الاستخدام أو الفشل.
+- بعد القراءة يعيد القارئ فحص مجموعة العناصر وهوية مجلد bundle بالنسبة إلى parent FD، ويرفض استبدال المسار بمجلد آخر. الناتج byte[] يملكه المستهلك ويجب عليه تصفيره بعد الاستعمال.
+- القارئ لا يكتب إلى persistence ولا ينفذ migration. عقده الحالي يفترض أن المستدعي يحمل القفل المشترك نفسه الذي يحمي كتابات الحزم؛ لم يثبت بعد وجود هذا الاستدعاء أو القفل في التطبيق الفعلي.
+
+### 252.2 الاختبارات والنتائج
+- أضيفت خمسة اختبارات instrumentation: استعادة bytes المصدر الصحيحة؛ رفض COMPLETE المفقود؛ رفض payload المعدل بعد COMPLETE؛ رفض عنصر symlink إضافي؛ ورفض استبدال مجلد bundle بعد فتح واصفه.
+- Android API 24: [Run 49878576863](https://github.com/yasser3381/mukhbiri-build/actions/runs/49878576863) — `BUILD SUCCESSFUL`، `OK (42 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+- Android API 35: [Run 49878576858](https://github.com/yasser3381/mukhbiri-build/actions/runs/49878576858) — `BUILD SUCCESSFUL`، `OK (42 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- اكتملت عمليتا compile وinstrumentation بنجاح على المحاكيين. لا حاجة لإعادة تشغيل هذين الاختبارين على نفس commit.
+
+### 252.3 الحدود والعمل التالي
+- النتائج تثبت قارئ candidate في harness على API24/API35 فقط. لا تثبت تكامل restore مع UI أو persistence، ولا تثبت أن جميع كتابات الحزم تخضع فعلياً للقفل نفسه، ولا تثبت transaction commit أو Windows integration.
+- ما زالت هناك حالات إضافية ينبغي تغطيتها قبل اعتبار القارئ مكتملاً: marker مزور/operationId غير مطابق صراحةً، مفتاح غير متاح، payload مبتور، symlink/non-regular في موضعي `payload.bin` و`COMPLETE` مباشرةً، وفشل close/read مع حقن أخطاء. كما ينبغي مراجعة lifetime عقد plaintext لمنع احتفاظ المستهلك بالبيانات بعد انتهاء الحاجة.
+- الخطوة التالية: توسيع اختبارات الفشل والحدود المذكورة، ثم تصميم عقد تسليم آمن بين restore candidate وطبقة preview فقط؛ لا persistence writes ولا commit ضمن قارئ الاستعادة.
+- لم يتغير مستودع التطبيق الخاص أو الإنتاج، وبقي `integrationEnabled=false`. لا تفعيل للاستعادة أو migration، ولا دمج أو إصدار أو نشر.

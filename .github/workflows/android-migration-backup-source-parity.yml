@@ -166,6 +166,16 @@ jobs:
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupDirectoryFlockTest :app:connectedDebugAndroidTest
 
+      - name: Run exclusive-directory completion-marker compatibility on Android API 24
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.ExclusiveDirectoryApi24CompatibilityTest' :app:connectedDebugAndroidTest && { echo "EXCLUSIVE_DIRECTORY_API24_LOGCAT_BEGIN"; adb logcat -d -s ExclusiveDirectoryApi24:I || true; echo "EXCLUSIVE_DIRECTORY_API24_LOGCAT_END"; }
+
       - name: Compare no-replace publication methods on Android API 28
         uses: reactivecircus/android-emulator-runner@v2
         with:

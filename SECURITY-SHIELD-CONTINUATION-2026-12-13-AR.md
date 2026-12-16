@@ -3480,3 +3480,14 @@
 1. راجع نتيجة workflow الجديدة على Ubuntu وWindows.
 2. إذا كشف الاختبار خطأً في صياغة المقتطفات أو ترتيبها، أصلح الاختبار/fixture لا المصدر الخاص.
 3. بعد ذلك انتقل إلى اختبار توليد MainActivity من post-sync في بيئة harness مع التحقق من قائمة التسجيل الناتجة، مع إبقاء قفل النظام وmigration مغلقين حتى يكتمل التصميم الآمن.
+
+
+### 264.5 نتيجة CI — Run 137
+- أول commit للاختبار `ba5d99438e364be142929544c1aaf85893cd6c2b` شغّل Run 136: https://github.com/yasser3381/mukhbiri-build/actions/runs/49924523496. فشل اختباران فقط بسبب escape زائد في regex داخل اختبار branch-condition؛ 6/8 اجتازت. لم يكن الفشل من المصدر الخاص أو التطبيق.
+- أُصلحت المطابقة إلى `String.includes` في commit `fb57e79222beee9cf9e5503dbd68bad3dc9233d6` لتجنب مشكلة escaping.
+- Run 137 على commit `fb57e79222beee9cf9e5503dbd68bad3dc9233d6`: https://github.com/yasser3381/mukhbiri-build/actions/runs/49924583569 — انتهى `success` على Ubuntu وWindows.
+- اختبار التدقيق الجديد: 8/8 على Windows، و8/8 على Ubuntu.
+- مجموعة الاختبارات المعتادة: Windows 189/189، Ubuntu 182 ناجحاً و0 فشل مع 7 اختبارات خاصة بـ Windows متخطاة كما هو متوقع.
+- نجحت أيضاً فحوص syntax وملفات transaction في النظامين. لا حاجة لإعادة Run 137.
+- رأس الفرع بعد إصلاح الاختبار: `fb57e79222beee9cf9e5503dbd68bad3dc9233d6`.
+- يظل هذا إثباتاً لاختبار audit snapshots فقط؛ لا يثبت بناء APK من الفرع الخاص ولا يزيل فجوة lock plugin أو lockProvider أو migration wiring.

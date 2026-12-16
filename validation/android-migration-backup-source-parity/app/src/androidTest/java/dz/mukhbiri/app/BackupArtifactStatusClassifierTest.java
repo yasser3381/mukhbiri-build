@@ -1497,4 +1497,108 @@ public final class BackupArtifactStatusClassifierTest {
             removeTree(moved);
         }
     }
+
+    @Test
+    public void guardedBundleReaderPreventsConcurrentCloseDuringNativeRead() throws Exception {
+        File dir = newDirectory();
+        DirectoryFlockLockCandidate lock = null;
+        final CountDownLatch payloadReadEntered = new CountDownLatch(1);
+        final CountDownLatch allowPayloadRead = new CountDownLatch(1);
+        final CountDownLatch closeFinished = new CountDownLatch(1);
+        final AtomicReference<byte[]> restored = new AtomicReference<>();
+        final AtomicReference<Throwable> readerFailure = new AtomicReference<>();
+        final AtomicReference<Throwable> closeFailure = new AtomicReference<>();
+        Thread readerThread = null;
+        Thread closeThread = null;
+        try {
+            final String name = createReaderBundle(dir, OPERATION_ID, true);
+            lock = DirectoryFlockLockCandidate.acquire(dir);
+            final DirectoryFlockLockCandidate heldLock = lock;
+            BackupArtifactBundleReader.BundleIo io = new BackupArtifactBundleReader.BundleIo() {
+                @Override public int openDirectoryAt(int parent, String child) {
+                    return NativeRenameNoReplace.openDirectoryAt(parent, child);
+                }
+                @Override public int closeDirectory(int fd) {
+                    return NativeRenameNoReplace.closeDirectory(fd);
+                }
+                @Override public boolean isDirectoryAtCurrent(int parent, int child, String childName)
+                        throws java.io.IOException {
+                    return NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, childName);
+                }
+                @Override public String[] listDirectory(int fd) throws java.io.IOException {
+                    return NativeRenameNoReplace.listDirectory(fd);
+                }
+                @Override public byte[] readFileAt(int fd, String childName, int maxBytes)
+                        throws java.io.IOException {
+                    if ("payload.bin".equals(childName)) {
+                        payloadReadEntered.countDown();
+                        try {
+                            if (!allowPayloadRead.await(5, TimeUnit.SECONDS)) {
+                                throw new java.io.IOException("timed out waiting to resume payload read");
+                            }
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new java.io.IOException("payload read interrupted", interrupted);
+                        }
+                    }
+                    return NativeRenameNoReplace.readFileAt(fd, childName, maxBytes);
+                }
+            };
+
+            readerThread = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        restored.set(BackupArtifactBundleReader.readSourceSnapshot(
+                            heldLock, name, TEST_KEY, io));
+                    } catch (Throwable error) {
+                        readerFailure.set(error);
+                    }
+                }
+            }, "guarded-bundle-reader-test");
+            readerThread.start();
+            assertTrue("reader must reach payload read", payloadReadEntered.await(5, TimeUnit.SECONDS));
+
+            closeThread = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        heldLock.close();
+                    } catch (Throwable error) {
+                        closeFailure.set(error);
+                    } finally {
+                        closeFinished.countDown();
+                    }
+                }
+            }, "directory-lock-close-test");
+            closeThread.start();
+
+            assertFalse("close must wait while guarded reader owns lock monitor",
+                closeFinished.await(150, TimeUnit.MILLISECONDS));
+            allowPayloadRead.countDown();
+            readerThread.join(5000);
+            closeThread.join(5000);
+            assertFalse("reader thread must finish", readerThread.isAlive());
+            assertFalse("close thread must finish after reader", closeThread.isAlive());
+            assertTrue("close must finish after reader releases monitor",
+                closeFinished.await(1, TimeUnit.SECONDS));
+            if (readerFailure.get() != null) {
+                throw new AssertionError("guarded read failed while lock was held", readerFailure.get());
+            }
+            if (closeFailure.get() != null) {
+                throw new AssertionError("lock close failed after guarded read", closeFailure.get());
+            }
+            assertNotNull("verified source snapshot must be returned", restored.get());
+            assertArrayEquals("{\\"settings\\":{},\\"reference\\":{}}"
+                .getBytes(StandardCharsets.UTF_8), restored.get());
+        } finally {
+            allowPayloadRead.countDown();
+            if (readerThread != null) readerThread.join(5000);
+            if (closeThread != null) closeThread.join(5000);
+            byte[] value = restored.get();
+            if (value != null) Arrays.fill(value, (byte) 0);
+            if (lock != null) {
+                try { lock.close(); } catch (java.io.IOException ignored) { }
+            }
+            removeTree(dir);
+        }
+    }
 }

@@ -753,7 +753,7 @@ test('Android native lock adapter encloses every persistence facade operation an
   const assertions = events.filter(([kind]) => kind === 'assert').length;
   const releases = events.filter(([kind]) => kind === 'release').length;
   assert.equal(acquisitions, 8);
-  assert.equal(assertions, acquisitions * 2, 'each operation asserts lock before and after its critical section');
+  assert.equal(assertions, acquisitions * 2 - 3, 'successful operations assert before and after; each of the three rejected operations asserts before failing');
   assert.equal(releases, acquisitions, 'even rejected operations must release their native lock');
   assert.equal(activeToken, null, 'no native lock remains held after the facade operations');
 });

@@ -1107,7 +1107,7 @@ public final class BackupArtifactStatusClassifierTest {
     @Test
     public void bundleReaderReturnsOnlyAuthenticatedSourceSnapshot() throws Exception {
         File dir = newDirectory();
-        byte[] expected = "{\\"settings\\":{},\\"reference\\":{}}".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = "{\"settings\":{},\"reference\":{}}".getBytes(StandardCharsets.UTF_8);
         byte[] restored = null;
         int parentFd = -1;
         try {

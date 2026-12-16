@@ -3324,3 +3324,10 @@
 
 ### 259.3 الخطوة التالية
 - انتظار نتيجة workflow المصحح. إذا نجح، توسيع اختبار الجسر ليغطي منع `write/read` بلا lock token، وتنافس عمليتين مستقلتين على القفل نفسه، والتحقق من أن release ينتظر العملية النشطة. بعد ذلك فقط يُدرس ربط persistence adapter في نفس Android build؛ لا تُكرر مجموعات الاختبارات القديمة على commit غير متغير.
+
+
+### 259.4 معالجة فشل إعداد Android SDK
+- التشغيل [49909921307](https://github.com/yasser3381/mukhbiri-build/actions/runs/49909921307) لم يصل إلى فحص snapshot أو تجميع Java؛ فشل في تنزيل NDK `27.2.12479018` برسالة `Error on ZipFile unknown archive`. هذا عطل provisioning/أرشيف SDK وليس فشل اختبار أو compile للكود.
+- أضيفت إعادة محاولة محدودة لتنزيل NDK (أربع محاولات مع إزالة مجلد NDK المؤقت عند فشل المحاولة والانتظار)، بينما تثبيت platform/build-tools/CMake منفصل. التعديل في workflow commit `edffe411fff39aee358851a0f270629cfc2c688e`.
+- توثيق سبب retry في README commit `af73c913ea5e245d58c1b2844d644b8e5295e699`.
+- تشغيلان جديدان بدأا نتيجة تتابع commit workflow ثم توثيق README: [49910169784](https://github.com/yasser3381/mukhbiri-build/actions/runs/49910169784) على `edffe411fff39aee358851a0f270629c2c688e`، و[49910235048](https://github.com/yasser3381/mukhbiri-build/actions/runs/49910235048) على `af73c913ea5e245d58c1b2844d644b8e5295e699`. كلاهما كان لا يزال في خطوة تثبيت Android API/NDK عند آخر تحقق؛ لا توجد نتيجة نهائية بعد. لا نعيد تشغيلهما ما داما جاريين.

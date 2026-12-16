@@ -2,6 +2,10 @@
     <application
         android:allowBackup="false"
         android:label="Migration Backup Source Parity">
+        <activity
+            android:name=".MigrationLockBridgeTestActivity"
+            android:exported="false"
+            android:label="Migration lock bridge test" />
         <service
             android:name=".MigrationBackupLockContenderService"
             android:exported="false"

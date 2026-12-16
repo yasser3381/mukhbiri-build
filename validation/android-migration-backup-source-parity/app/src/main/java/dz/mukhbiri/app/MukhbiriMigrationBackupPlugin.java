@@ -237,6 +237,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (plain != null) Arrays.fill(plain, (byte) 0);
         }
         }
+        }
     }
     private boolean requireOwner(PluginCall call) {
         if (!MukhbiriOwnerSession.touch()) {
@@ -502,6 +503,5 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         StringBuilder out = new StringBuilder(value.length * 2);
         for (byte item : value) out.append(String.format(java.util.Locale.ROOT, "%02x", item & 0xff));
         return out.toString();
-        }
     }
 }

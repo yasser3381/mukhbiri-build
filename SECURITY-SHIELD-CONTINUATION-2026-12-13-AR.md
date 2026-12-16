@@ -2956,3 +2956,14 @@
 - فشل workflow لاحقاً في exact-source filesystem instrumentation عند exactSourcePluginPublishesExclusivelyAndNeverReplaces بسبب Os.link مع EACCES (errno 13) في محاكي API 35. تجميع Debug/Release وفحوص JNI وخطوة القفل المعزولة نجحت قبل ذلك. لذلك نتيجة التشغيل الكلية failure، بينما نتيجة مجموعة القفل الستة success.
 - هذا الإثبات يخص مرشح DirectoryFlockLockCandidate وخدمة الاختبار المعزولة فقط. لم يُسجل MukhbiriMigrationBackupLockPlugin في تطبيق الإنتاج، ولم يُوصل android-migration-lock-provider.js إلى persistence الفعلية أو جميع مسارات الكتابة، ولم يُختبر بعد تشغيل عمليات الترحيل الفعلية عبر جسر JS/native على عمليتين مستقلتين.
 - بقي integrationEnabled=false، ولم يتغير المستودع الخاص أو التطبيق الإنتاجي، ولم يُفعّل الترحيل ولم يصدر أي إصدار.
+
+
+## القسم 243 — توصيل Android lock adapter بواجهة persistence في اختبار العقد
+
+- أضيف اختبار تكاملي على مستوى JavaScript في `lan-sync-v2-persistence.test.cjs` يستخدم `createAndroidMigrationLockProvider` مع محاكاة عقد Capacitor native، ثم يمرر المزود إلى `createPersistence` الحقيقي.
+- الاختبار ينفذ `ensureReady` و`load` و`save` و`exportEnvelope` و`migrateDailyReportLedger`، إضافة إلى ثلاث عمليات مرفوضة عمداً (`importEnvelope` وواجهتي حل التعارض). يتحقق من حصول كل عملية على قفل native، ومن فحص القفل قبل/بعد العمليات الناجحة، ومن تحرير القفل حتى عند رفض العملية، وعدم بقاء قفل محتجز.
+- أول محاولة للاختبار كشفت افتراضاً غير صحيح في assertion: العمليات الثلاث المرفوضة تفشل بعد assertion الأول ولا تصل إلى assertion الختامي. عُدّل التوقع ليمثل هذا السلوك بدقة؛ لم يُخفَ فشل الاختبار ولم يُعاد تشغيل نفس commit.
+- Commit الاختبار المصحح: `a85282097e6941c8f9d60dbf91f1da17487c8e4c`.
+- GitHub Actions [Run 49796915025](https://github.com/yasser3381/mukhbiri-build/actions/runs/49796915025): Ubuntu نجح بـ 189 اختباراً، 182 ناجحاً و7 متخطاة لأنها خاصة بـ Windows، دون أي فشل؛ Windows نجح بـ 189/189، دون فشل أو تخطٍ. اختبار Android adapter عبر persistence facade نجح على النظامين.
+- حدود الإثبات: واجهة Capacitor native هنا محاكاة عقدية داخل Node، وليست استدعاءً فعلياً للـ Android plugin. كما لم يثبت بعد أن كل كتابات التطبيق في Android تمر عبر المزود نفسه، ولا أن plugin مسجل وموصول في التطبيق. لا تزال خطوة اختبار عمليات Android مستقلة تنفذ عمليات persistence الفعلية عبر الجسر الحقيقي مطلوبة.
+- لا تغيير في المستودع الخاص أو الإنتاج، ولا تسجيل للـ plugin في التطبيق الفعلي، ولا تغيير لـ `integrationEnabled=false`، ولا تفعيل للترحيل أو إصدار نسخة.

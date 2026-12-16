@@ -2773,3 +2773,19 @@
   - API35 [Run 49750752230](https://github.com/yasser3381/mukhbiri-build/actions/runs/49750752230): `BUILD SUCCESSFUL`، `OK (35 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
 - بذلك يعتمد اختبار مطابقة هوية القفل ورفض mismatch ضمن مرشح harness على API24 وAPI35. لا نعيد تشغيل الاختبارات ذاتها على commit نفسه.
 - لا تزال النتيجة لا تثبت معاملة ترحيل فعلية أو crash consistency أو تكامل Android/Windows. لم يتغير المستودع الخاص، وما زال `integrationEnabled=false`، ولا دمج أو إصدار أو نشر.
+
+
+## القسم 228 — التحقق من هوية مسار المجلد الأب المثبت
+
+- أضيف تحقق مزدوج لهوية المسارات قبل النشر والالتزام: لا يكفي أن يشير اسم مجلد النسخ داخل descriptor الأب إلى inode الابن المثبت؛ يجب أيضاً أن يظل مسار المجلد الأب نفسه مشيراً إلى inode الأب المثبت. ينفذ JNI فحصاً عبر فتح المسار الحالي دون اتباع symlinks، ثم يقارن device/inode والنوع والمالك مع descriptor المثبت.
+- أضيف اختبار `parentPathReplacementInvalidatesPinnedDirectoryLock`: يستبدل مسار المجلد الأب بعد تثبيت القفل، ويتحقق من أن `assertCurrent()` والناشر يرفضان المتابعة، وألا يُنشأ ملف في المجلد الأصلي أو البديل.
+- التغيير في commit `cd5f755589477b3e84aa4d94cd5091e5d7be6ceb` على فرع التحقق العام `validation/daily-report-ledger-2026-12-11` فقط.
+- اكتملت جميع تشغيلات Actions المرتبطة بهذا commit بنجاح، وفُحصت سجلات jobs:
+  - classifier API24 [Run 49766123166](https://github.com/yasser3381/mukhbiri-build/actions/runs/49766123166): `BUILD SUCCESSFUL`، `OK (36 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - classifier API35 [Run 49766123106](https://github.com/yasser3381/mukhbiri-build/actions/runs/49766123106): `OK (36 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+  - exclusive-create API24 [Run 49766123227](https://github.com/yasser3381/mukhbiri-build/actions/runs/49766123227): `OK (3 tests)` و`EXCLUSIVE_CREATE_API24_TESTS=PASS`.
+  - renameat2 compatibility API24 [Run 49766123163](https://github.com/yasser3381/mukhbiri-build/actions/runs/49766123163): `BUILD SUCCESSFUL` و`OK (1 test)`.
+  - renameat2 kernel compatibility API28 [Run 49766123273](https://github.com/yasser3381/mukhbiri-build/actions/runs/49766123273): `BUILD SUCCESSFUL` و`OK (1 test)`.
+- بذلك اجتاز فحص استبدال مسار الأب واختبارات المصنف على بيئتي API24 وAPI35 المحددتين، إضافة إلى اختبارات التوافق المساندة. لا تعني هذه النتائج أن كل سباقات نظام الملفات مستحيلة أو أن معاملة ترحيل البيانات الفعلية قد ثبتت ذريتها.
+- الحدود المتبقية: يجب اختبار crash consistency عند حدود النشر/تسجيل الجيل/الالتزام، وربط lock والناشر والدفتر بمسار migration حقيقي عبر واجهة preview ثم تأكيد صريح وcommit، مع إعادة التحقق من generation وfencing. لا تزال هذه مكونات harness؛ لم يُفعّل `integrationEnabled` ولم تُكشف دالة الترحيل للتطبيق.
+- لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يحدث دمج أو إصدار أو نشر.

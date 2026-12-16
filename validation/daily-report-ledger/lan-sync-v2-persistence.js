@@ -80,10 +80,14 @@
         await lock.assertCurrent();
         if (task.refreshJournalOnly === true) {
           await coordinator.refreshJournal();
-        } else if (hasData || coordinator.status().opened || journal.status().operationCount > 0) {
-          opening = null;
-          await coordinator.refresh();
-          hasData = true;
+        } else {
+          var durableSnapshot = await snapshotStorage.read();
+          if (hasData || coordinator.status().opened || journal.status().operationCount > 0
+              || (durableSnapshot !== null && durableSnapshot !== undefined)) {
+            opening = null;
+            await coordinator.refresh();
+            hasData = true;
+          }
         }
         var result = await task();
         try { await lock.assertCurrent(); }

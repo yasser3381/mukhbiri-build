@@ -2801,3 +2801,12 @@
 - والأهم: دالة migration الحالية لا تتضمن OS-level lock مشتركاً يغطي backup والتحقق والكتابة النهائية، ولا generation/fencing durable revalidation بعد النسخة الاحتياطية، ولا تأكيداً صريحاً من المستخدم قبل commit. لذلك وجود `ensureVerified()` قبل `coordinator.save()` لا يكفي لاعتماد الترحيل أو كشفه في الواجهة.
 - الاستنتاج الحالي: ملفات envelope والـ adapter محمّلة، وطبقة persistence تحتوي دالة migration ذات backup gate، لكن مسار تنفيذ آمن ومتاح للمستخدم غير مكتمل. يجب إبقاء الدالة غير مكشوفة وعدم استدعائها تلقائياً إلى أن تكتمل بوابة preview/confirmation/commit والقفل الأصلي واختبارات الانقطاع والتنافس وإعادة التحقق.
 - هذا التدقيق للقراءة فقط. لم يُعدّل المستودع الخاص أو تطبيق الإنتاج، ولم يُفعّل `integrationEnabled`، ولم يحدث دمج أو إصدار أو نشر.
+
+
+## القسم 230 — تدقيق مسار Windows ومقارنته بمسار Android
+
+- فُحصت ملفات `desktop-windows/main.js` و`desktop-windows/preload.js` وملفات `daily-report-migration-backup-adapter.js` و`daily-report-migration-backup-store.js` في فرع المصدر الخاص نفسه.
+- Windows يهيئ `createWindowsMigrationBackupAdapter()` بمجلد مستقل تحت `app.getPath('userData')/daily-report-migration-backups`، ويمرر adapter إلى `createPersistence()`. بذلك توجد طبقة تخزين/تحقق Windows موصولة بكائن persistence، كما أن adapter ينفذ قراءة النسخة الموجودة أو إنشاء نسخة حصرية والتحقق منها.
+- لكن البحث في `desktop-windows/main.js` و`desktop-windows/preload.js` لم يجد أي استدعاء لـ `migrateDailyReportLedger`، ولا تعرض preload API واجهة preview/confirm/commit للترحيل. وبالمثل لا يحتوي `android-bridge.js` استدعاءً للدالة أو تصديراً لها. إذن فجوة عدم وجود مسار تنفيذ migration متاح ومثبت للمستخدم قائمة على النظامين، رغم اختلاف طريقة تهيئة backup adapter.
+- لا يُستنتج من وجود adapter على Windows أو Android أن migration نفسها قد نُفذت أو أن backup gate يغطي كل التزامات المعاملة. الدالة الحالية في persistence ما زالت تفتقر إلى قفل OS-level مشترك وdurable generation/fencing وإعادة تحقق live state قبل commit والتأكيد الصريح.
+- لا تغيير في ملفات المصدر الخاص. هذا تدقيق قراءة فقط، ويحدد المطلوب التالي: تصميم API موحد للمنصتين يبدأ بـ preview غير مغير للبيانات، ثم confirm صريح، ثم commit محمي بقفل أصلي وgeneration/fencing وإعادة تحقق، مع اختبارات crash/retry/concurrency لكل نظام قبل ربط الواجهة.

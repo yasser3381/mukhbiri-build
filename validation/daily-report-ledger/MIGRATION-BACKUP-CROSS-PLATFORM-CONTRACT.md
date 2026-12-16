@@ -104,3 +104,14 @@ GitHub Actions [Run 49776863699](https://github.com/yasser3381/mukhbiri-build/ac
 - Ubuntu job 153349632346: 176 pass, 0 fail, 4 Windows-only tests skipped.
 
 Scope limits: the two persistence facades are independent instances inside one Node test process; the OS lock itself is held by separate PowerShell helper processes. This is not yet a test with two independent Electron/Node application processes. The candidate adapter is not wired into the private app, and it does not yet implement a full atomic journal+snapshot migration commit or process-kill recovery at each boundary. Parent-directory ACL/reparse-point policy and lock wait/retry behavior still require review. Android needs a matching native lock-provider implementation and the same persistence refresh contract.
+
+
+## Separate Windows application-process persistence test
+
+Added a second Windows-only test that launches three separate Node processes using the same real journal file, snapshot file, and exclusive OS lock path. Process one commits the first record, process two starts independently and commits a second record after reloading durable state under the OS lock, and process three reopens and verifies both records. This closes the prior test-scope gap where the two persistence facades were separate objects but lived in one Node process.
+
+GitHub Actions [Run 49777402255](https://github.com/yasser3381/mukhbiri-build/actions/runs/49777402255) passed:
+- Windows job: 181 tests, 181 pass, 0 fail, 0 skipped; the separate-process test passed.
+- Ubuntu job: 176 pass, 0 fail, 5 Windows-only tests skipped.
+
+The process-level writes are sequential, not simultaneous. Simultaneous acquisition is still covered at the OS lock-helper level, where a second holder is rejected while the first holds the file handle. A blocking wait/retry policy for persistence callers remains to be designed and tested. This still does not test two full Electron application processes, production storage wiring, Android, or crash recovery across every journal/snapshot commit boundary.

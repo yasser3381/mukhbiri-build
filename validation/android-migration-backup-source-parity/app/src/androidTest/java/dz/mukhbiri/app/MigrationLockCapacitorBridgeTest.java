@@ -79,14 +79,30 @@ public final class MigrationLockCapacitorBridgeTest {
             Object backupResult = awaitResult(instrumentation, webView, 15);
             assertTrue(String.valueOf(backupResult).startsWith("BACKUP_ALL_APIS_REQUIRE_SHARED_LOCK:"));
 
-            // Release must remain available even after the owner session expires.
+            // A release from the separate lock plugin must wait while a backup critical
+            // section owns the same monitor; it must not close the pinned directory early.
+            java.lang.reflect.Field heldField =
+                    MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+            heldField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, DirectoryFlockLockCandidate> held =
+                    (java.util.Map<String, DirectoryFlockLockCandidate>) heldField.get(null);
+            DirectoryFlockLockCandidate lock = held.get(
+                    (String) evaluate(instrumentation, webView, "window.__migrationLockToken"));
+            assertNotNull("native lock handle remains registered", lock);
             MukhbiriOwnerSession.lock();
+            synchronized (lock) {
+                evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+                evaluate(instrumentation, webView,
+                        "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
+                        + "const r=await p.releaseLock({token:window.__migrationLockToken});"
+                        + "window.__migrationLockResult=JSON.stringify(r);"
+                        + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
+                Thread.sleep(400);
+                Object pending = evaluate(instrumentation, webView, "window.__migrationLockResult || ''");
+                assertEquals("release remains blocked while operation owns lock monitor", "", pending);
+            }
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");
-            evaluate(instrumentation, webView,
-                    "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
-                    + "const r=await p.releaseLock({token:window.__migrationLockToken});"
-                    + "window.__migrationLockResult=JSON.stringify(r);"
-                    + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
             Object releaseResult = awaitResult(instrumentation, webView, 15);
             assertEquals("{\"released\":true}", releaseResult);
         } finally {

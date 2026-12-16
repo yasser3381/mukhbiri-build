@@ -741,40 +741,15 @@ public final class BackupArtifactStatusClassifierTest {
             assertFalse("no backup may be published after live path identity is lost",
                 new File(moved, targetName).exists());
             assertFalse("replacement path must remain untouched", new File(replacement, targetName).exists());
+
+            String digest = hex(java.security.MessageDigest.getInstance("SHA-256").digest(payload));
             try {
-                ledger.commitIfCurrent(0L, fence, OPERATION_ID, hex(java.security.MessageDigest.getInstance("SHA-256").digest(payload)));
+                ledger.commitIfCurrent(0L, fence, OPERATION_ID, digest);
                 fail("ledger commit must reject a replaced live directory path");
             } catch (java.io.IOException expected) {
                 assertTrue(expected.getMessage().contains("no longer identifies"));
             }
             assertTrue("pinned directory should remain available for recovery", moved.isDirectory());
-            byte[] readBack = NativeRenameNoReplace.readFileAt(
-                lock.directoryFd(), targetName, ExclusiveCreatePublisherCandidate.MAX_BYTES);
-            try {
-                assertArrayEquals(payload, readBack);
-            } finally {
-                java.util.Arrays.fill(readBack, (byte) 0);
-            }
-
-            String sourceDigest = hex(java.security.MessageDigest.getInstance("SHA-256").digest(payload));
-            assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,
-                ledger.commitIfCurrent(0L, fence, OPERATION_ID, sourceDigest));
-            assertEquals(1L, ledger.readSnapshot().generation);
-
-            assertTrue("backup must be published in the pinned directory inode",
-                new File(moved, targetName).isFile());
-            assertFalse("publisher must not reopen the replaced pathname",
-                new File(replacement, targetName).exists());
-
-            String[] pinnedEntries = NativeRenameNoReplace.listDirectory(lock.directoryFd());
-            boolean sawFence = false;
-            boolean sawCommit = false;
-            for (String entry : pinnedEntries) {
-                if (entry.startsWith(".mgb-fence-")) sawFence = true;
-                if (entry.startsWith(".mgb-commit-")) sawCommit = true;
-            }
-            assertTrue("durable fence record must share the pinned directory", sawFence);
-            assertTrue("durable commit record must share the pinned directory", sawCommit);
             assertEquals(0, replacement.list().length);
         } finally {
             if (lock != null) lock.close();

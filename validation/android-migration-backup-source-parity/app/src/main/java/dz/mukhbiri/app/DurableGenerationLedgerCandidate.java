@@ -55,7 +55,6 @@ final class DurableGenerationLedgerCandidate
             throw new IllegalArgumentException("invalid durable commit input");
         }
         MigrationGenerationGateCandidate.Snapshot snapshot = scanAndSync();
-        removeAbandonedTemporaryRecords();
         Map<Long, FenceRecord> fences = readFences();
         Map<Long, CommitRecord> commits = readCommits(fences);
 
@@ -87,6 +86,7 @@ final class DurableGenerationLedgerCandidate
         int fd = lock.directoryFd();
         int syncError = NativeRenameNoReplace.syncDirectory(fd);
         if (syncError != 0) throw errno("fsync generation ledger directory", syncError);
+        removeAbandonedTemporaryRecords();
         Map<Long, FenceRecord> fences = readFences();
         Map<Long, CommitRecord> commits = readCommits(fences);
         long generation = commits.size();

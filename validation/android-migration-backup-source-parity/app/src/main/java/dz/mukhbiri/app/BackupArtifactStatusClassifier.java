@@ -52,9 +52,17 @@ final class BackupArtifactStatusClassifier {
             for (String name : names) {
                 boolean backup = name.endsWith(".mgbak");
                 boolean temporary = name.endsWith(".tmp");
-                if (!backup && !temporary) continue;
+                boolean bundle = name.endsWith(".bundle");
+                if (!backup && !temporary && !bundle) continue;
                 foundArtifact = true;
                 if (temporary || !keyUsable || key == null) return State.RECOVERY_REQUIRED;
+                if (bundle) {
+                    if (!isRestorableBundle(directoryFd, name, key)) {
+                        return State.RECOVERY_REQUIRED;
+                    }
+                    foundRestorableBackup = true;
+                    continue;
+                }
                 byte[] stored = NativeRenameNoReplace.readFileAt(
                     directoryFd, name, BackupArtifactVerifier.MAX_STORED_BYTES);
                 try {
@@ -71,6 +79,48 @@ final class BackupArtifactStatusClassifier {
         } catch (Exception error) {
             return State.RECOVERY_REQUIRED;
         }
+    }
+
+    private static boolean isRestorableBundle(int parentFd, String bundleName,
+                                              javax.crypto.SecretKey key) {
+        final String prefix = "daily-report-migration-";
+        final String suffix = ".bundle";
+        if (!bundleName.startsWith(prefix) || !bundleName.endsWith(suffix)) return false;
+        String operationId = bundleName.substring(prefix.length(),
+            bundleName.length() - suffix.length());
+        if (!operationId.matches("[a-f0-9]{32}")) return false;
+
+        int bundleFd = NativeRenameNoReplace.openDirectoryAt(parentFd, bundleName);
+        if (bundleFd < 0) return false;
+        byte[] payload = null;
+        byte[] marker = null;
+        boolean valid = false;
+        try {
+            String[] entries = NativeRenameNoReplace.listDirectory(bundleFd);
+            if (entries.length != 2
+                    || !contains(entries, "payload.bin")
+                    || !contains(entries, "COMPLETE")) return false;
+            payload = NativeRenameNoReplace.readFileAt(
+                bundleFd, "payload.bin", BackupArtifactVerifier.MAX_STORED_BYTES);
+            marker = NativeRenameNoReplace.readFileAt(bundleFd, "COMPLETE", 1024);
+            if (!ExclusiveDirectoryBundleProtocolCandidate.validates(marker, operationId, payload)) {
+                return false;
+            }
+            String artifactName = prefix + operationId + ".mgbak";
+            valid = BackupArtifactVerifier.isRestorable(payload, artifactName, key);
+        } catch (Exception error) {
+            valid = false;
+        } finally {
+            if (payload != null) java.util.Arrays.fill(payload, (byte) 0);
+            if (marker != null) java.util.Arrays.fill(marker, (byte) 0);
+            if (NativeRenameNoReplace.closeDirectory(bundleFd) != 0) valid = false;
+        }
+        return valid;
+    }
+
+    private static boolean contains(String[] values, String expected) {
+        for (String value : values) if (expected.equals(value)) return true;
+        return false;
     }
 
     static State classify(File directory, boolean keyUsable, ArtifactVerifier verifier) {

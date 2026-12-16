@@ -48,3 +48,22 @@ Use the same golden valid envelope and mutation corpus against the JavaScript pa
 Required rejection cases include: unknown key; each missing key; duplicate key; string/float/boolean/null for integer fields; uppercase or short operation ID; invalid or non-canonical timestamp; malformed UTF-8; source byte-count mismatch; source digest mismatch; envelope digest mismatch; reordered envelope keys; insignificant whitespace; duplicate operation ID publication; read request with a different operation ID; source and envelope size boundaries.
 
 Integration remains disabled until the parity corpus passes on Android and Windows and the application migration path performs backup write, read-back, and metadata verification before any Journal or snapshot commit.
+
+
+## Preview / confirmation / commit protocol candidate (validation only)
+
+The validation harness now contains daily-report-migration-transaction.js. It is a platform-neutral orchestration candidate, not an Android or Windows lock implementation and not wired into either application entry point.
+
+The intended order is:
+
+1. preview() reads the authoritative snapshot and generation, adapts a cloned state without mutation, and returns an opaque one-shot preview token bound to the exact source text, SHA-256 digest, generation, and operation ID. A blocked adaptation returns blockers and no commit-capable token.
+2. commitPreview(token, true) requires explicit confirmation, acquires the platform lock, validates lock identity, and re-reads the authoritative source before doing backup work.
+3. The lock reserves a strictly increasing fencing token. The backup adapter must return a verified result matching the exact operation ID, source text, source digest, and envelope digest.
+4. While retaining the same lock, the protocol validates lock identity again and re-reads the source after backup. A source or generation change prevents commit; an already-created backup may remain as an orphan and must not trigger migration.
+5. Only then does commitAtomic receive the expected generation, fence, operation ID, source digest, backup digest, and next state text. Its implementation contract is strict: it must atomically enforce the expected generation and latest fence while durably recording the migration in the same commit boundary as the application journal/snapshot. A plain call to the current coordinator.save() plus a separate ledger write does not satisfy this contract.
+
+The preview token is held in a private WeakMap and consumed before any operation with an uncertain durable outcome. A failed or ambiguous commit therefore requires reopen/reconciliation and a fresh preview; it must not blindly retry the same token. All mutating persistence operations, not only migration, must participate in the same platform lock domain, otherwise another writer can bypass the migration lock.
+
+The Node test candidate covers read-only preview, explicit confirmation, successful ordering, stale preview rejection, source mutation during backup, backup mismatch/failure, lock identity loss, one-shot handling of uncertain commit, commit identity/generation validation, and competing previews. Local Node 22 run: 12/12 tests passed. CI on Ubuntu and Windows is required before accepting even this orchestration candidate.
+
+Not yet implemented or proven: native Windows cross-process lock; wiring the lock into every writer; Android and Windows commitAtomic implementations that atomically couple generation/fencing with journal/snapshot durability; process-kill tests at every commit boundary; application IPC/UI preview and confirmation; source-private integration. Until those are complete, keep migration disabled and do not expose the commit path.

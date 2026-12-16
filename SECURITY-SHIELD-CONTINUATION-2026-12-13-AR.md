@@ -3389,3 +3389,12 @@
 - الخطوة الأولى هي تتبع نقطة تحميل `android-bridge.js` في Android app host الفعلي؛ ملف `validation/daily-report-ledger/index.html` لا يحتوي script tag لهذا الملف ولا `capacitor.js`، لذا لا يثبت وحده أن الجسر يعمل أو يُحمّل. يجب فحص loader/native activity قبل إنشاء اختبار تكامل واقعي.
 - بعد إثبات نقطة التحميل، بناء اختبار تكامل واحد يحمّل Android bridge مع persistence modules والـ native lock plugin المسجل في نفس test host، ويثبت أن `ensureLanSyncPersistence()` يمرر lockProvider فعلياً، وأن ensureReady/load/save/import/resolveConflict/resolveConflicts جميعها تحصل على المقبض الأصلي وتحرره بعد انتهاء I/O.
 - قبل ذلك، توثيق وفصل عائق `Os.link EACCES` عن نجاح مرشح `renameat2`، وعدم اعتماد candidate كبديل للمصدر الأصلي دون قرار نشر ذري no-replace مدعوم ومتحقق.
+
+
+### 261.5 مطابقة مباشرة مع ملفات المستودع الخاص (قراءة فقط)
+- فُحص الفرع الخاص `feature/daily-report-backup-gate-contract-2026-12-13` دون أي كتابة.
+- ملف `android-bridge.js` في الخاص يطابق SHA الذي فُحص في harness: `2988b19f13ffb71cf501c056ccf96785d93864ee). وهو لا يطلب `MukhbiriMigrationBackupLock` ولا يمرر `lockProvider` إلى `createPersistence()`.
+- ملف `index.html` الخاص SHA `f8a99163778072277bceb624ed5c0ec64444172b` لا يحتوي مرجعاً نصياً إلى `android-bridge.js`، لكنه يحمل `daily-report-migration-backup.js` و`lan-sync-v2-persistence.js`. هذا يثبت غياب script tag في HTML فقط؛ يجب عدم استنتاج أن loader خارجي غير موجود قبل فحص آلية Android packaging/asset injection.
+- ملف `MukhbiriMigrationBackupPlugin.java` الخاص ما زال SHA `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`، وداخل `status()` يخرج `integrationEnabled=false`. لا توجد في هذا الملف دوال lock token؛ عمليات status/write/read الحالية لا تشترط رمز القفل الأصلي.
+- لم يظهر ضمن شجرة الملفات المتتبعة في هذا الفرع Android app source directory أو MainActivity مسجل؛ لذلك لا يوجد بعد دليل من هذا المستودع على أن lock plugin المرشح مسجل في تطبيق Android النهائي. يلزم تحديد مستودع/خطوة البناء التي تضيف ملفات Android الأصلية قبل اختبار التكامل النهائي.
+- هذا الفحص قراءة فقط؛ لم يتغير المستودع الخاص.

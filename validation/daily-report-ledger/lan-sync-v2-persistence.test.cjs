@@ -6,6 +6,7 @@ const core = require('./lan-sync-v2-core');
 const { createJournalStore } = require('./lan-sync-v2-journal');
 const { createPersistence } = require('./lan-sync-v2-persistence');
 const { createTestTransactionLockProvider } = require('./test-transaction-lock-provider.cjs');
+const { createAndroidMigrationLockProvider } = require('./android-migration-lock-provider');
 
 const COLLECTIONS = [
   'damageReports', 'materialRequests', 'emailContacts', 'supplyRequests',
@@ -699,4 +700,60 @@ test('browser runtime exposes the explicit migration method after ordered module
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), sandbox, { filename: file });
   }
   assert.equal(typeof sandbox.window.MukhbiriLanSyncV2Persistence.createPersistence, 'function');
+});
+
+
+test('Android native lock adapter encloses every persistence facade operation and releases on rejected operations', async () => {
+  const events = [];
+  let activeToken = null;
+  let nextToken = 0;
+  const nativePlugin = {
+    async acquireLock() {
+      assert.equal(activeToken, null, 'one native transaction lock at a time');
+      activeToken = 'android-test-token-' + (++nextToken).toString().padStart(4, '0');
+      events.push(['acquire', activeToken]);
+      return { token: activeToken };
+    },
+    async assertLock({ token }) {
+      assert.equal(token, activeToken, 'assert must address the currently held native lock');
+      events.push(['assert', token]);
+      return { ok: true };
+    },
+    async releaseLock({ token }) {
+      assert.equal(token, activeToken, 'release must address the currently held native lock');
+      events.push(['release', token]);
+      activeToken = null;
+      return { released: true };
+    }
+  };
+  const snapshotStorage = memoryStorage();
+  const backing = journalStorage();
+  const journal = createJournalStore({
+    deviceId: 'device_ANDROID_LOCK',
+    storage: backing,
+    now: () => new Date('2026-12-11T00:00:00.000Z')
+  });
+  const persistence = createPersistence({
+    journal,
+    snapshotStorage,
+    emptyState: state(),
+    lockProvider: createAndroidMigrationLockProvider(nativePlugin)
+  });
+
+  await persistence.ensureReady();
+  await persistence.load();
+  await persistence.save(JSON.stringify(state()));
+  await persistence.exportEnvelope();
+  await persistence.migrateDailyReportLedger();
+  await assert.rejects(persistence.importEnvelope({}));
+  await assert.rejects(persistence.resolveConflict({}));
+  await assert.rejects(persistence.resolveConflicts([]));
+
+  const acquisitions = events.filter(([kind]) => kind === 'acquire').length;
+  const assertions = events.filter(([kind]) => kind === 'assert').length;
+  const releases = events.filter(([kind]) => kind === 'release').length;
+  assert.equal(acquisitions, 8);
+  assert.equal(assertions, acquisitions * 2, 'each operation asserts lock before and after its critical section');
+  assert.equal(releases, acquisitions, 'even rejected operations must release their native lock');
+  assert.equal(activeToken, null, 'no native lock remains held after the facade operations');
 });

@@ -88,6 +88,7 @@ final class DurableGenerationLedgerCandidate
         Map<Long, FenceRecord> records = new HashMap<>();
         for (String name : NativeRenameNoReplace.listDirectory(lock.directoryFd())) {
             if (!name.startsWith(FENCE_PREFIX)) continue;
+            if (!name.endsWith(SUFFIX)) throw new IOException("invalid fencing record suffix: " + name);
             long id = parseSequence(name.substring(FENCE_PREFIX.length(), name.length() - SUFFIX.length()), name);
             if (!name.equals(fenceName(id))) throw new IOException("non-canonical fencing record name: " + name);
             verifyRecordDirectory(name);
@@ -134,10 +135,19 @@ final class DurableGenerationLedgerCandidate
     private void verifyRecordDirectory(String name) throws IOException {
         int childFd = NativeRenameNoReplace.openDirectoryAt(lock.directoryFd(), name);
         if (childFd < 0) throw errno("open no-follow ledger record directory " + name, -childFd);
-        int syncError = NativeRenameNoReplace.syncDirectory(childFd);
+        IOException failure = null;
+        try {
+            int syncError = NativeRenameNoReplace.syncDirectory(childFd);
+            if (syncError != 0) throw errno("fsync ledger record directory " + name, syncError);
+            String[] entries = NativeRenameNoReplace.listDirectory(childFd);
+            if (entries.length != 0) {
+                throw new IOException("ledger record directory must be empty: " + name);
+            }
+        } catch (IOException error) {
+            failure = error;
+        }
         int closeError = NativeRenameNoReplace.closeDirectory(childFd);
-        if (syncError != 0) {
-            IOException failure = errno("fsync ledger record directory " + name, syncError);
+        if (failure != null) {
             if (closeError != 0) failure.addSuppressed(errno("close ledger record directory", closeError));
             throw failure;
         }

@@ -771,6 +771,51 @@ public final class BackupArtifactStatusClassifierTest {
     }
 
     @Test
+    public void durableLedgerRejectsFenceRecordMissingCanonicalSuffix() throws Exception {
+        File dir = newDirectory();
+        int fd = -1;
+        try {
+            fd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue(fd >= 0);
+            assertEquals(0, NativeRenameNoReplace.mkdirAt(fd,
+                ".mgb-fence-00000000000000000001", 0700));
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(fd));
+            assertEquals(0, NativeRenameNoReplace.closeDirectory(fd));
+            fd = -1;
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                new DurableGenerationLedgerCandidate(lock).readSnapshot();
+                fail("fencing record without canonical suffix must be rejected");
+            } catch (java.io.IOException expected) { }
+        } finally {
+            if (fd >= 0) NativeRenameNoReplace.closeDirectory(fd);
+            removeTree(dir);
+        }
+    }
+
+    @Test
+    public void durableLedgerRejectsNonEmptyRecordDirectory() throws Exception {
+        File dir = newDirectory();
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+            DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(lock);
+            assertEquals(1L, ledger.reserveFence());
+            int childFd = NativeRenameNoReplace.openDirectoryAt(lock.directoryFd(),
+                ".mgb-fence-00000000000000000001.rec");
+            assertTrue(childFd >= 0);
+            try {
+                assertEquals(0, NativeRenameNoReplace.mkdirAt(childFd, "unexpected", 0700));
+                assertEquals(0, NativeRenameNoReplace.syncDirectory(childFd));
+            } finally {
+                assertEquals(0, NativeRenameNoReplace.closeDirectory(childFd));
+            }
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(lock.directoryFd()));
+            try {
+                ledger.readSnapshot();
+                fail("non-empty ledger record directory must be rejected");
+            } catch (java.io.IOException expected) { }
+        } finally { removeTree(dir); }
+    }
+
+    @Test
     public void durableLedgerRejectsStaleGenerationAndStaleFence() throws Exception {
         File dir = newDirectory();
         try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {

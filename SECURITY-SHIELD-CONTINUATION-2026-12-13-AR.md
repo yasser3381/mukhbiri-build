@@ -2679,3 +2679,22 @@
 - تم تشديد `commitIfCurrent()` بحيث لا يقبل إلا `fence == lastIssuedFence`، إضافة إلى اشتراط أن يكون أكبر من آخر committed fence وموجوداً في السجل. وأضيف assertion إلى اختبار `durableLedgerRejectsStaleGenerationAndStaleFence` يثبت رفض fence الأقدم قبل commit الـ fence الأحدث.
 - الإصلاح في commit `f5e42d25ef3160ccd955510ca7e9cdb576a3ff02`.
 - التشغيلان الأحدث اللذان يحتويان هذا الإصلاح: API24 [Run 49678037398](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037398)، وAPI35 [Run 49678037408](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037408). كلاهما in_progress عند هذا التحديث؛ لا نعتمد نتيجة تشغيل commit الأسبق df083 كتحقق نهائي للإصلاح الأخير.
+
+
+## القسم 223 — اعتماد fencing الصارم وتصميم سجل دائم متوافق مع API24
+
+- اكتمل تشغيل commit `f5e42d25ef3160ccd955510ca7e9cdb576a3ff02` على المنصتين:
+  - API24 [Run 49678037398](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037398): `BUILD SUCCESSFUL`، `OK (29 tests)`، و`BACKUP_ARTIFACT_STATUS_API24_TESTS=PASS`.
+  - API35 [Run 49678037408](https://github.com/yasser3381/mukhbiri-build/actions/runs/49678037408): `OK (29 tests)`، و`BACKUP_ARTIFACT_STATUS_API35_TESTS=PASS`.
+- بعد مراجعة توافق API24، استُبدل نشر سجلات ledger بواسطة renameat2 بإنشاء مجلد سجل حصري عبر `mkdirat`. الاسم canonical للمجلد يحمل كامل بيانات السجل: fence أو generation، ومعرّف العملية وبصمة المصدر لسجل commit. لا يوجد ملف سجل يمكن أن يراه قارئ آخر في حالة كتابة جزئية؛ إنشاء اسم المجلد عملية ذرية، ثم تتم مزامنة مجلد السجل ومجلده الأب قبل إعلان النجاح.
+- أضيف JNI `openDirectoryAt` لفتح مجلد السجل نسبةً إلى directory FD المثبت مع `O_DIRECTORY|O_NOFOLLOW`. أثناء إعادة البناء، يتحقق القارئ من أن كل سجل مجلد حقيقي، ويعمل fsync له وللدليل الأب، ويرفض symlinks والملفات العادية والأسماء غير المطابقة. تم الإبقاء على strict monotonic fence ورفض fence الذي تجاوزه حجز أحدث.
+- التغيير محفوظ في commit `e994ba97d05e362b5edca160cedc97aef2ca7268` في فرع التحقق العام فقط. اختبار atomic directory record حل محل اختبار temp-file السابق، مع بقاء العدد المتوقع 30 اختباراً.
+- التشغيلات التي تشمل هذا التصميم:
+  - classifier API24 [Run 49681867358](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867358)
+  - classifier API35 [Run 49681867512](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867512)
+  - renameat2 compatibility API24 [Run 49681867305](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867305)
+  - renameat2 compatibility API28 [Run 49681867530](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867530)
+  - exclusive-create API24 [Run 49681867451](https://github.com/yasser3381/mukhbiri-build/actions/runs/49681867451)
+- حالة التشغيلات الخمسة أعلاه: in_progress عند هذا التحديث. لا يُعلن نجاح تصميم المجلدات الذرية حتى تكتمل نتائج classifier وتظهر `OK (30 tests)` وعلامة PASS على API24 وAPI35، وتكتمل اختبارات التوافق التي أعيد تشغيلها بسبب تعديل JNI المشترك.
+- ملاحظة تشغيلية: تغيّر ملف JNI المشترك طابق path filters لعدة workflows، فبدأت اختبارات توافق إضافية تلقائياً. لا تُكرر هذه الاختبارات يدوياً؛ نراقب التشغيلات المرتبطة بالـ commit الحالي.
+- لا تعديل للمستودع الخاص أو تطبيق الإنتاج، ولا تفعيل `integrationEnabled` أو مسار الترحيل، ولا دمج أو نشر. ما زال ربط دفتر الأجيال بناشر النسخ ضمن directory FD واحد، واختبار crash/concurrency الحقيقي، وتكامل واجهة Android وWindows، أعمالاً مفتوحة.

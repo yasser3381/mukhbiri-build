@@ -16,10 +16,12 @@
     var opts = options || {};
     var journal = opts.journal;
     var snapshotStorage = opts.snapshotStorage;
+    var lockProvider = opts.lockProvider;
     if (!journal || typeof journal.open !== 'function' || typeof journal.status !== 'function'
         || !snapshotStorage || typeof snapshotStorage.read !== 'function'
-        || typeof snapshotStorage.writeAtomic !== 'function') {
-      throw new TypeError('A durable journal and snapshot storage are required.');
+        || typeof snapshotStorage.writeAtomic !== 'function'
+        || !lockProvider || typeof lockProvider.acquire !== 'function') {
+      throw new TypeError('A durable journal, snapshot storage, and cross-process transaction lock provider are required.');
     }
     var coordinator = coordinatorApi.createTransactionCoordinator({
       journal: journal,
@@ -63,35 +65,69 @@
       } catch (error) { opening = null; throw error; }
     }
 
+    async function withExclusiveLock(task) {
+      var lock = await lockProvider.acquire();
+      if (!lock || typeof lock.assertCurrent !== 'function' || typeof lock.close !== 'function') {
+        if (lock && typeof lock.close === 'function') {
+          try { await lock.close(); } catch (_) {}
+        }
+        var invalid = new Error('The transaction lock provider returned an invalid lock handle.');
+        invalid.code = 'PERSISTENCE_LOCK_INVALID';
+        throw invalid;
+      }
+      var primary = null;
+      try {
+        await lock.assertCurrent();
+        var result = await task();
+        await lock.assertCurrent();
+        return result;
+      } catch (error) {
+        primary = error;
+        throw error;
+      } finally {
+        try { await lock.close(); }
+        catch (closeError) {
+          if (primary) primary.suppressed = (primary.suppressed || []).concat(closeError);
+          else {
+            var releaseError = new Error('The persistence operation finished, but its cross-process lock could not be released cleanly.');
+            releaseError.code = 'PERSISTENCE_LOCK_CLOSE_FAILED';
+            releaseError.outcomeMayBeCommitted = true;
+            releaseError.cause = closeError;
+            throw releaseError;
+          }
+        }
+      }
+    }
+
     function ensureReady() {
-      return enqueue(ensureReadyInternal);
+      return enqueue(function () { return withExclusiveLock(ensureReadyInternal); });
     }
 
     function load() {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
         if (!await ensureReadyInternal()) return null;
         return coordinator.load();
-      });
+      }); });
     }
 
     function save(text) {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
         await ensureReadyInternal();
         var result = await coordinator.save(text);
         hasData = true;
         return result;
-      });
+      }); });
     }
 
     function exportEnvelope() {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
         await ensureReadyInternal();
         return coordinator.exportEnvelope();
-      });
+      }); });
     }
 
     function migrateDailyReportLedger() {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
         if (!await ensureReadyInternal()) {
           return { ok: false, code: 'NO_STATE', migrated: false };
         }
@@ -117,32 +153,34 @@
           generation: saved.generation,
           ledger: adapted.state
         };
-      });
+      }); });
     }
 
     function resolveConflict(change) {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
+        await ensureReadyInternal();
         var result = await coordinator.resolveConflict(change);
         if (result.ok) hasData = true;
         return result;
-      });
+      }); });
     }
 
     function importEnvelope(envelope) {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
         await ensureReadyInternal();
         var result = await coordinator.importEnvelope(envelope);
         hasData = true;
         return result;
-      });
+      }); });
     }
 
     function resolveConflicts(changes) {
-      return enqueue(async function () {
+      return enqueue(function () { return withExclusiveLock(async function () {
+        await ensureReadyInternal();
         var result = await coordinator.resolveConflicts(changes);
         if (result.ok) hasData = true;
         return result;
-      });
+      }); });
     }
 
     function status() {

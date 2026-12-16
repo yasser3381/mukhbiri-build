@@ -48,7 +48,36 @@ function journalStorage() {
   };
 }
 
-function fixture(deviceId, snapshot, journalBacking) {
+const lockTails = new WeakMap();
+
+function testLockProviderFor(identity) {
+  let state = lockTails.get(identity);
+  if (!state) {
+    state = { tail: Promise.resolve() };
+    lockTails.set(identity, state);
+  }
+  return {
+    async acquire() {
+      const prior = state.tail;
+      let release;
+      state.tail = new Promise(resolve => { release = resolve; });
+      await prior;
+      let closed = false;
+      return {
+        async assertCurrent() {
+          if (closed) throw Object.assign(new Error('test lock is closed'), { code: 'TEST_LOCK_CLOSED' });
+        },
+        async close() {
+          if (closed) return;
+          closed = true;
+          release();
+        }
+      };
+    }
+  };
+}
+
+function fixture(deviceId, snapshot, journalBacking, suppliedLockProvider) {
   const snapshotStorage = snapshot || memoryStorage();
   const backing = journalBacking || journalStorage();
   const journal = createJournalStore({
@@ -59,10 +88,58 @@ function fixture(deviceId, snapshot, journalBacking) {
   const persistence = createPersistence({
     journal,
     snapshotStorage,
-    emptyState: state()
+    emptyState: state(),
+    lockProvider: suppliedLockProvider || testLockProviderFor(backing)
   });
   return { persistence, journal, snapshotStorage, journalBacking: backing };
 }
+
+
+test('persistence requires and holds one transaction lock across every public operation', async () => {
+  const snapshotStorage = memoryStorage();
+  const backing = journalStorage();
+  const journal = createJournalStore({
+    deviceId: 'device_LOCK01',
+    storage: backing,
+    now: () => new Date('2026-12-11T00:00:00.000Z')
+  });
+  let acquired = 0;
+  let released = 0;
+  const lockProvider = {
+    async acquire() {
+      acquired += 1;
+      let closed = false;
+      return {
+        async assertCurrent() {
+          if (closed) throw Object.assign(new Error('lock is closed'), { code: 'TEST_LOCK_CLOSED' });
+        },
+        async close() {
+          if (!closed) { closed = true; released += 1; }
+        }
+      };
+    }
+  };
+
+  assert.throws(() => createPersistence({ journal, snapshotStorage, emptyState: state() }),
+    /cross-process transaction lock provider/);
+
+  const persistence = createPersistence({ journal, snapshotStorage, emptyState: state(), lockProvider });
+  await persistence.ensureReady();
+  assert.equal(acquired, 1);
+  assert.equal(released, 1);
+
+  await persistence.load();
+  await persistence.save(JSON.stringify(state()));
+  await persistence.exportEnvelope();
+  const migration = await persistence.migrateDailyReportLedger();
+  assert.equal(typeof migration.code, 'string');
+  await assert.rejects(persistence.importEnvelope({}));
+  await assert.rejects(persistence.resolveConflict({}));
+  await assert.rejects(persistence.resolveConflicts([]));
+
+  assert.equal(acquired, 8);
+  assert.equal(released, acquired);
+});
 
 test('persistence facade imports and exports complete transaction envelopes with verified snapshot replay', async () => {
   const source = fixture('device_SOURCE');

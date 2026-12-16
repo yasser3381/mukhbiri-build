@@ -59,7 +59,7 @@ final class ExclusiveCreatePublisherCandidate {
                 || bytes == null || bytes.length < 1 || bytes.length > MAX_BYTES) {
             throw new IllegalArgumentException("invalid locked exclusive-create publication input");
         }
-        lock.assertOpen();
+        lock.assertCurrent();
         int directoryFd = lock.directoryFd();
         String name = targetName(operationId);
         int[] result = NativeRenameNoReplace.createAndSyncTracked(directoryFd, name, bytes);
@@ -93,7 +93,7 @@ final class ExclusiveCreatePublisherCandidate {
         } finally {
             Arrays.fill(readBack, (byte) 0);
         }
-        lock.assertOpen();
+        lock.assertCurrent();
         return name;
     }
 

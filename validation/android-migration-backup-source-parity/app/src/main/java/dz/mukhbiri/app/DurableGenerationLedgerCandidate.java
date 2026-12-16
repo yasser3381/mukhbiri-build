@@ -68,7 +68,7 @@ final class DurableGenerationLedgerCandidate
     }
 
     private MigrationGenerationGateCandidate.Snapshot scanAndSync() throws Exception {
-        lock.assertOpen();
+        lock.assertCurrent();
         int fd = lock.directoryFd();
         int syncError = NativeRenameNoReplace.syncDirectory(fd);
         if (syncError != 0) throw errno("fsync generation ledger parent directory", syncError);
@@ -155,7 +155,7 @@ final class DurableGenerationLedgerCandidate
     }
 
     private void createDurable(String name) throws Exception {
-        lock.assertOpen();
+        lock.assertCurrent();
         int parentFd = lock.directoryFd();
         int mkdirError = NativeRenameNoReplace.mkdirAt(parentFd, name, 0700);
         if (mkdirError != 0) throw errno("mkdirat exclusive ledger record " + name, mkdirError);
@@ -174,6 +174,7 @@ final class DurableGenerationLedgerCandidate
         }
         if (closeError != 0) throw errno("close new ledger record directory", closeError);
 
+        lock.assertCurrent();
         int parentSyncError = NativeRenameNoReplace.syncDirectory(parentFd);
         if (parentSyncError != 0) {
             throw new IOException("ledger record may exist but parent durability is unconfirmed; reconcile on reopen",

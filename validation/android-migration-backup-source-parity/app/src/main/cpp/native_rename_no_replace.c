@@ -217,6 +217,44 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeOpenDirectoryAt(
     (*env)->ReleaseStringUTFChars(env, name_value, name);
     return fd < 0 ? -saved : fd;
 }
+JNIEXPORT jboolean JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeIsDirectoryAtCurrent(
+        JNIEnv *env, jclass clazz, jint parent_fd, jint child_fd, jstring name_value) {
+    (void) clazz;
+    if (name_value == NULL) {
+        throw_io(env, "directory identity name is null", EINVAL);
+        return JNI_FALSE;
+    }
+    const char *name = (*env)->GetStringUTFChars(env, name_value, NULL);
+    if (name == NULL) return JNI_FALSE;
+    if (!valid_component(name)) {
+        (*env)->ReleaseStringUTFChars(env, name_value, name);
+        throw_io(env, "invalid directory identity name", EINVAL);
+        return JNI_FALSE;
+    }
+    struct stat opened;
+    struct stat current;
+    int error_number = 0;
+    if (fstat_retry(child_fd, &opened) < 0) {
+        error_number = errno;
+    } else {
+        int result;
+        do { result = fstatat(parent_fd, name, &current, AT_SYMLINK_NOFOLLOW); }
+        while (result < 0 && errno == EINTR);
+        if (result < 0) error_number = errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, name_value, name);
+    if (error_number == ENOENT || error_number == ENOTDIR || error_number == ELOOP) return JNI_FALSE;
+    if (error_number != 0) {
+        throw_io(env, "verify trusted child directory identity", error_number);
+        return JNI_FALSE;
+    }
+    if (!S_ISDIR(opened.st_mode) || !S_ISDIR(current.st_mode)
+            || opened.st_uid != geteuid() || current.st_uid != geteuid()) return JNI_FALSE;
+    return (opened.st_dev == current.st_dev && opened.st_ino == current.st_ino)
+            ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeUnlinkAt(
         JNIEnv *env, jclass clazz, jint dirfd, jstring name_value) {

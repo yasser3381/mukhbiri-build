@@ -725,9 +725,29 @@ public final class BackupArtifactStatusClassifierTest {
             assertTrue("rename of locked directory for path-replacement probe failed", dir.renameTo(moved));
             assertTrue("replacement directory creation failed", replacement.mkdir());
 
-            String targetName = ExclusiveCreatePublisherCandidate.publishUnderLock(
-                lock, OPERATION_ID, payload);
-            assertEquals(ExclusiveCreatePublisherCandidate.targetName(OPERATION_ID), targetName);
+            try {
+                lock.assertCurrent();
+                fail("replaced child pathname must invalidate the pinned directory transaction");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+            try {
+                ExclusiveCreatePublisherCandidate.publishUnderLock(lock, OPERATION_ID, payload);
+                fail("publisher must refuse a replaced live directory path");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+            String targetName = ExclusiveCreatePublisherCandidate.targetName(OPERATION_ID);
+            assertFalse("no backup may be published after live path identity is lost",
+                new File(moved, targetName).exists());
+            assertFalse("replacement path must remain untouched", new File(replacement, targetName).exists());
+            try {
+                ledger.commitIfCurrent(0L, fence, OPERATION_ID, hex(java.security.MessageDigest.getInstance("SHA-256").digest(payload)));
+                fail("ledger commit must reject a replaced live directory path");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("no longer identifies"));
+            }
+            assertTrue("pinned directory should remain available for recovery", moved.isDirectory());
             byte[] readBack = NativeRenameNoReplace.readFileAt(
                 lock.directoryFd(), targetName, ExclusiveCreatePublisherCandidate.MAX_BYTES);
             try {

@@ -4,40 +4,59 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Isolated AutoCloseable owner for a pinned directory descriptor and its
- * exclusive flock. It serializes independent opens of the same directory
- * inode and releases the lock when closed or when the process exits.
- *
- * This primitive is not a fencing token. Callers must still establish that
- * the pinned directory is the intended live directory and revalidate durable
- * operation generation before any protected commit.
+ * Parent-directory flock plus a pinned child directory descriptor.
+ * All cooperating backup operations below the same trusted parent serialize
+ * on one stable inode, so replacing the child pathname cannot create a second
+ * independent child-inode lock domain.
  */
 final class DirectoryFlockLockCandidate implements AutoCloseable {
+    private int parentFd;
     private int directoryFd;
+    private final String directoryName;
     private boolean closed;
 
-    private DirectoryFlockLockCandidate(int directoryFd) {
+    private DirectoryFlockLockCandidate(int parentFd, int directoryFd, String directoryName) {
+        this.parentFd = parentFd;
         this.directoryFd = directoryFd;
+        this.directoryName = directoryName;
     }
 
     static DirectoryFlockLockCandidate acquire(File trustedPrivateDirectory) throws IOException {
         if (trustedPrivateDirectory == null || !trustedPrivateDirectory.isDirectory()) {
             throw new IllegalArgumentException("trusted app-private directory is required");
         }
-        int fd = NativeRenameNoReplace.openDirectory(trustedPrivateDirectory);
-        if (fd < 0) {
-            throw new IOException("open directory failed with errno=" + (-fd));
+        File parent = trustedPrivateDirectory.getAbsoluteFile().getParentFile();
+        String name = trustedPrivateDirectory.getName();
+        if (parent == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
+            throw new IllegalArgumentException("trusted directory must have a named parent entry");
         }
-        int lockError = NativeRenameNoReplace.acquireDirectoryFlock(fd);
+        int parent = NativeRenameNoReplace.openDirectory(parent);
+        if (parent < 0) throw new IOException("open trusted parent failed with errno=" + (-parent));
+        int lockError = NativeRenameNoReplace.acquireDirectoryFlock(parent);
         if (lockError != 0) {
-            int closeError = NativeRenameNoReplace.closeDirectory(fd);
-            IOException failure = new IOException("acquire directory flock failed with errno=" + lockError);
-            if (closeError != 0) {
-                failure.addSuppressed(new IOException("close directory after lock failure errno=" + closeError));
-            }
+            int closeError = NativeRenameNoReplace.closeDirectory(parent);
+            IOException failure = new IOException("acquire parent directory flock failed with errno=" + lockError);
+            if (closeError != 0) failure.addSuppressed(new IOException("close parent after lock failure errno=" + closeError));
             throw failure;
         }
-        return new DirectoryFlockLockCandidate(fd);
+        int child = NativeRenameNoReplace.openDirectoryAt(parent, name);
+        if (child < 0) {
+            NativeRenameNoReplace.releaseDirectoryFlock(parent);
+            NativeRenameNoReplace.closeDirectory(parent);
+            throw new IOException("open trusted child relative to locked parent failed with errno=" + (-child));
+        }
+        try {
+            if (!NativeRenameNoReplace.isDirectoryAtCurrent(parent, child, name)) {
+                throw new IOException("trusted child directory identity changed during acquisition");
+            }
+            return new DirectoryFlockLockCandidate(parent, child, name);
+        } catch (Throwable error) {
+            NativeRenameNoReplace.closeDirectory(child);
+            NativeRenameNoReplace.releaseDirectoryFlock(parent);
+            NativeRenameNoReplace.closeDirectory(parent);
+            if (error instanceof IOException) throw (IOException) error;
+            throw error;
+        }
     }
 
     synchronized int directoryFd() {
@@ -49,28 +68,39 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
         ensureOpen();
     }
 
+    synchronized void assertCurrent() throws IOException {
+        ensureOpen();
+        if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, directoryFd, directoryName)) {
+            throw new IOException("trusted backup directory pathname no longer identifies the locked directory inode");
+        }
+    }
+
     private void ensureOpen() {
-        if (closed) throw new IllegalStateException("directory flock candidate is closed");
+        if (closed) throw new IllegalStateException("directory parent flock candidate is closed");
     }
 
     @Override
     public synchronized void close() throws IOException {
         if (closed) return;
         closed = true;
-        int fd = directoryFd;
+        int child = directoryFd;
+        int parent = parentFd;
         directoryFd = -1;
+        parentFd = -1;
 
-        int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(fd);
-        int closeError = NativeRenameNoReplace.closeDirectory(fd);
+        int childCloseError = NativeRenameNoReplace.closeDirectory(child);
+        int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(parent);
+        int parentCloseError = NativeRenameNoReplace.closeDirectory(parent);
+        IOException failure = null;
+        if (childCloseError != 0) failure = new IOException("close pinned child directory failed with errno=" + childCloseError);
         if (releaseError != 0) {
-            IOException failure = new IOException("release directory flock failed with errno=" + releaseError);
-            if (closeError != 0) {
-                failure.addSuppressed(new IOException("close directory failed with errno=" + closeError));
-            }
-            throw failure;
+            IOException e = new IOException("release parent directory flock failed with errno=" + releaseError);
+            if (failure == null) failure = e; else failure.addSuppressed(e);
         }
-        if (closeError != 0) {
-            throw new IOException("close directory failed with errno=" + closeError);
+        if (parentCloseError != 0) {
+            IOException e = new IOException("close locked parent directory failed with errno=" + parentCloseError);
+            if (failure == null) failure = e; else failure.addSuppressed(e);
         }
+        if (failure != null) throw failure;
     }
 }

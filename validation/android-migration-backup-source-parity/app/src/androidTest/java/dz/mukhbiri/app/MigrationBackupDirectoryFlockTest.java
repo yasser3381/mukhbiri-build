@@ -101,4 +101,31 @@ public final class MigrationBackupDirectoryFlockTest {
         }
     }
 
+    @Test
+    public void pluginDestructionReleasesEveryHeldDirectoryLock() throws Exception {
+        File root = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
+                "directory-flock-destroy-" + UUID.randomUUID().toString().replace("-", ""));
+        assertTrue(root.mkdir());
+        DirectoryFlockLockCandidate held = DirectoryFlockLockCandidate.acquire(root);
+        MukhbiriMigrationBackupLockPlugin plugin = new MukhbiriMigrationBackupLockPlugin();
+        java.lang.reflect.Field field = MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, DirectoryFlockLockCandidate> heldLocks =
+                (java.util.Map<String, DirectoryFlockLockCandidate>) field.get(plugin);
+        heldLocks.put("lifecycle-test-token", held);
+        try {
+            plugin.handleOnDestroy();
+            try (DirectoryFlockLockCandidate contender = DirectoryFlockLockCandidate.acquire(root)) {
+                contender.assertCurrent();
+            }
+            boolean closed = false;
+            try { held.assertOpen(); } catch (IllegalStateException expected) { closed = true; }
+            assertTrue("plugin destruction closes the held native lock", closed);
+        } finally {
+            try { held.close(); } catch (Exception ignored) {}
+            root.delete();
+        }
+    }
+
 }

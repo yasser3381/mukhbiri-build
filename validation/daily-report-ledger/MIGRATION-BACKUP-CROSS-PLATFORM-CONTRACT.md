@@ -128,3 +128,14 @@ GitHub Actions [Run 49778278675](https://github.com/yasser3381/mukhbiri-build/ac
 - Ubuntu: 176 pass, 0 fail, 7 Windows-only tests skipped.
 
 This still validates only the isolated harness candidate. It does not prove production app integration, Android lock implementation, process-kill recovery at every journal/snapshot boundary, or atomic commit coupling generation/fence with the journal and snapshot. The wait timeout and polling policy also need review against real application shutdown and responsiveness requirements.
+
+
+## Bounded Windows lock waiting and simultaneous process imports (validation only)
+
+The Windows exclusive lock helper now accepts waitTimeoutMs from 0 to 120000 ms. It retries only Win32 sharing/lock violations 32/33, at 25 ms intervals; all other errors remain fail-closed. Default behavior remains fail-fast. The Windows persistence test provider uses a 30-second wait. A dedicated test proves a waiter acquires after the current owner releases the lock.
+
+A concurrent cross-process integration test now creates two independent source journal envelopes, then launches two separate Node processes simultaneously to import their distinct records into the same file-backed target journal and snapshot. Both processes use the real Windows OS lock and bounded wait; the later holder refreshes the durable state before importing. A third process reopens and confirms both records are present.
+
+GitHub Actions [Run 49778278675](https://github.com/yasser3381/mukhbiri-build/actions/runs/49778278675) passed: Windows 183/183, 0 fail, 0 skipped; Ubuntu 176 pass, 0 fail, 7 Windows-only tests skipped.
+
+This remains an isolated validation candidate. It does not establish production integration, Android native lock wiring, full Electron app behavior, process-kill recovery at every journal/snapshot boundary, or an atomic commit that binds generation/fence to journal and snapshot durability.

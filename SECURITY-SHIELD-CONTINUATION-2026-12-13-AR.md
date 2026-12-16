@@ -2893,3 +2893,12 @@
   - Ubuntu: `176 pass`، 0 fail، و7 Windows-only skipped.
 - حدود النتيجة: ما زال هذا harness معزولاً، وليس wiring داخل التطبيق الخاص. لم يكتمل Android native lock، ولا process-kill recovery عند كل حدود journal/snapshot، ولا commit ذري يربط generation/fence بالسجل واللقطة. كما يجب مراجعة timeout وفاصل polling مقابل إغلاق التطبيق واستجابته الفعلية.
 - لا تغيير في المستودع الخاص أو الإنتاج، ولا تفعيل للترحيل أو إصدار نسخة.
+
+
+## القسم 237 — انتظار القفل واختبار استيراد متزامن من عمليتي Windows مستقلتين
+
+- يدعم مرشح قفل Windows الآن waitTimeoutMs من 0 إلى 120000ms، ويعيد المحاولة فقط عند Win32 sharing violations 32/33 بفاصل 25ms؛ أي خطأ آخر يبقى fail-closed. السلوك الافتراضي fail-fast، ومزوّد persistence الاختباري يستخدم انتظاراً 30 ثانية.
+- اختبار مستقل يثبت أن المنتظر يحصل على القفل بعد تحرير المالك الحالي له.
+- اختبار تكامل متزامن ينشئ envelopeين من مصدرين مستقلين، ثم يطلق عمليتي Node منفصلتين في الوقت نفسه لاستيرادهما إلى journal وsnapshot فعليين مشتركين. يستخدم كلاهما قفل Windows الحقيقي والانتظار المحدود؛ العملية التي تستحوذ لاحقاً تعيد تحميل السجل واللقطة قبل الاستيراد. عملية ثالثة تعيد الفتح وتثبت بقاء السجلين.
+- GitHub Actions [Run 49778278675](https://github.com/yasser3381/mukhbiri-build/actions/runs/49778278675) — conclusion success: Windows `183/183`، 0 fail، 0 skipped؛ Ubuntu `176 pass`، 0 fail، و7 Windows-only skipped.
+- النتيجة تخص مرشح التحقق المعزول فقط؛ لا تثبت ربط الإنتاج، أو Android native lock، أو تشغيل نسختين كاملتين من Electron، أو crash recovery عند كل حدود journal/snapshot، أو commit ذري يربط generation/fence بمتانة journal وsnapshot.

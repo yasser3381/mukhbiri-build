@@ -949,7 +949,7 @@ public final class BackupArtifactStatusClassifierTest {
                     firstLock, ledger, OPERATION_ID, "a".repeat(64));
                 fail("preview must reject a durable ledger bound to a different directory lock");
             } catch (IllegalArgumentException expected) {
-                assertTrue(expected.getMessage().contains("same directory lock"));
+                assertTrue(expected.getMessage().contains("exact directory lock instance"));
             }
             assertEquals("rejected preview must not reserve a fence", 0L, ledger.readSnapshot().lastIssuedFence);
 
@@ -960,7 +960,7 @@ public final class BackupArtifactStatusClassifierTest {
                 MigrationGenerationGateCandidate.commit(firstLock, ledger, preview, true);
                 fail("commit must reject a durable ledger bound to a different directory lock");
             } catch (IllegalArgumentException expected) {
-                assertTrue(expected.getMessage().contains("same directory lock"));
+                assertTrue(expected.getMessage().contains("exact directory lock instance"));
             }
             assertEquals("rejected commit must not advance generation", 0L, ledger.readSnapshot().generation);
             assertEquals(MigrationGenerationGateCandidate.CommitStatus.COMMITTED,

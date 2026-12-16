@@ -935,8 +935,12 @@ public final class BackupArtifactStatusClassifierTest {
     }
     @Test
     public void generationGateRejectsMismatchedDurableDirectoryLock() throws Exception {
-        File firstDirectory = newDirectory();
-        File secondDirectory = newDirectory();
+        File firstParent = newDirectory();
+        File secondParent = newDirectory();
+        File firstDirectory = new File(firstParent, "backup");
+        File secondDirectory = new File(secondParent, "backup");
+        assertTrue(firstDirectory.mkdir());
+        assertTrue(secondDirectory.mkdir());
         try (DirectoryFlockLockCandidate firstLock = DirectoryFlockLockCandidate.acquire(firstDirectory);
              DirectoryFlockLockCandidate secondLock = DirectoryFlockLockCandidate.acquire(secondDirectory)) {
             DurableGenerationLedgerCandidate ledger = new DurableGenerationLedgerCandidate(secondLock);
@@ -963,8 +967,8 @@ public final class BackupArtifactStatusClassifierTest {
                 MigrationGenerationGateCandidate.commit(secondLock, ledger, preview, true));
             assertEquals(1L, ledger.readSnapshot().generation);
         } finally {
-            removeTree(firstDirectory);
-            removeTree(secondDirectory);
+            removeTree(firstParent);
+            removeTree(secondParent);
         }
     }
 

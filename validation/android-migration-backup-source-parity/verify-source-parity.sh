@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-plugin="app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
+plugin="source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot"
 session="app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerSession.java"
 
 actual_plugin="$(git hash-object "$plugin")"
@@ -19,4 +19,4 @@ if [[ "$actual_session" != "$expected_session" ]]; then
   exit 1
 fi
 
-echo "SOURCE_PARITY_PASS plugin=$actual_plugin owner_session=$actual_session"
+echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session"

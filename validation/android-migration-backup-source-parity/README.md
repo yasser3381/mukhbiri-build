@@ -1,13 +1,13 @@
-# Android migration-backup source-parity harness
+# Android migration-backup source snapshot and shared-lock integration harness
 
-This isolated Gradle project compiles the exact Android plugin and owner-session source snapshots from:
+This isolated Gradle project preserves a byte-for-byte snapshot of the Android backup plugin and owner-session source previously inspected in the private repository:
 
 - Private repository: yasser3381/mukhbiri
 - Branch: feature/daily-report-backup-gate-contract-2026-12-13
 - Commit: 26f05499fe51442a06b8baf4178504dadbd80792
 
-The checked-in Java files are guarded by verify-source-parity.sh using their Git blob IDs. A source change in the private repository must be reviewed and deliberately resnapshotted here; the harness must not silently drift.
+The immutable plugin snapshot is stored under `source-snapshots/` and its Git blob ID is verified by `verify-source-parity.sh`. The active `MukhbiriMigrationBackupPlugin.java` in this project is now an explicitly modified, isolated lock-integration candidate; it is not represented as byte-identical to the private source. The private repository and production app remain unchanged.
 
-This project is separate from the NativeDirectoryOps Debug/Release hooks harness. It validates the exact current private Java implementation, not the more advanced, non-identical implementation in android-migration-backup-compile.
+The integration candidate requires the native lock token for backup status, write, and read operations. Each operation holds the same in-process lock handle for its complete critical section, checks directory identity before and after the operation, and serializes release against active backup operations. The lock plugin and backup plugin are registered together only in the test BridgeActivity.
 
-The instrumentation tests exercise exclusive publication/no-replace and dangling-symlink detection against Android filesystem APIs. They do not prove cross-process locking, power-loss durability, the migration UI call path, or production readiness.
+These tests validate a candidate inside this isolated Android harness. They do not prove that production Capacitor registration, Android persistence writers, Windows persistence, migration preview/confirmation, or final app entry points are wired. `integrationEnabled` remains false; no migration is enabled or performed.

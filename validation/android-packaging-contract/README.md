@@ -1,21 +1,19 @@
-# Android packaging contract audit
+# MainActivity generation audit
 
-This directory contains a compact, pinned audit record for the private application branch
-`feature/daily-report-backup-gate-contract-2026-12-13`. It intentionally stores only short evidence excerpts and Git blob
-SHAs; it does not copy private application source into this public validation repository.
+This test executes the captured JavaScript expression that constructs `generatedMainActivity`
+and the exact write-guard snippet from the private `post-sync.js` source blob recorded in
+`main-activity-generation-evidence.json`.
 
 Run:
 
 ```sh
-node --test validation/android-packaging-contract/android-packaging-contract.test.cjs
+node --test validation/android-packaging-contract/main-activity-generation.test.cjs
 ```
 
-The test protects the recorded audit conclusions:
-- `prepare-www` injects `android-bridge.js` and Capacitor uses `www`.
-- `post-sync.js` registers the backup plugin but does not mention/register the native lock plugin.
-- the inspected Android and Windows workflows do not cover the current private feature branch.
+It verifies the generated package/class, exact registered plugin list and order, current absence
+of the native migration lock plugin, and the guard behavior for vanilla, already-generated,
+and customized MainActivity files.
 
-This is a pinned source-audit snapshot, not a live read of the private repository and not proof
-that an APK was built or that runtime integration works. Refresh the excerpts and blob SHAs
-after any source change. A passing test means the recorded evidence is internally consistent;
-it does not mean the missing lock integration has been implemented.
+Scope limitation: this is a source-pinned extraction test, not execution of the entire private
+`post-sync.js`, not a Capacitor sync, and not an APK build. Refresh the snapshot and source blob
+SHA after any private source change. A passing test confirms the captured generator contract only.

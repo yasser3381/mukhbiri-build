@@ -3491,3 +3491,25 @@
 - نجحت أيضاً فحوص syntax وملفات transaction في النظامين. لا حاجة لإعادة Run 137.
 - رأس الفرع بعد إصلاح الاختبار: `fb57e79222beee9cf9e5503dbd68bad3dc9233d6`.
 - يظل هذا إثباتاً لاختبار audit snapshots فقط؛ لا يثبت بناء APK من الفرع الخاص ولا يزيل فجوة lock plugin أو lockProvider أو migration wiring.
+
+
+## القسم 265 — تنفيذ قالب MainActivity وحارس الكتابة في اختبار معزول (16 ديسمبر 2026)
+
+### 265.1 مصدر القالب
+- أُعيد جلب `post-sync.js` من الفرع الخاص `feature/daily-report-backup-gate-contract-2026-12-13`.
+- SHA المصدر: `3e094086028b122baf2b786d9ea2f69f8c68d038`.
+- القالب الفعلي يبني `generatedMainActivity` ويسجل 11 إضافة: Print وUpdate وGmail وSecureStore وDocumentShare وOwnerAuth وOwnerIdentity وOwnerData وMigrationBackup وRootRecovery وLANSync.
+- القالب لا يسجل `MukhbiriMigrationBackupLockPlugin`.
+- الحارس يسمح باستبدال MainActivity vanilla فقط، أو يترك الملف إذا كان مطابقاً تماماً للقالب؛ أما التخصيص غير المطابق فيوقف التجهيز قبل الكتابة.
+
+### 265.2 اختبار القالب
+- أُضيف `main-activity-generation-evidence.json` ويحفظ تعبير JavaScript الفعلي الذي يبني MainActivity ومقطع الحارس من المصدر المثبت، مع SHA ومواضع الأسطر.
+- أُضيف `main-activity-generation.test.cjs` وينفذ التعبير والمقطع في VM مع package تجريبي وملف نظام وهمي معزول.
+- الاختبارات تغطي package/class الناتج، مجموعة الإضافات وترتيب التسجيل قبل `super.onCreate`، غياب lock plugin، استبدال MainActivity vanilla، عدم إعادة كتابة الملف المطابق، ورفض التخصيص مع إثبات عدم الكتابة.
+- أُضيف تشغيل الاختبار إلى workflow على Ubuntu وWindows.
+
+### 265.3 حدود الإثبات
+- هذا اختبار مقتطفات مصدر مثبتة، وليس تشغيل كامل `post-sync.js`، ولا Capacitor sync، ولا بناء APK.
+- لا يغيّر المستودع الخاص ولا يولّد/يسجل lock plugin. النتيجة الحالية تبقي غياب تسجيل القفل ظاهراً كمانع تكامل.
+- بعد التحقق من CI، الخطوة التالية هي اختبار post-sync كامل داخل sandbox harness قابل لإعادة إنتاجه، مع ملفات Android وهمية وبدون مفاتيح توقيع أو أسرار أو تشغيل بناء Release.
+

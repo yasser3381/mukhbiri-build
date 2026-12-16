@@ -1,0 +1,27 @@
+{
+  "source": {
+    "repository": "yasser3381/mukhbiri",
+    "ref": "feature/daily-report-backup-gate-contract-2026-12-13",
+    "path": "post-sync.js",
+    "gitBlobSha": "3e094086028b122baf2b786d9ea2f69f8c68d038",
+    "generatorLines": "102-125",
+    "guardLines": "132-141",
+    "capturedAt": "2026-12-16"
+  },
+  "generatedMainActivityExpression": "const generatedMainActivity =\n      'package ' + pkg + ';\\n\\n'\n      + 'import android.os.Build;\\nimport android.os.Bundle;\\nimport android.app.NotificationChannel;\\nimport android.app.NotificationManager;\\nimport android.content.Context;\\nimport android.media.AudioAttributes;\\nimport android.media.RingtoneManager;\\nimport com.getcapacitor.BridgeActivity;\\n\\n'\n      + 'public class MainActivity extends BridgeActivity {\\n'\n      + '    private void createMukhbiriNotificationChannel() {\\n'\n      + '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\\n'\n      + '            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);\\n'\n      + '            if (manager != null) {\\n'\n      + '                NotificationChannel channel = new NotificationChannel(\"mukhbiri_requests_sound_v1\", \"طلبات الأساتذة\", NotificationManager.IMPORTANCE_HIGH);\\n'\n      + '                channel.setDescription(\"تنبيهات الطلبات الجديدة من الأساتذة\");\\n'\n      + '                channel.enableVibration(true);\\n'\n      + '                channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());\\n'\n      + '                manager.createNotificationChannel(channel);\\n'\n      + '            }\\n'\n      + '        }\\n'\n      + '    }\\n'\n      + '    @Override\\n    public void onCreate(Bundle savedInstanceState) {\\n'\n      + '        registerPlugin(PrintPlugin.class);\\n        registerPlugin(UpdatePlugin.class);\\n        registerPlugin(GmailAuthPlugin.class);\\n        registerPlugin(MukhbiriSecureStorePlugin.class);\\n        registerPlugin(DocumentSharePlugin.class);\\n        registerPlugin(MukhbiriOwnerAuthPlugin.class);\\n        registerPlugin(MukhbiriOwnerIdentityPlugin.class);\\n        registerPlugin(MukhbiriOwnerDataPlugin.class);\\n        registerPlugin(MukhbiriMigrationBackupPlugin.class);\\n'\n      + '        registerPlugin(MukhbiriRootRecoveryPlugin.class);\\n        registerPlugin(MukhbiriLanSyncPlugin.class);\\n'\n      + '        super.onCreate(savedInstanceState);\\n        createMukhbiriNotificationChannel();\\n    }\\n'\n      + '    private void defaultBackPressed() { super.onBackPressed(); }\\n'\n      + '    @Override\\n    @SuppressWarnings(\"deprecation\")\\n    public void onBackPressed() {\\n'\n      + '        if (getBridge() != null && getBridge().getWebView() != null) {\\n'\n      + '            getBridge().getWebView().evaluateJavascript(\"(function(){try{return !!(window.__mukhbiriHandleNativeBack && window.__mukhbiriHandleNativeBack());}catch(e){return false;}})()\", value -> {\\n'\n      + '                if (!\"true\".equals(value)) defaultBackPressed();\\n'\n      + '            });\\n'\n      + '            return;\\n'\n      + '        }\\n'\n      + '        super.onBackPressed();\\n'\n      + '    }\\n}\\n';",
+  "mainActivityWriteGuard": "const vanillaMainActivity = currentMainActivity\n      .replace(/^\\s*package\\s+[\\w.]+;\\s*/, '')\n      .replace(/^\\s*import\\s+[^;]+;\\s*/gm, '')\n      .trim();\n    const isVanillaMainActivity = /^public class MainActivity extends BridgeActivity\\s*\\{\\s*\\}$/.test(vanillaMainActivity);\n    if (!isVanillaMainActivity && currentMainActivity !== generatedMainActivity) {\n      throw new Error('توقف التجهيز: MainActivity.java يحتوي تخصيصات غير مطابقة للقالب المعروف؛ لم نستبدله.');\n    }\n    if (currentMainActivity !== generatedMainActivity) fs.writeFileSync(mainFile, generatedMainActivity);",
+  "registrationExpectation": [
+    "PrintPlugin",
+    "UpdatePlugin",
+    "GmailAuthPlugin",
+    "MukhbiriSecureStorePlugin",
+    "DocumentSharePlugin",
+    "MukhbiriOwnerAuthPlugin",
+    "MukhbiriOwnerIdentityPlugin",
+    "MukhbiriOwnerDataPlugin",
+    "MukhbiriMigrationBackupPlugin",
+    "MukhbiriRootRecoveryPlugin",
+    "MukhbiriLanSyncPlugin"
+  ],
+  "limitations": "The test executes the exact captured template expression and guard snippets from the pinned private post-sync.js blob. It does not execute the complete private post-sync script or build an APK."
+}

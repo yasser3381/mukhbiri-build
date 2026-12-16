@@ -3587,3 +3587,27 @@
 - مجموعة اختبارات المشروع: Windows 189/189؛ Ubuntu 182 ناجحاً و0 فشل و7 متخطاة لأنها Windows-only.
 - لا حاجة لإعادة هذه الاختبارات على commit نفسه.
 - هذا لا يمثل Capacitor sync حقيقياً أو APK build؛ بقيت الاختبارات source-pinned expressions كما هو موضح في حدودها.
+
+
+## القسم 268 — نتيجة تشخيص Hard Link على Android API 28 و35 (16 ديسمبر 2026)
+
+### 268.1 التشغيل والأدلة
+- commit التشخيص: `c7b0a35f5e231882b6fcfe682465b64326e877c5`، رسالة commit: `Fix emulator diagnostic working directory execution`.
+- GitHub Actions: https://github.com/yasser3381/mukhbiri-build/actions/runs/49841295642
+- workflow: `Android app-private hard-link capability diagnostic`، التشغيل رقم 5، انتهى `success` لأن مهمة التشخيص اكتملت؛ لا تعني حالة workflow الناجحة أن hard link نفسه نجح.
+- Android API 35: اختبار instrumentation واحد اكتمل، ثم سجل Logcat: `HARDLINK_DIAG result=FAIL errno=13 message=link failed: EACCES (Permission denied)`.
+- Android API 28: اختبار instrumentation واحد اكتمل، والنتيجة نفسها: `EACCES (Permission denied)`.
+- في كلا المحاكيين أظهر السجل أن UID للمجلد وملف المصدر متطابق، وأن المجلد بوضع خاص بالتطبيق (`40700`) والملف `100600`. لذلك لا يكفي تطابق UID وصلاحيات المجلد لتمرير عملية hard link في بيئتي الاختبار.
+- تم فحص خطوات الوظيفتين وسجلاتهما؛ كلاهما أنهى `connectedDebugAndroidTest` و`BUILD SUCCESSFUL`، مع نجاح اختبار التشخيص في استخراج النتيجة الفعلية.
+
+### 268.2 الاستنتاج وحدود الإثبات
+- Hard Link غير قابل للاعتماد عليه في مسار app-private الذي اختُبر على Android API 28 و35؛ نرفض جعله شرطاً لازماً لنشر النسخة الاحتياطية.
+- هذا لا يثبت أن كل أجهزة Android أو كل أنظمة الملفات ترفض hard links، ولا يثبت فشل بروتوكول النسخ الاحتياطي الحالي. إنه دليل محدد على رفض `link()` في هذين المحاكيين.
+- لا يجوز تفسير `BUILD SUCCESSFUL` على أنه نجاح hard link؛ نتيجة العملية نفسها هي `EACCES`.
+- لا تغيير في التطبيق الخاص أو الإنتاجي، ولا في صيغة النسخة الاحتياطية، ولا في مسار الترحيل، ولا في `integrationEnabled`.
+
+### 268.3 نقطة الاستئناف
+1. لا تعِد تشغيل Run 5 أو اختبارات API 28/35 على commit نفسه؛ النتيجة مسجلة ومكتملة.
+2. تابع من رأس الفرع الحالي بعد Run 141، وليس من commit التشخيص الأقدم. آخر رأس للفرع عند الفحص: `c189e124c55efa73692d2f54490b88edd068a128`.
+3. قيّم مساراً لا يعتمد على hard links، مع الحفاظ على النشر الذري وعدم الاستبدال والتحقق من البايتات ومزامنة الملف/المجلد وإدارة الأخطاء. يجب أن يكون أي بديل مرشحاً معزولاً واختبارياً أولاً، لا تغييراً مباشراً في التطبيق الخاص.
+4. بوابة التكامل ما زالت مغلقة: تسجيل lock plugin، وربطه بعمليات persistence، وإثبات تسلسل backup ثم verify ثم migration ما زالت أعمالاً معلقة. لا تفعّل الترحيل أو تنشر APK قبل اكتمالها.

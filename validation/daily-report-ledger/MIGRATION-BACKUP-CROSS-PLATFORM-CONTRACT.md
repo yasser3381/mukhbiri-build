@@ -115,3 +115,16 @@ GitHub Actions [Run 49777402255](https://github.com/yasser3381/mukhbiri-build/ac
 - Ubuntu job: 176 pass, 0 fail, 5 Windows-only tests skipped.
 
 The process-level writes are sequential, not simultaneous. Simultaneous acquisition is still covered at the OS lock-helper level, where a second holder is rejected while the first holds the file handle. A blocking wait/retry policy for persistence callers remains to be designed and tested. This still does not test two full Electron application processes, production storage wiring, Android, or crash recovery across every journal/snapshot commit boundary.
+
+
+## Windows lock wait policy and concurrent cross-process import
+
+The Windows lock candidate now accepts a bounded waitTimeoutMs (0 to 120000 ms). The PowerShell/.NET helper retries only Windows sharing/lock violations (Win32 32/33) at 25 ms intervals; all other errors remain fail-closed. The default remains fail-fast; the persistence integration adapter opts into a 30-second wait. A dedicated Windows test confirms a waiting owner acquires after the current owner releases the handle.
+
+Added a stronger concurrent integration test: two separate Node processes import distinct, independently generated journal envelopes at the same time into one real file-backed journal/snapshot pair under the same Windows OS lock. The lock serializes the imports; the second process refreshes durable journal/snapshot state after acquiring the lock; a third process reopens and confirms both records survived.
+
+GitHub Actions [Run 49778278675](https://github.com/yasser3381/mukhbiri-build/actions/runs/49778278675) passed:
+- Windows: 183 tests, 183 pass, 0 fail, 0 skipped. Includes the wait/release and concurrent separate-process import tests.
+- Ubuntu: 176 pass, 0 fail, 7 Windows-only tests skipped.
+
+This still validates only the isolated harness candidate. It does not prove production app integration, Android lock implementation, process-kill recovery at every journal/snapshot boundary, or atomic commit coupling generation/fence with the journal and snapshot. The wait timeout and polling policy also need review against real application shutdown and responsiveness requirements.

@@ -84,3 +84,23 @@ test('Windows lock rejects a symlink or reparse-point lock file', windowsOnly, a
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('Windows lock provider waits for the current owner and acquires after release', windowsOnly, async () => {
+  const directory = makeDirectory();
+  const lockPath = path.join(directory, 'migration.lock');
+  let first;
+  let second;
+  try {
+    first = await acquireWindowsExclusiveFileLock({ lockPath });
+    const waiting = acquireWindowsExclusiveFileLock({ lockPath, waitTimeoutMs: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await first.close();
+    second = await waiting;
+    await second.assertCurrent();
+  } finally {
+    if (second) await second.close();
+    if (first) await first.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

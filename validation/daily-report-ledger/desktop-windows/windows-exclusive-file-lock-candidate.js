@@ -16,7 +16,7 @@ function getPowerShellPath() {
   return path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 }
 
-function buildScript(lockPath) {
+function buildScript(lockPath, waitTimeoutMs) {
   const encodedPath = Buffer.from(lockPath, 'utf8').toString('base64');
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -25,6 +25,8 @@ function buildScript(lockPath) {
     'using System;',
     'using System.ComponentModel;',
     'using System.Runtime.InteropServices;',
+    'using System.Diagnostics;',
+    'using System.Threading;',
     'public static class MukhbiriWindowsExclusiveFileLock {',
     '  [StructLayout(LayoutKind.Sequential)]',
     '  private struct BY_HANDLE_FILE_INFORMATION {',
@@ -52,14 +54,21 @@ function buildScript(lockPath) {
     '  private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;',
     '  private const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;',
     '  private const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;',
-    '  public static IntPtr Acquire(string name) {',
-    '    IntPtr h = CreateFile(name, GENERIC_READ | GENERIC_WRITE, 0, IntPtr.Zero, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);',
-    '    if (h == new IntPtr(-1) || h == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());',
-    '    BY_HANDLE_FILE_INFORMATION info;',
-    '    if (!GetFileInformationByHandle(h, out info)) { int e = Marshal.GetLastWin32Error(); CloseHandle(h); throw new Win32Exception(e); }',
-    '    if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) { CloseHandle(h); throw new InvalidOperationException("Lock path must be a regular non-reparse file."); }',
-    '    return h;',
-    '  }',
+    '  public static IntPtr Acquire(string name, int waitTimeoutMs) {',
+    '    Stopwatch elapsed = Stopwatch.StartNew();',
+    '    while (true) {',
+    '      IntPtr h = CreateFile(name, GENERIC_READ | GENERIC_WRITE, 0, IntPtr.Zero, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);',
+    '      if (h != new IntPtr(-1) && h != IntPtr.Zero) {',
+    '        BY_HANDLE_FILE_INFORMATION info;',
+    '        if (!GetFileInformationByHandle(h, out info)) { int e = Marshal.GetLastWin32Error(); CloseHandle(h); throw new Win32Exception(e); }',
+    '        if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) { CloseHandle(h); throw new InvalidOperationException("Lock path must be a regular non-reparse file."); }',
+    '        return h;',
+    '      }',
+    '      int error = Marshal.GetLastWin32Error();',
+    '      if ((error != 32 && error != 33) || waitTimeoutMs <= 0 || elapsed.ElapsedMilliseconds >= waitTimeoutMs) throw new Win32Exception(error);',
+    '      Thread.Sleep(25);',
+    '    }',
+    '  }'
     '  public static string Identity(IntPtr h) {',
     '    BY_HANDLE_FILE_INFORMATION info;',
     '    if (!GetFileInformationByHandle(h, out info)) throw new Win32Exception(Marshal.GetLastWin32Error());',
@@ -69,7 +78,7 @@ function buildScript(lockPath) {
     '}',
     "'@",
     'try {',
-    '  $handle = [MukhbiriWindowsExclusiveFileLock]::Acquire($lockPath)',
+    '  $handle = [MukhbiriWindowsExclusiveFileLock]::Acquire($lockPath, ' + waitTimeoutMs + ')',
     '  $identity = [MukhbiriWindowsExclusiveFileLock]::Identity($handle)',
     "  [Console]::Out.WriteLine('LOCK_ACQUIRED|' + $identity)",
     '  [Console]::Out.Flush()',
@@ -116,7 +125,11 @@ async function acquireWindowsExclusiveFileLock(options = {}) {
     fail('WINDOWS_LOCK_PARENT_UNSAFE', 'The lock parent must be an existing real directory.');
   }
 
-  const script = buildScript(lockPath);
+  const waitTimeoutMs = options.waitTimeoutMs === undefined ? 0 : options.waitTimeoutMs;
+  if (!Number.isSafeInteger(waitTimeoutMs) || waitTimeoutMs < 0 || waitTimeoutMs > 120000) {
+    throw new TypeError('waitTimeoutMs must be an integer between 0 and 120000.');
+  }
+  const script = buildScript(lockPath, waitTimeoutMs);
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const child = spawn(options.powerShellPath || getPowerShellPath(), [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -139,7 +152,7 @@ async function acquireWindowsExclusiveFileLock(options = {}) {
       finish(Object.assign(new Error('Timed out while acquiring the Windows exclusive-file lock.'), {
         code: 'WINDOWS_LOCK_ACQUIRE_TIMEOUT', stderr: stderr.slice(-4000)
       }));
-    }, options.acquireTimeoutMs || 15000);
+    }, options.acquireTimeoutMs || Math.max(15000, waitTimeoutMs + 5000));
     timer.unref();
 
     child.stdout.on('data', chunk => {

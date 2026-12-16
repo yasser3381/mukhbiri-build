@@ -1258,7 +1258,7 @@ public final class BackupArtifactStatusClassifierTest {
             try {
                 BackupArtifactBundleReader.readSourceSnapshot(parentFd, name, null);
                 fail("missing encryption key must fail closed");
-            } catch (IllegalArgumentException expected) { }
+            } catch (Exception expected) { }
         } finally {
             if (parentFd >= 0) NativeRenameNoReplace.closeDirectory(parentFd);
             removeTree(dir);

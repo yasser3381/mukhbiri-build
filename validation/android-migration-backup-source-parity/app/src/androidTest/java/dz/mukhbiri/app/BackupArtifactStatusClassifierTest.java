@@ -417,6 +417,66 @@ public final class BackupArtifactStatusClassifierTest {
     }
 
     @Test
+    public void api24BundleClassifierRejectsIncompleteAndCorruptBundlesAndAcceptsVerifiedPayload() throws Exception {
+        File dir = newDirectory();
+        int rootFd = -1;
+        int bundleFd = -1;
+        byte[] plain = validEnvelopeBytes(OPERATION_ID);
+        byte[] payload = null;
+        byte[] marker = null;
+        String bundleName = "daily-report-migration-" + OPERATION_ID + ".bundle";
+        try {
+            payload = encrypt(OPERATION_ID, plain);
+            rootFd = NativeRenameNoReplace.openDirectory(dir);
+            assertTrue("open backup root", rootFd >= 0);
+
+            assertEquals(0, NativeRenameNoReplace.mkdirAt(rootFd, bundleName, 0700));
+            bundleFd = NativeRenameNoReplace.openDirectoryAt(rootFd, bundleName);
+            assertTrue("open incomplete bundle", bundleFd >= 0);
+            int[] payloadWrite = NativeRenameNoReplace.createAndSyncTracked(bundleFd, "payload.bin", payload);
+            assertEquals(0, payloadWrite[0]);
+            assertEquals(0, payloadWrite[1]);
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(bundleFd));
+            assertEquals(0, NativeRenameNoReplace.closeDirectory(bundleFd));
+            bundleFd = -1;
+            assertEquals("bundle without COMPLETE must require recovery",
+                BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                BackupArtifactStatusIntegration.classify(dir, true, TEST_KEY));
+
+            bundleFd = NativeRenameNoReplace.openDirectoryAt(rootFd, bundleName);
+            assertTrue(bundleFd >= 0);
+            marker = ExclusiveDirectoryBundleProtocolCandidate.createMarker(OPERATION_ID, payload);
+            int[] markerWrite = NativeRenameNoReplace.createAndSyncTracked(bundleFd, "COMPLETE", marker);
+            assertEquals(0, markerWrite[0]);
+            assertEquals(0, markerWrite[1]);
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(bundleFd));
+            assertEquals(0, NativeRenameNoReplace.syncDirectory(rootFd));
+            assertEquals(0, NativeRenameNoReplace.closeDirectory(bundleFd));
+            bundleFd = -1;
+
+            assertEquals("complete authenticated bundle must be restorable",
+                BackupArtifactStatusClassifier.State.BACKUPS_PRESENT,
+                BackupArtifactStatusIntegration.classify(dir, true, TEST_KEY));
+
+            File payloadFile = new File(new File(dir, bundleName), "payload.bin");
+            byte[] changed = payload.clone();
+            changed[changed.length - 1] ^= 0x01;
+            write(payloadFile.getParentFile(), "payload.bin", changed);
+            Arrays.fill(changed, (byte) 0);
+            assertEquals("payload changed after COMPLETE must require recovery",
+                BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED,
+                BackupArtifactStatusIntegration.classify(dir, true, TEST_KEY));
+        } finally {
+            if (bundleFd >= 0) NativeRenameNoReplace.closeDirectory(bundleFd);
+            if (rootFd >= 0) NativeRenameNoReplace.closeDirectory(rootFd);
+            if (plain != null) Arrays.fill(plain, (byte) 0);
+            if (payload != null) Arrays.fill(payload, (byte) 0);
+            if (marker != null) Arrays.fill(marker, (byte) 0);
+            removeTree(dir);
+        }
+    }
+
+    @Test
     public void pinnedDirectoryDescriptorIgnoresReplacementAtOriginalPath() throws Exception {
         File original = newDirectory();
         File moved = new File(original.getParentFile(), original.getName() + "-moved");

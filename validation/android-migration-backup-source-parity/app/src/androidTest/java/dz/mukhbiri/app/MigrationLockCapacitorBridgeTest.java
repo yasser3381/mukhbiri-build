@@ -62,6 +62,7 @@ public final class MigrationLockCapacitorBridgeTest {
 
             // Release must remain available even after the owner session expires.
             MukhbiriOwnerSession.lock();
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
             evaluate(instrumentation, webView,
                     "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
                     + "const r=await p.releaseLock({token:window.__migrationLockToken});"

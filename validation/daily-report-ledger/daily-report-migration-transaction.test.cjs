@@ -19,6 +19,7 @@ function fixture(overrides) {
   let current = true;
   let onBackup = null;
   let backupResult = null;
+  let backupLockContext = null;
   let failBackup = false;
   let failCommit = false;
   const options = overrides || {};
@@ -27,6 +28,7 @@ function fixture(overrides) {
     adaptLegacyState: options.adaptLegacyState || (() => ({ ok: true, state: { schemaVersion: 2, activities: [{ id: 'a' }] }, counts: { activities: 1 } })),
     backup: { async ensureVerified(input) {
       backupCalls++;
+      backupLockContext = input.lockContext;
       if (onBackup) await onBackup(input);
       if (failBackup) throw new Error('backup failed');
       return backupResult || { ok: true, operationId: input.operationId, sourceText: input.sourceText,
@@ -57,7 +59,8 @@ function fixture(overrides) {
     setBackupResult(value) { backupResult = value; },
     failBackup(value) { failBackup = value; },
     failCommit(value) { failCommit = value; },
-    calls: () => ({ backupCalls, commitCalls, lockCloses, fence })
+    calls: () => ({ backupCalls, commitCalls, lockCloses, fence }),
+    backupLockContext: () => backupLockContext
   };
 }
 
@@ -79,6 +82,8 @@ test('commit verifies backup, revalidates source under lock, then commits exactl
   assert.equal(result.ok, true);
   assert.equal(result.backupVerified, true);
   assert.equal(result.generation, 8);
+  assert.ok(f.backupLockContext(), 'backup must receive the exact lock handle held by the migration transaction');
+  await f.backupLockContext().assertCurrent();
   assert.deepEqual(f.calls(), { backupCalls: 1, commitCalls: 1, lockCloses: 1, fence: 1 });
   assert.equal(JSON.parse(f.snapshot().text).dailyReportLedger.schemaVersion, 2);
   await assert.rejects(f.protocol.commitPreview(preview, true), { code: 'MIGRATION_PREVIEW_INVALID' });

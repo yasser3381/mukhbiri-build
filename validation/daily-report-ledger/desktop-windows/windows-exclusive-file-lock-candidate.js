@@ -68,7 +68,7 @@ function buildScript(lockPath, waitTimeoutMs) {
     '      if ((error != 32 && error != 33) || waitTimeoutMs <= 0 || elapsed.ElapsedMilliseconds >= waitTimeoutMs) throw new Win32Exception(error);',
     '      Thread.Sleep(25);',
     '    }',
-    '  }'
+    '  }',
     '  public static string Identity(IntPtr h) {',
     '    BY_HANDLE_FILE_INFORMATION info;',
     '    if (!GetFileInformationByHandle(h, out info)) throw new Win32Exception(Marshal.GetLastWin32Error());',

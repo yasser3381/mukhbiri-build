@@ -6,7 +6,7 @@
   if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
   var P = C.Plugins || {};
   var LanSync = P.MukhbiriLanSync;
-  var OwnerAuth = P.MukhbiriOwnerAuth, OwnerIdentity = P.MukhbiriOwnerIdentity, OwnerData = P.MukhbiriOwnerData, MigrationBackup = P.MukhbiriMigrationBackup, SecureStore = P.MukhbiriSecureStore; var RootRecovery = P.MukhbiriRootRecovery;
+  var OwnerAuth = P.MukhbiriOwnerAuth, OwnerIdentity = P.MukhbiriOwnerIdentity, OwnerData = P.MukhbiriOwnerData, MigrationBackup = P.MukhbiriMigrationBackup, MigrationBackupLock = P.MukhbiriMigrationBackupLock, SecureStore = P.MukhbiriSecureStore; var RootRecovery = P.MukhbiriRootRecovery;
   var FS = P.Filesystem, Share = P.Share, LN = P.LocalNotifications, Http = P.CapacitorHttp, DocumentShare = P.MukhbiriDocumentShare;
 
   var NOTIF_CHANNEL = 'mukhbiri_requests_sound_v1';
@@ -1022,17 +1022,66 @@
     const result = await OwnerData.existsEncrypted({ fileType: fileType, fileId: fileId });
     return !!(result && result.exists === true);
   }
-  async function migrationBackupStatus() {
+  var migrationLockProvider = null;
+  function getMigrationLockProvider() {
+    if (migrationLockProvider) return migrationLockProvider;
+    var api = window.MukhbiriAndroidMigrationLockProvider;
+    if (!MigrationBackupLock || !api || typeof api.createAndroidMigrationLockProvider !== 'function') {
+      throw new Error('قفل Android المشترك لعمليات التخزين والنسخ الاحتياطي غير متاح.');
+    }
+    migrationLockProvider = api.createAndroidMigrationLockProvider(MigrationBackupLock);
+    return migrationLockProvider;
+  }
+  async function withMigrationLockToken(lockContext, operation) {
+    if (lockContext && typeof lockContext.getNativeToken === 'function'
+        && typeof lockContext.assertCurrent === 'function') {
+      await lockContext.assertCurrent();
+      var existingToken = lockContext.getNativeToken();
+      var existingResult = await operation(existingToken);
+      await lockContext.assertCurrent();
+      return existingResult;
+    }
+    var lock = await getMigrationLockProvider().acquire();
+    var primary = null;
+    try {
+      await lock.assertCurrent();
+      var result = await operation(lock.getNativeToken());
+      await lock.assertCurrent();
+      return result;
+    } catch (error) {
+      primary = error;
+      throw error;
+    } finally {
+      try { await lock.close(); }
+      catch (closeError) {
+        if (primary) primary.suppressed = (primary.suppressed || []).concat(closeError);
+        else {
+          var releaseError = new Error('تعذّر تحرير قفل عمليات التخزين والنسخ الاحتياطي بصورة سليمة.');
+          releaseError.code = 'PERSISTENCE_LOCK_CLOSE_FAILED';
+          releaseError.outcomeMayBeCommitted = true;
+          releaseError.cause = closeError;
+          throw releaseError;
+        }
+      }
+    }
+  }
+  async function migrationBackupStatus(lockContext) {
     if (!MigrationBackup || typeof MigrationBackup.status !== 'function') return { state: 'UNAVAILABLE', integrationEnabled: false };
-    return MigrationBackup.status();
+    return withMigrationLockToken(lockContext, function (lockToken) {
+      return MigrationBackup.status({ lockToken: lockToken });
+    });
   }
-  async function migrationBackupWrite(data) {
+  async function migrationBackupWrite(data, lockContext) {
     if (!MigrationBackup || typeof MigrationBackup.write !== 'function') throw new Error('مخزن نسخة الترحيل المشفرة غير متاح.');
-    return MigrationBackup.write({ data: data });
+    return withMigrationLockToken(lockContext, function (lockToken) {
+      return MigrationBackup.write({ data: data, lockToken: lockToken });
+    });
   }
-  async function migrationBackupRead(operationId) {
+  async function migrationBackupRead(operationId, lockContext) {
     if (!MigrationBackup || typeof MigrationBackup.read !== 'function') throw new Error('مخزن نسخة الترحيل المشفرة غير متاح.');
-    return MigrationBackup.read({ operationId: operationId });
+    return withMigrationLockToken(lockContext, function (lockToken) {
+      return MigrationBackup.read({ operationId: operationId, lockToken: lockToken });
+    });
   }
   function createLanSyncJournalStorage() {
     var adapter = window.MukhbiriLanSyncAndroidStorage;
@@ -1060,6 +1109,7 @@
       var journalApi = window.MukhbiriLanSyncV2Journal;
       var persistenceApi = window.MukhbiriLanSyncV2Persistence;
       var snapshotApi = window.MukhbiriLanSyncAndroidSnapshotStorage;
+      var lockProvider = getMigrationLockProvider();
       if (!journalApi || typeof journalApi.createJournalStore !== 'function'
           || !persistenceApi || typeof persistenceApi.createPersistence !== 'function'
           || !snapshotApi || typeof snapshotApi.createAndroidSnapshotStorage !== 'function') {
@@ -1077,6 +1127,7 @@
       var persistence = persistenceApi.createPersistence({
         journal: journal,
         snapshotStorage: snapshotStorage,
+        lockProvider: lockProvider,
         emptyState: emptyLanSyncState()
       });
       await persistence.ensureReady();

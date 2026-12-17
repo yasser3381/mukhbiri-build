@@ -4108,3 +4108,39 @@
 ### 284.4 الخطوة التالية
 - فحص قابلية تحميل Android entrypoint الكامل في WebView الاختباري، مع محاكاة دقيقة فقط للواجهات التي لا تخص نطاق التخزين، والتأكد من bootstrap والـ lock context عبر startup الحقيقي دون تجاوز OwnerData أو persistence.
 - قبل أي نقل إلى private، يلزم إثبات تسجيل lock plugin في MainActivity، وتمرير lock token في جميع عمليات OwnerData والنسخ الاحتياطي، وإغلاق مسارات الكتابة الخارجة عن facade. لا تغييرات في private أو release دون موافقة مستقلة.
+
+## Section 285 — تدقيق تحميل Android bridge في مضيف الاختبار (17 ديسمبر 2026)
+
+### 285.1 نتيجة التدقيق
+- مضيف Capacitor الحالي في `validation/android-migration-backup-source-parity/app/src/main/assets/public/index.html` يحمّل ledger/persistence/lock provider/recovery/bootstrap، لكنه لا يحمّل `android-bridge.js`.
+- اختبار `OwnerAuthIdentityCapacitorBridgeTest` يستدعي إضافتي `MukhbiriOwnerAuth` و`MukhbiriOwnerIdentity` مباشرة عبر Capacitor؛ لا يمر عبر facade الذي ينشئه `android-bridge.js`.
+- نسخة المصدر الخاص المحفوظة في `source-snapshots/android-bridge.js.snapshot` (blob SHA `2988b19f13ffb71cf501c056ccf96785d93864ee`) لا تحتوي حقن lock provider داخل `createPersistence`، ولا تمرير lockToken إلى OwnerData؛ كما أن `ensureLanSyncPersistence` يمرر journal/snapshot/emptyState فقط.
+- مرشح harness المنفصل `validation/daily-report-ledger/android-bridge.js` (blob SHA `8f25742722d67370945ef29d44141fca6d3a9b09`) يتضمن MigrationBackupLock و`getMigrationLockProvider()`، ويمرر lockToken إلى OwnerData status/read/write/exists، ويشترط lock context في IO الخاص بالمخازن.
+- هذا فرق جوهري بين المصدر الخاص والمرشح، ولا يجوز اعتبار المرشح تعديلاً في التطبيق الخاص أو دليلاً على أن المصدر الخاص قد اكتسب هذه الحماية.
+
+### 285.2 قرار الاختبار
+- لا نحمّل bridge الكامل في مضيف الاختبار قبل توفير واجهات Capacitor التي يعتمد عليها startup، وبالأخص Filesystem وSecureStore/واجهات التنظيف، والتحقق من تهيئة جلسة المالك بطريقة صحيحة وآمنة.
+- لا نستبدل Auth أو Identity أو OwnerData أو القفل الأصلي ببدائل وهمية لتجاوز فشل التكامل. أي shim مستقبلي يجب أن يقتصر على واجهات خارج نطاق الاختبار، وأن يكون معلناً ومحدوداً.
+- لا تغييرات في private repo أو بيانات المستخدم، ولا تفعيل migration؛ `integrationEnabled=false` يبقى كما هو.
+
+## Section 286 — نجاح اختبار Owner Auth وDevice Identity عبر Capacitor (17 ديسمبر 2026)
+
+### 286.1 المصادر والاختبار
+- أضيفت إلى harness نسختا المصدر الخاص الدقيقتان مع snapshots والتحقق من بصمات Git blob:
+  - `MukhbiriOwnerAuthPlugin.java`: `092720ef7e44dd749178d6ebbaca44baa543e04b`.
+  - `MukhbiriOwnerIdentityPlugin.java`: `27925c7b3c842d0369f3c8c3d3c18f256baf67c5`.
+- سُجلت الإضافتان في `MigrationLockBridgeTestActivity` المعزول، وأضيف `OwnerAuthIdentityCapacitorBridgeTest`.
+- الاختبار يتحقق من حالة auth نظيفة في APK الاختبار، وينشئ مالكاً محلياً ببيانات اختبار فقط، ويختبر touchSession، ثم ينشئ هوية Android عبر Keystore ويوقع challenge. لا يسجل مالكاً عالمياً؛ النتيجة المتوقعة تبقى `globalOwner=NOT_ASSERTED`.
+- `MukhbiriSecureStorePlugin` في المضيف ما زال compile-only stand-in لخطاف تنظيف الاتصالات؛ لم يُختبر تكامل SecureStore الأصلي.
+
+### 286.2 CI
+- التشغيل [50125227783](https://github.com/yasser3381/mukhbiri-build/actions/runs/50125227783) اكتمل `conclusion=success` على commit `74f9c54af980918bff1d17a71862221e2f84f919`.
+- فحص source snapshots أعاد `SOURCE_SNAPSHOT_PASS` وتضمن بصمتي OwnerAuth وOwnerIdentity أعلاه.
+- اختبار Owner Auth/Identity بدأ اختباراً واحداً وأنهاه بنجاح؛ اختبار Capacitor lock والنسخ الاحتياطي، directory lock، bundle writer/restore على API24/API35، وفحوص النشر المضمنة في workflow نجحت.
+- Android exact-source instrumentation أنهى 104 اختبارات دون إخفاق، مع اختبار توافق واحد skipped عمداً على API35؛ جميع خطوات job انتهت بنجاح وظهرت `BUILD SUCCESSFUL` في خطوات Gradle.
+
+### 286.3 الحدود والخطوة التالية
+- النتيجة تثبت تسجيل واستدعاء إضافتي Auth وIdentity الأصليتين في مضيف Capacitor معزول، ولا تثبت بعد تشغيل `android-bridge.js` أو مسار startup الكامل للتطبيق.
+- لم يُثبت بعد أن bridge الخاص يمرر قفل OS واحداً عبر OwnerData وjournal وsnapshot والنسخ الاحتياطي؛ تدقيق المصدر في Section285 يبين أن المصدر الخاص الحالي يفتقد ذلك الربط.
+- الخطوة التالية هي بناء اختبار WebView منفصل يحمل مرشح bridge ويختبر bootstrap تحت جلسة مالك اختبارية مع واجهات محدودة معلنة خارج نطاق التخزين، مع الإبقاء على Auth/Identity/OwnerData/Backup/Lock أصلية. إذا تعذر تحقيق شروط الجلسة أو واجهات Capacitor دون تزوير سلوك التخزين، يتوقف الاختبار عند هذا الحد وتوثق الفجوة بدلاً من تجاوزها.
+- لا تعديل في المستودع الخاص أو الإنتاج، ولا تفعيل للتكامل أو migration، ولا إصدار تطبيق Windows أو Android.

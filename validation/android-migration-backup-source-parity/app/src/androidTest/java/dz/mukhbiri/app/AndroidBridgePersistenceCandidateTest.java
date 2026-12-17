@@ -23,7 +23,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Exercises the isolated Android bridge candidate against the real registered auth, identity,
+/** Section 287 validation: the test opts into loading the candidate bridge only after local auth setup.
+ * Exercises the isolated Android bridge candidate against the real registered auth, identity,
  * OwnerData and native flock plugins. The legacy DATA namespace is intentionally read-only/empty. */
 @RunWith(AndroidJUnit4.class)
 public final class AndroidBridgePersistenceCandidateTest {

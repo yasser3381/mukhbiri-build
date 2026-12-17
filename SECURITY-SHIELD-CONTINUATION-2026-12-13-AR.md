@@ -3788,3 +3788,28 @@
 3. لا تعتمد renameat2 كحل وحيد لكل مستويات Android: الدليل الحالي يبين نجاحه على API28/API35 وعدم دعمه على API24. مسار bundle الحصري الذي اجتاز API24/API35 يظل مرشح التوافق القديم، ويحتاج قرار توحيد واضحاً قبل أي نقل.
 4. الخطوة التالية هي مراجعة مقارنة بروتوكول النشر الملفي مقابل bundle directory، وتحديد سياسة اختيار capability/fail-closed وتوحيد عقد الاستعادة والقفل، دون لمس المستودع الخاص. ثم تصميم اختبارات تكامل المصدر الحقيقي على API24/API28/API35 وWindows.
 5. لا تكشف bridge للمستخدم، ولا تربط migration، ولا تغيّر integrationEnabled=false حتى يثبت أن كل عمليات backup/read/restore/persistence تعمل داخل مجال قفل OS واحد وأن بوابة التأكيد وإعادة التحقق من generation متحققة.
+
+
+## القسم 274 — قرار معماري أولي لتوحيد بروتوكول Android بعد اختبار renameat2 (17 ديسمبر 2026)
+
+### 274.1 مقارنة التنفيذين المرشحين
+- Renameat2DurablePublisherCandidate ينشر ملف .mgbak ذرياً عبر renameat2(RENAME_NOREPLACE)، مع fsync للملف والدليل وread-back. اجتاز API28/API35، لكنه لا يعمل على API24 في الاختبار ويعتمد على caller يوفر القفل؛ واجهته الحالية تستقبل File وتفتح descriptor بنفسها، ولا تأخذ DirectoryFlockLockCandidate.
+- ExclusiveDirectoryBundleWriterCandidate ينشئ مجلد .bundle حصرياً عبر mkdirat تحت descriptor مثبت من DirectoryFlockLockCandidate، ويزامن الأب، ثم يكتب payload.bin وCOMPLETE حصرياً، ويزامن المجلد والأب، ويستعيد snapshot عبر القارئ المحمي بالقفل ويقارن bytes. اجتاز API24 وAPI35 واختبارات fault injection. المجلد الجزئي لا يصنف نسخة صالحة؛ يصنف recovery-required.
+- BackupArtifactBundleReader يستخدم القفل نفسه طوال القراءة ويعيد التحقق من هوية الدليل بعد القراءة. لكنه لا يكتب persistence، ويظل اعتماد التطبيق على استعمال overload المحمي بالقفل واجباً.
+
+### 274.2 التوصية الحالية
+- التوصية الأقوى لتقليل تفرع الكود هي اعتماد bundle directory كصيغة تخزين Android موحدة على API24+، بدلاً من مسارين مختلفين حسب مستوى API (renameat2 للحديث وbundle للقديم). السبب: bundle candidate اجتاز التوافق على API24 وAPI35، ويملك بالفعل writer/reader/marker/restore مع قفل directory flock، بينما renameat2 candidate وحده لا يثبت القفل المشترك ولا يحل API24.
+- لا يُعتمد هذا القرار في التطبيق بعد. قبل اعتماده في harness integration candidate يجب اختبار أن Capacitor plugin يمرر نفس lock token إلى writer وreader/status، وأن كل عمليات الكتابة/الاستعادة والتصنيف تستعمل descriptor والقفل نفسيهما، وأن التنافس بين عمليات plugin منفصلة لا يترك bundle صالحاً جزئياً أو يعيد نجاحاً زائفاً.
+- يجب إبقاء صيغة .mgbak قابلة للقراءة مؤقتاً إذا كانت هناك artifacts سابقة، مع classifier يميز .mgbak القديمة الصحيحة من .bundle الجديدة؛ لا حذف أو تحويل تلقائي للنسخ الموجودة. لا يوجد دليل حتى الآن على وجود نسخ مستخدمين فعلية، لكن التصميم لا يفترض خلوها.
+
+### 274.3 حدود لا تزال مانعة للتفعيل
+- الـ plugin المرشح في harness ما زال يستخدم Os.link في writeExclusiveDurable؛ لذا فشل EACCES في source parity لا يزال حقيقياً ولم يُعالج.
+- bundle writer/reader المرشحان ليسا موصولين بعد بمسار Capacitor plugin أو Android bridge الفعلي، ولا توجد برهنة أن جميع persistence writers تشارك OS lock نفسه.
+- لا تزال بوابة preview/explicit-confirm/revalidation/fencing مطلوبة قبل migration commit. لا يكفي نجاح backup/restore وحده.
+- لا يزال Windows يحتاج تكاملاً أصلياً موثقاً واختبارات OS-level في التطبيق، وليس فقط platform-neutral harness.
+
+### 274.4 الخطوة التالية
+1. في harness فقط: بناء تعديل integration candidate للـ Capacitor backup plugin ليستخدم ExclusiveDirectoryBundleWriterCandidate وBackupArtifactBundleReader مع lock token نفسه، دون تغيير source snapshot المحفوظ.
+2. إضافة اختبارات bridge end-to-end تغطي status/write/read تحت token واحد، ورفض كل method دون token، ورفض stale/released token، وفشل الإغلاق/الاستعادة دون إرجاع نجاح.
+3. إضافة اختبار تنافس بين عمليتي Capacitor مستقلتين على operationId نفسه، مع التأكد من أن عملية واحدة فقط تنجح وأن classifier يرفض أي bundle غير مكتملة.
+4. إبقاء migration غير موصول وintegrationEnabled=false؛ وبعد اجتياز التكامل المعزول فقط نراجع خطة نقل منفصلة للمصدر الخاص دون تنفيذها تلقائياً.

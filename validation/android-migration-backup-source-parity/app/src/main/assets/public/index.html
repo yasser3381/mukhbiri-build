@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Migration lock bridge test host</title>
+  <script>
+    window.__assetErrors = [];
+    window.addEventListener('error', function (event) {
+      window.__assetErrors.push(String(event.message || 'script error') + ' @ ' + String(event.filename || ''));
+    }, true);
+    window.addEventListener('unhandledrejection', function (event) {
+      window.__assetErrors.push('unhandled rejection: ' + String(event.reason));
+    });
+  </script>
 </head>
 <body>
   <main>Isolated migration lock bridge instrumentation host.</main>

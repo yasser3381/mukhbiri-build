@@ -298,7 +298,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                    const emptyState = {\n" +
                 "                      damageReports:[], materialRequests:[], emailContacts:[], supplyRequests:[],\n" +
                 "                      exitDocuments:[], loanDocuments:[], triFolds:[], customExperiments:[],\n" +
-                "                      dailyReports:[], inventory:{materials:{}}\n" +
+                "                      dailyReports:[], inventory:{materials:{}}, settings:{}, reference:{}\n" +
                 "                    };\n" +
                 "                    const persistence = window.MukhbiriLanSyncV2Persistence.createPersistence({\n" +
                 "                      journal, snapshotStorage, emptyState, lockProvider,\n" +

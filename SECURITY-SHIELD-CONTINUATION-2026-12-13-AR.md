@@ -3926,3 +3926,11 @@
 - عند كتابة هذا القسم كان تثبيت Android API 35 جارياً، ولم تبدأ بعد خطوة staging أو instrumentation. لا تسجل نتيجة نجاح حتى تكتمل اختبارات API24 وAPI35.
 - يلزم بعد نجاح هذا السيناريو اختبار جسر Android الفعلي مع adapters التخزين الأصلية، والتحقق من أن كل مسارات الكتابة خارج persistence facade لا تتجاوز قفل النظام.
 - `integrationEnabled=false`؛ لم يتم تشغيل migration أو تعديل المستودع الخاص.
+
+### 278.4 نتيجة التشغيل الأول وإصلاح توافق Java
+- اكتمل Run [50055069577](https://github.com/yasser3381/mukhbiri-build/actions/runs/50055069577) بالفشل عند خطوة تجميع Android instrumentation.
+- خطوات staging لوحدات persistence، والتحقق من source snapshots، وبناء Debug وRelease، وفحص أن native fault hooks غير موجودة في Release كلها نجحت.
+- سبب الفشل محدد في MigrationLockCapacitorBridgeTest.java: استخدام Java text block (""" ) غير مدعوم مع إعداد source compatibility = Java 8. لم يصل التشغيل إلى أي instrumentation؛ لذلك لا توجد نتيجة API24 أو API35 لهذا السيناريو.
+- أصلح ذلك في commit a6bdd2546ece75794eb86e5c28e2ff2d0e5ced6b بتحويل نص JavaScript إلى تجميع سلاسل Java 8، دون تغيير سلوك الاختبار أو رفع مستوى Java المطلوب للتطبيق.
+- بدأ التحقق الجديد على commit الإصلاح: Run [50060399781](https://github.com/yasser3381/mukhbiri-build/actions/runs/50060399781). حالته عند التوثيق: in_progress، وكان في إعداد Gradle؛ لم تُعلن أي نتيجة بعد.
+- لا تعديل على المستودع الخاص، ولا تفعيل لـ integrationEnabled أو migration.

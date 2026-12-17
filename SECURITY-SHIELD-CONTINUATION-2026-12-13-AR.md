@@ -3846,3 +3846,13 @@
 2. الاختبار الجديد للـ bridge مضبوط حالياً على API35 فقط؛ نحتاج إضافة/تشغيل نفس التكامل على API24 بعد تثبيت نجاح API35، لأن نجاح bundle writer المستقل على API24 لا يثبت وحده عمل plugin/bridge كاملاً هناك.
 3. اختبارات classifier API24/API35 واختبارات bundle writer API24/API35 لا تُعاد على commit نفسه إذا ثبت نجاحها؛ استخدم نتائج تشغيل الـ HEAD الجديد فقط عند تغيير الكود الذي تمسّه.
 4. لم يتغير المستودع الخاص أو source snapshot، ولم يُفعّل integrationEnabled أو migration، ولم يحدث نشر أو إصدار.
+
+
+### 275.5 توافق قراءة النسخ القديمة بعد إدخال bundle
+- أضيف مسار قراءة احتياطي للنسخ `.mgbak` السابقة إذا لم توجد `.bundle` بالمعرّف نفسه. القراءة تتم عبر `NativeRenameNoReplace.readFileAt()` من descriptor الدليل المثبت، ثم تحقق AES-GCM/envelope قبل إرجاع البيانات؛ لا يوجد FileInputStream أو فتح pathname للـ artifact.
+- إذا وجدت `.bundle`، فهي المصدر المفضل. فشل التحقق منها لا يؤدي إلى الرجوع إلى `.mgbak` بنفس operationId؛ هذا يمنع downgrade/fallback عند وجود bundle تالفة.
+- أضيف في Capacitor bridge test إنشاء artifact `.mgbak` قديم صالح باستخدام نفس Android Keystore key، ثم قراءته عبر JS plugin والتأكد من تطابق envelope.
+- commit مسار التوافق: `df828fa188155468dc1fb27f5ffa3e04f8d8ddee`.
+- commit اختبار قراءة `.mgbak` القديمة: `7bd3c7f3f907cc61e04ea8834d6eefb0e81cbeaf`.
+- تشغيل CI المرتبط بالـ HEAD: [Run 50026107463](https://github.com/yasser3381/mukhbiri-build/actions/runs/50026107463)؛ job `154211632183` بدأ، ولم تتوفر بعد نتيجة compile أو bridge instrumentation عند تسجيل هذه المذكرة.
+- يظل اختبار Capacitor bundle integration على API35 فقط في workflow الحالي؛ API24 bridge integration خطوة لازمة منفصلة بعد مراجعة نتيجة التشغيل الحالي.

@@ -4081,3 +4081,30 @@
 - كل المرشحات والاختبارات في مستودع التحقق العام. private repo بقي للقراءة فقط.
 - `integrationEnabled=false`، ولا migration invocation أو تعديل بيانات أو إصدار تطبيق.
 - نجاح Node/source contracts لا يثبت Android runtime؛ يلزم انتظار اختبار WebView bootstrap الجديد على Android API35، ثم مراجعة النتيجة قبل أي خطوة أخرى.
+
+
+## Section 284 — تشغيل وحدة الاسترداد الأصلية في Android WebView (17 ديسمبر 2026)
+
+### 284.1 إدخال وحدة الاسترداد الحقيقية
+- تم تحديد المصدر الخاص `data-recovery-core.js` في فرع `feature/daily-report-backup-gate-contract-2026-12-13` وحفظه في harness تحت `validation/daily-report-ledger/data-recovery-core.js`، مع snapshot مستقل وبصمة blob متحققة `5a7753abbb8584491fa0eadca0b85f39d46ff75f`.
+- WebView test يحمّل الوحدة الحقيقية قبل `lan-sync-v2-android-bootstrap.js` ويتحقق من وجود `MukhbiriDataRecovery.classify` و`parseState`، ثم يستدعي bootstrap الحقيقي فوق persistence ومحولات OwnerData المشفرة والقفل الأصلي المرشح.
+- أول تشغيل Android [50117404328](https://github.com/yasser3381/mukhbiri-build/actions/runs/50117404328) فشل في bootstrap برسالة `No valid application state is available for safe journal migration.` بعد أن اكتمل التجميع؛ لم يكن الفشل في إعداد SDK أو compile.
+
+### 284.2 تصحيح fixture وإعادة التحقق
+- تحليل الاختبار كشف أن `initialState` المشتق من `emptyState` كان يفتقد الحقلين `settings` و`reference` اللذين تتطلبهما وحدة الاسترداد الأصلية لقبول حالة التطبيق.
+- أضيف الحقلان إلى fixture الاختبار فقط؛ لم يتغير كود الاسترداد ولا عقد البيانات ولا أي مصدر خاص.
+- الإصلاح محفوظ في commit `9ca1f92a27a854bbce5b1b9cca39b3cb5ee991fb` على فرع `validation/daily-report-ledger-2026-12-11`.
+- تشغيل Android [50118658112](https://github.com/yasser3381/mukhbiri-build/actions/runs/50118658112) اكتمل `conclusion=success`.
+- Capacitor WebView bridge test: API35 `Finished 3 tests` وAPI24 `Finished 3 tests`، وكلاهما `BUILD SUCCESSFUL`.
+- Directory lock API35: `Finished 6 tests`; Bundle writer/restore: API24 وAPI35 `Finished 5 tests` لكل منهما؛ API24 compatibility marker test نجح مع `EXCLUSIVE_DIRECTORY_API24 PASS`.
+- Android API35 exact-source instrumentation: `Finished 103 tests` و`BUILD SUCCESSFUL`؛ تضمنت ثلاثة اختبارات skipped خاصة بتوافق API24، ولم تسجل إخفاقات. Debug/Release compile وsource snapshot verification نجحت.
+- تشخيص النشر على API28 وAPI35 أظهر مجدداً أن `Os.link` يفشل بـ `EACCES` في بيئة المحاكي هذه، بينما `renameat2` نجح مع الحفاظ على الهدف عند collision. هذا قيد في المسار القديم/بيئة المحاكي، ولا يُعمم على جميع أجهزة Android.
+
+### 284.3 حدود ما تثبته النتيجة
+- نجاح WebView يثبت استخدام وحدة الاسترداد الفعلية مع bootstrap الفعلي ومرشحات القفل/OwnerData داخل host اختباري معزول؛ لا يثبت بعد تشغيل entrypoint الكامل للتطبيق الخاص أو ربط كل مسارات الإنتاج.
+- مصدر private بقي للقراءة فقط. لا يوجد تعديل على تطبيق الإنتاج، ولا تفعيل migration، ولا كتابة بيانات مستخدم، ولا إصدار Windows/Android.
+- `integrationEnabled=false` يبقى كما هو. لا يجوز اعتبار نجاح harness تصريحاً بتفعيل التكامل.
+
+### 284.4 الخطوة التالية
+- فحص قابلية تحميل Android entrypoint الكامل في WebView الاختباري، مع محاكاة دقيقة فقط للواجهات التي لا تخص نطاق التخزين، والتأكد من bootstrap والـ lock context عبر startup الحقيقي دون تجاوز OwnerData أو persistence.
+- قبل أي نقل إلى private، يلزم إثبات تسجيل lock plugin في MainActivity، وتمرير lock token في جميع عمليات OwnerData والنسخ الاحتياطي، وإغلاق مسارات الكتابة الخارجة عن facade. لا تغييرات في private أو release دون موافقة مستقلة.

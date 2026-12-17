@@ -81,6 +81,98 @@ public final class ExclusiveDirectoryBundleWriterCandidateTest {
         file.delete();
     }
 
+    
+    private static final class FaultingIo implements ExclusiveDirectoryBundleWriterCandidate.BundleWriterIo {
+        final String failAt;
+        final boolean failClose;
+        int syncCalls;
+        FaultingIo(String failAt, boolean failClose) { this.failAt = failAt; this.failClose = failClose; }
+        @Override public int mkdirAt(int fd, String name, int mode) { return NativeRenameNoReplace.mkdirAt(fd, name, mode); }
+        @Override public int syncDirectory(int fd) {
+            int call = syncCalls++;
+            if ("parent-sync-create".equals(failAt) && call == 0) return 5;
+            if ("bundle-sync".equals(failAt) && call == 1) return 5;
+            if ("parent-sync-complete".equals(failAt) && call == 2) return 5;
+            return NativeRenameNoReplace.syncDirectory(fd);
+        }
+        @Override public int openDirectoryAt(int fd, String name) { return NativeRenameNoReplace.openDirectoryAt(fd, name); }
+        @Override public int[] createAndSyncTracked(int fd, String name, byte[] bytes) {
+            if (("payload-create".equals(failAt) && "payload.bin".equals(name))
+                    || ("marker-create".equals(failAt) && "COMPLETE".equals(name))) return new int[] {5, 0, 0};
+            return NativeRenameNoReplace.createAndSyncTracked(fd, name, bytes);
+        }
+        @Override public int closeDirectory(int fd) {
+            int result = NativeRenameNoReplace.closeDirectory(fd);
+            return failClose ? 5 : result;
+        }
+        @Override public byte[] readSourceSnapshot(DirectoryFlockLockCandidate lock, String name,
+                                                    javax.crypto.SecretKey key) throws java.io.IOException {
+            if ("readback".equals(failAt)) throw new java.io.IOException("injected read-back failure");
+            return BackupArtifactBundleReader.readSourceSnapshot(lock, name, key);
+        }
+    }
+
+    private static void assertWriterFailureLeavesExpectedState(String stage,
+            BackupArtifactStatusClassifier.State expectedState, boolean closeFailure) throws Exception {
+        String operationId = UUID.randomUUID().toString().replace("-", "");
+        String sourceText = "{\\"settings\\":{},\\"reference\\":{},\\"records\\":[1]}";
+        byte[] expected = sourceText.getBytes(StandardCharsets.UTF_8);
+        byte[] plain = envelope(operationId, sourceText);
+        byte[] stored = encrypt(operationId, plain);
+        File base = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(),
+            "bundle-writer-fault-" + UUID.randomUUID());
+        File backupDirectory = new File(base, "mukhbiri-migration-backups");
+        assertTrue(base.mkdir());
+        assertTrue(backupDirectory.mkdir());
+        try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(backupDirectory)) {
+            try {
+                ExclusiveDirectoryBundleWriterCandidate.writeVerified(
+                    lock, operationId, stored, expected, KEY, new FaultingIo(stage, closeFailure));
+                fail("injected " + stage + " must prevent writer success");
+            } catch (java.io.IOException expectedFailure) {
+                if ("readback".equals(stage)) assertTrue(expectedFailure.getMessage().contains("read-back"));
+                if ("marker-create".equals(stage) || "payload-create".equals(stage))
+                    assertTrue(expectedFailure.getMessage().contains("durable create failed"));
+                if ("parent-sync-create".equals(stage))
+                    assertTrue(expectedFailure.getMessage().contains("sync backup parent"));
+                if (closeFailure) {
+                    assertEquals(1, expectedFailure.getSuppressed().length);
+                    assertTrue(expectedFailure.getSuppressed()[0].getMessage().contains("close"));
+                }
+            }
+            assertEquals(expectedState,
+                BackupArtifactStatusClassifier.classifyPinned(backupDirectory, true, KEY));
+        } finally {
+            Arrays.fill(expected, (byte) 0);
+            Arrays.fill(plain, (byte) 0);
+            Arrays.fill(stored, (byte) 0);
+            removeTree(base);
+        }
+    }
+
+    @Test
+    public void writerLeavesRecoveryRequiredForParentPayloadAndMarkerFailures() throws Exception {
+        assertWriterFailureLeavesExpectedState("parent-sync-create", BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED, false);
+        assertWriterFailureLeavesExpectedState("payload-create", BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED, false);
+        assertWriterFailureLeavesExpectedState("marker-create", BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED, false);
+    }
+
+    @Test
+    public void writerPreservesPrimaryErrorWhenCloseAlsoFails() throws Exception {
+        assertWriterFailureLeavesExpectedState("marker-create", BackupArtifactStatusClassifier.State.RECOVERY_REQUIRED, true);
+    }
+
+    @Test
+    public void writerNeverReportsSuccessAfterReadbackFailure() throws Exception {
+        assertWriterFailureLeavesExpectedState("readback", BackupArtifactStatusClassifier.State.BACKUPS_PRESENT, false);
+    }
+
+    @Test
+    public void writerNeverReportsSuccessAfterDirectorySyncFailures() throws Exception {
+        assertWriterFailureLeavesExpectedState("bundle-sync", BackupArtifactStatusClassifier.State.BACKUPS_PRESENT, false);
+        assertWriterFailureLeavesExpectedState("parent-sync-complete", BackupArtifactStatusClassifier.State.BACKUPS_PRESENT, false);
+    }
+
     @Test
     public void writesDurableBundleAndRestoresExactSourceWithoutReplacingCollision() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");

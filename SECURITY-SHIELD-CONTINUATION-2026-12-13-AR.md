@@ -4321,3 +4321,26 @@
 - لم أضف اختباراً يمرر هذا السلوك باعتباره مقبولاً، ولم أغيّر plugin أو طريقة التخزين قبل تحديد العقد الصحيح؛ لا ينبغي أن ينجح استبدال مجلد OwnerData بصمت تحت قفل النسخ.
 - الاختبار الجديد المطلوب يجب أن يستبدل مجلد OwnerData أثناء الاحتفاظ بالقفل، ثم يثبت أن `status/read/write/exists` ترفض inode غير المطابق ولا تقرأ أو تنشئ بيانات في المجلد البديل. ويجب أن يغطي أيضاً حالة إنشاء مجلد OwnerData لأول مرة تحت القفل.
 - تبقى جميع التعديلات في harness العام. لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا إصدار.
+
+## Section 295 — مراجعة إمكانات JNI وحدود نقل OwnerData إلى descriptor-relative IO (18 ديسمبر 2026)
+
+### 295.1 الإمكانات المتاحة فعلياً
+- تمت مراجعة `NativeRenameNoReplace.java` و`native_rename_no_replace.c` في harness.
+- JNI يوفر بالفعل `mkdirat`, `openat` مع `O_DIRECTORY|O_NOFOLLOW`, `readFileAt`, `listDirectory`, `unlinkAt`, و`syncDirectory` على directory FD مثبت. كما يوفر `isDirectoryAtCurrent` للتحقق من أن اسم child ما زال يشير إلى inode المفتوح.
+- هذه الأدوات تكفي لبناء facade يثبت مجلد OwnerData الشقيق نسبة إلى parent FD الذي يمسكه القفل، ويمنع الاعتماد على إعادة حل مسار مطلق لكل عملية.
+
+### 295.2 سبب عدم إجراء تحويل سطحي
+- `MukhbiriOwnerDataLockCandidatePlugin` الحالي يستعمل `AtomicFile` و`File` paths لكتابة journal/snapshot، بما في ذلك `.bak` recovery semantics.
+- JNI الحالي يوفر `renameat2(RENAME_NOREPLACE)` فقط، وليس عملية atomic replace descriptor-relative مطابقة لدلالات `AtomicFile`، ولا يوجد حالياً عقد واضح لمزامنة parent بعد كل rename/cleanup مع الحفاظ على استعادة `.bak`.
+- لذلك استبدال `File` بـ `openat` جزئياً أو إضافة فحص inode قبل/بعد عمليات `AtomicFile` لا يغلق TOCTOU بين الفحص وفتح المسار. ولم أضف هذا النوع من الإصلاح الشكلي.
+
+### 295.3 التصميم المطلوب قبل التنفيذ
+- إضافة كائن `PinnedOwnerDataDirectoryCandidate` يحتفظ بـ directory FD لمجلد `mukhbiri-owner-secure-stage` المفتوح نسبة إلى parent FD نفسه الذي يمسك flock، مع التحقق من هوية الاسم قبل وبعد العمليات.
+- تحديد بروتوكول atomic replace descriptor-relative صريح: أسماء مؤقتة حصرية، كتابة كاملة، fsync للملف، نشر ذري باستبدال مضبوط، fsync للمجلد، قراءة تحقق، وتنظيف/استعادة لا تمس ملفاً غير متوقع. يجب أن يحافظ البروتوكول على recovery contract الحالي للـ `.bak` أو يقدم تنسيقاً جديداً بإصدار واضح واختبارات ترحيل مستقلة.
+- تمرير الكائن المثبت عبر `MukhbiriOwnerDataLockCandidatePlugin` لكل `status/write/exists/read`، وعدم السماح بمسار pathname بديل. عند فقد الهوية أو القفل يجب إرجاع خطأ fail-closed مع الاحتفاظ بالملفات الموجودة.
+- اختبارات مطلوبة: استبدال مجلد OwnerData قبل العملية وأثناءها، إنشاء المجلد أول مرة، symlink في كل مستوى، crash بين كتابة المؤقت والنشر وبعده، فشل fsync/close، وعمليتان مستقلتان على نفس parent.
+
+### 295.4 القرار
+- لا تعديل كود ولا تشغيل CI في هذه المتابعة؛ لأن تنفيذ الكتابة الذرية descriptor-relative يتطلب توسيع JNI وعقد الاستعادة معاً، وليس مجرد إضافة فحص inode.
+- Section294 تبقى فجوة مفتوحة. المرشح لا يعتبر جاهزاً للنقل إلى التطبيق الخاص، ولا يثبت هذا العمل سلامة تكامل الإنتاج.
+- لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار.

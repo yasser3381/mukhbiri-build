@@ -4276,3 +4276,30 @@
 - آخر commit كود: `b751c739255db0cc876943bdab7b804240101747`.
 - آخر commit مذكرة: سيُثبت في سجل GitHub بعد حفظ هذا القسم.
 - الخطوة التالية: مواصلة اختبار حدود القفل عبر عمليات Android منفصلة/تزامن حقيقي ورفض stale-token بعد انتهاء lease، ثم تدقيق تغطية كل direct native IO بما فيها تهيئة المفاتيح وتعداد الملفات. لا تكرر تشغيل 50181832644 على نفس commit.
+
+
+## Section 293 — تثبيت نتيجة التنافس بين عمليتي Android وموت مالك القفل (18 ديسمبر 2026)
+
+### 293.1 التحقق من تغطية كانت موجودة بالفعل
+- أثناء متابعة Section292، أُعيد فحص `MigrationBackupDirectoryFlockTest.java` وملف AndroidManifest والـ workflow، واتضح أن اختبار عمليتين مستقلتين لم يكن عملاً جديداً مطلوباً إضافته؛ بل كان موجوداً بالفعل قبل آخر تشغيل.
+- يعرّف AndroidManifest خدمة اختبارية `MigrationBackupLockContenderService` في عملية منفصلة باسم `:migration_lock_contender`.
+- الاختبار `separateAndroidProcessWaitsForDirectoryFlockRelease` يثبت أن العملية الثانية لا تحصل على flock ما دامت العملية الأولى ممسكة به، ثم تحصل عليه بعد تحريره، ويتحقق من اختلاف PID.
+- الاختبار `operatingSystemReleasesDirectoryFlockWhenOwnerProcessDies` يمسك القفل في العملية الثانية ثم ينهي تلك العملية قسرياً، ويتحقق من أن النظام يحرر flock وأن العملية الأصلية تستطيع الحصول عليه بعد الموت.
+- تضم المجموعة أيضاً اختبارات فتحين مستقلين داخل العملية نفسها، واستبدال child/parent inode، وتحرير الأقفال عند تدمير plugin. عدد اختبارات هذه الفئة في تشغيل Android الأخير هو 6.
+
+### 293.2 نتيجة CI المثبتة
+- أُعيد فحص سجلات job `private-source-parity` للتشغيل [50181832644](https://github.com/yasser3381/mukhbiri-build/actions/runs/50181832644) على commit `b751c739255db0cc876943bdab7b804240101747`.
+- خطوة `MigrationBackupDirectoryFlockTest` بدأت 6 اختبارات وأنهت 6 اختبارات على Android API35، ثم ظهر `BUILD SUCCESSFUL`.
+- هذا يعني أن التنافس بين عمليتين منفصلتين وموت مالك القفل كانا داخل التشغيل الناجح بالفعل؛ لا حاجة لإعادة الاختبار نفسه على commit ذاته أو إنشاء نسخة مكررة منه.
+- ملفات الاختبار ذات الصلة: `MigrationBackupDirectoryFlockTest.java` و`MigrationBackupLockContenderService.java`، وخدمة الاختبار معرّفة بعملية Android منفصلة في manifest.
+
+### 293.3 الحدود المتبقية بدقة
+- ما ثبت هو سلوك primitive الخاص بـ parent-directory flock بين عمليتين Android على المحاكي، وليس اختباراً كاملاً لتطبيق الإنتاج أو لمسارات OwnerData الخاصة.
+- اختبار cross-process يستعمل `DirectoryFlockLockCandidate` مباشرة عبر خدمة اختبارية، ولا يشغّل Capacitor OwnerData plugin أو persistence facade داخل العملية المنافسة. لذلك لا يثبت وحده أن كل مسارات التطبيق الفعلية تمر عبر القفل.
+- اختبار stale-token في `MigrationLockCapacitorBridgeTest` منفصل ويثبت رفض token بعد تحريره ضمن دورة plugin؛ ولا ينبغي الخلط بينه وبين إثبات fencing token موزع أو صلاحية lease عبر العمليات.
+- مراجعة المرشح تؤكد أن `MukhbiriOwnerDataLockCandidatePlugin` يفرض `requireLock(lockToken)` على `status/writeEncrypted/existsEncrypted/readEncrypted`، وأن مرشح bridge يمرر token عبر هذه الواجهات. لكن المصدر الخاص ما زال غير مربوط بهذا العقد كما ثبت في Sections289–290.
+
+### 293.4 نقطة الاستئناف
+- لا تعديل كود في هذه المتابعة؛ اكتشفنا أن تغطية cross-process وموت العملية موجودة وناجحة بالفعل، فامتنعنا عن تكرارها.
+- الخطوة التالية ذات القيمة هي تدقيق مسارات IO المباشرة التي قد تتجاوز OwnerData facade أو تهيئة/إنشاء مفاتيح Android Keystore وتعداد ملفات النسخ، ثم تحديد ما إذا كانت كلها محمية بالقفل نفسه في مرشح التكامل. يجب أن تبقى أي اختبارات إضافية مركزة على مسار لم تثبت تغطيته، لا إعادة اختبارات Section293.
+- لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار.

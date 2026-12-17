@@ -96,6 +96,9 @@ final class BackupArtifactStatusClassifier {
         byte[] marker = null;
         boolean valid = false;
         try {
+            if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, bundleFd, bundleName)) {
+                return false;
+            }
             String[] entries = NativeRenameNoReplace.listDirectory(bundleFd);
             if (entries.length != 2
                     || !contains(entries, "payload.bin")
@@ -108,6 +111,10 @@ final class BackupArtifactStatusClassifier {
             }
             String artifactName = prefix + operationId + ".mgbak";
             valid = BackupArtifactVerifier.isRestorable(payload, artifactName, key);
+            String[] afterRead = NativeRenameNoReplace.listDirectory(bundleFd);
+            valid = valid && afterRead.length == 2
+                && contains(afterRead, "payload.bin") && contains(afterRead, "COMPLETE")
+                && NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, bundleFd, bundleName);
         } catch (Exception error) {
             valid = false;
         } finally {

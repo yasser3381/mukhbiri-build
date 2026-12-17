@@ -320,7 +320,8 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                      throw new Error('persistence export did not contain the committed operation');\n" +
                 "                    }\n" +
                 "\n" +
-                "                    const remoteBacking = memory();\n" +
+                "                    let remoteJournalValue = null;\n" +
+                "                    const remoteBacking = { async read(){ return remoteJournalValue; }, async writeAtomic(next){ remoteJournalValue = next; } };\n" +
                 "                    const remoteJournal = window.MukhbiriLanSyncV2Journal.createJournalStore({\n" +
                 "                      deviceId:'device_REMOTE01', storage:remoteBacking,\n" +
                 "                      now:()=>new Date('2026-12-17T00:00:01.000Z')\n" +

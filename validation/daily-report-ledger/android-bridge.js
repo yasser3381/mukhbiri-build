@@ -1005,9 +1005,11 @@
     if (!OwnerAuth || typeof OwnerAuth.logout !== 'function') return { state: 'UNAVAILABLE' };
     return OwnerAuth.logout();
   }
-  async function ownerDataStatus() {
+  async function ownerDataStatus(lockContext) {
     if (!OwnerData || typeof OwnerData.status !== 'function') return { state: 'UNAVAILABLE', integrationEnabled: false };
-    return OwnerData.status();
+    return withMigrationLockToken(lockContext, function (lockToken) {
+      return OwnerData.status({ lockToken: lockToken });
+    });
   }
   function requireOwnerDataLockContext(lockContext) {
     if (!lockContext || typeof lockContext.assertCurrent !== 'function'

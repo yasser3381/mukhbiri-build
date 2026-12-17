@@ -4165,3 +4165,27 @@
   - `8ca7a8619098e3575fb3cfaa010b056924997ac9` إضافة تحميل bridge الاختياري إلى مضيف WebView.
   - `339ffc31afe2207b8402e0fbd5307317c09c6682` إضافة staging وخطوة الاختبار إلى workflow.
 - لا تفعيل للتكامل أو migration، ولا تعديل في private repo أو إصدار Android/Windows.
+
+
+## Section 288 — نجاح تشغيل مرشح Android bridge بعد تصحيح Device Identity (17 ديسمبر 2026)
+
+### 288.1 سبب الفشل السابق والإصلاح
+- فشل تشغيل المرشح السابق لم يكن بسبب تعطل القفل أو تخزين OwnerData؛ كشف التشخيص أن مرشح `android-bridge.js` كان يفرض على `deviceId` صيغة 32 خانة hex.
+- المصدر الأصلي `MukhbiriOwnerIdentityPlugin.java` يولّد `deviceId` من SHA-256 لمفتاح EC العام، بترميز Base64URL دون padding؛ الطول المتوقع 43 محرفاً من مجموعة Base64URL.
+- عُدّل المرشح في harness فقط ليتحقق من `/^[A-Za-z0-9_-]{43}$/` بدلاً من regex hex غير المطابق. لم يُعدّل المصدر الخاص.
+
+### 288.2 نتائج Android وWindows/Linux
+- commit الاختبار: `a494c422ad3cfd36798ca0bb09b165cbb4042247`.
+- Android workflow [50168144489](https://github.com/yasser3381/mukhbiri-build/actions/runs/50168144489) اكتمل `conclusion=success`.
+- فحص snapshots أعاد `SOURCE_SNAPSHOT_PASS)، وتجميع Debug وRelease نجح مع `BUILD SUCCESSFUL`.
+- اختبار Auth/Identity عبر Capacitor بدأ اختباراً واحداً وأنهاه بنجاح.
+- اختبار `AndroidBridgePersistenceCandidateTest` على Android API35 بدأ اختباراً واحداً وأنهاه بنجاح؛ `connectedDebugAndroidTest` أعاد `BUILD SUCCESSFUL`. هذا يؤكد أن bridge المرشح استطاع بدء persistence واجتياز save/load في WebView باستخدام OwnerData المشفر تحت القفل native في مضيف الاختبار.
+- اختبارات Android exact-source اللاحقة أنهت 105 اختبارات دون إخفاق، مع حالات توافق API24 متخطاة عمداً على API35؛ كما نجحت خطوات lock bridge وbackup bridge وdirectory lock وbundle writer/restore وفحوص renameat2 ضمن الـ workflow.
+- Daily report ledger [50168144480](https://github.com/yasser3381/mukhbiri-build/actions/runs/50168144480) اكتمل `conclusion=success` على نفس commit، على Ubuntu وWindows، وشملت الخطوات source contracts وsyntax checks واختبارات ledger/migration/journal/adapters/conflict batches.
+
+### 288.3 حدود ما تثبته النتيجة
+- هذه نتيجة إيجابية مهمة لمرشح bridge في harness المعزول، وليست إثباتاً بأن bridge الخاص في التطبيق قد تم تعديله أو أن startup الكامل للتطبيق الخاص أصبح يستخدم القفل نفسه.
+- ما زالت هناك واجهة Filesystem legacy محدودة للقراءة فقط في الاختبار، كما أن SecureStore الأصلي ليس ضمن اختبار التكامل هذا.
+- لم يُفعّل `integrationEnabled`، ولم يُستدعَ `migrateDailyReportLedger()`، ولم تُنقل التغييرات إلى private repo، ولم تُمس بيانات إنتاج أو تُنشأ نسخة إصدار.
+- لا تزال بوابة القبول قبل أي نقل تتطلب مراجعة source-to-candidate كاملة، وإثبات تسجيل القفل وتمريره في جميع مسارات IO الفعلية، ثم اختبار entrypoint الكامل ومسارات الفشل/إعادة التشغيل. لا تُعتبر نتيجة harness تصريحاً بتفعيل الترحيل.
+

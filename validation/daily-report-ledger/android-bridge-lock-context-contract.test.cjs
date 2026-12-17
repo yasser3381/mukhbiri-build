@@ -26,7 +26,7 @@ test('Android OwnerData wrappers require and forward the active persistence lock
   assert.match(bridge, /function ownerDataRead\(fileType, fileId, lockContext\)/);
   assert.match(bridge, /function ownerDataExists\(fileType, fileId, lockContext\)/);
   assert.match(bridge, /async function ownerDataStatus\(lockContext\)/);
-  assert.match(bridge, /OwnerData\\.status\\(\\{ lockToken: lockToken \\}\\)/);
+  assert.match(bridge, /OwnerData\.status\(\{ lockToken: lockToken \}\)/);
   assert.match(bridge, /lockContextTargets:\s*\[journalStorage, snapshotStorage\]/);
 });
 

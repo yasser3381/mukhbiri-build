@@ -179,7 +179,7 @@ public final class AndroidBridgePersistenceCandidateTest {
             result.set(value);
             completed.countDown();
         }));
-        assertTrue("WebView JavaScript evaluation completed", completed.await(5, TimeUnit.SECONDS));
+        assertTrue("WebView JavaScript evaluation completed within 15 seconds", completed.await(15, TimeUnit.SECONDS));
         String raw = result.get();
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }

@@ -54,7 +54,7 @@ public final class MigrationLockCapacitorBridgeTest {
             }
             assertTrue("OwnerData candidate plugin is registered in the isolated Capacitor host", ready);
             String fileId = "shared-lock-" + UUID.randomUUID().toString().replace("-", "");
-            String payload = "{\\"lockTest\\":\\"encrypted-owner-data\\",\\"value\\":17}";
+            String payload = "{\"lockTest\":\"encrypted-owner-data\",\"value\":17}";
             evaluate(instrumentation, webView,
                 "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriOwnerData;"
                 + "let rejected=0;for(const fn of ["

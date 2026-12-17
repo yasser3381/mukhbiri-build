@@ -4235,3 +4235,13 @@
 - يجب أيضاً حسم عمليات OwnerData.status وتهيئة/إنشاء المفاتيح وتعداد الملفات تحت نفس نطاق الحماية، ومنع أي مسار بديل يتجاوز facade.
 - لم تُجرَ تعديلات في private repo أو ملفات الإنتاج. لا migration ولا تفعيل integration ولا إصدار.
 - هذه الخريطة هي أساس التصميم التالي؛ لا نكرر اختبارات API35 السابقة لأنها لا تغطي عقد القفل الأصلي المفقود في المصدر الخاص.
+
+
+## Section 291 — فرض القفل على OwnerData.status (17 ديسمبر 2026)
+
+- وسّعنا اختبار Capacitor bridge في `MigrationLockCapacitorBridgeTest.java` ليشمل `OwnerData.status` إلى جانب `writeEncrypted`, `readEncrypted`, و`existsEncrypted`.
+- الاختبار الجديد يثبت أن العمليات الأربع ترفض غياب lock token بالرمز `LOCK_REQUIRED`، ثم يقبل `status` تصريحاً حياً من القفل الأصلي ويشترط بقاء `integrationEnabled=false`.
+- هذا يسد ثغرة تغطية اختبارية محددة: status يقرأ حالة ملفات OwnerData وAndroid Keystore، ولذلك لا ينبغي أن يكون مساراً خارج نطاق القفل المشترك.
+- التغيير محصور في harness العام: commit `3f206b05a59e544862db311fa3958e7b9aae351e`.
+- تشغيل Android source-parity بدأ على هذا commit: [GitHub Actions run 50174507105](https://github.com/yasser3381/mukhbiri-build/actions/runs/50174507105). الحالة وقت كتابة هذا السجل: قيد التنفيذ؛ لا تُسجل نتيجة نجاح قبل اكتمال الاختبارات.
+- لا تعديل للمصدر الخاص أو الإنتاج، ولا تفعيل للتكامل أو الترحيل.

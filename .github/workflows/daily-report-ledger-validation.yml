@@ -68,6 +68,17 @@ jobs:
           for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-persistence.js; do
             node --check "$file"
           done
+      - name: Check Android lock-context storage adapters
+        working-directory: validation/daily-report-ledger
+        run: |
+          node --check lan-sync-v2-android-storage.js
+          node --check lan-sync-v2-android-snapshot-storage.js
+      - name: Run Android shared-lock storage adapter tests
+        working-directory: validation/daily-report-ledger
+        run: node --test lan-sync-v2-android-lock-context.test.cjs
+      - name: Run Android shared-lock bridge source contract
+        working-directory: validation/daily-report-ledger
+        run: node --test android-bridge-lock-context-contract.test.cjs
       # Includes atomic daily-report aggregate mapping and the 1 MiB record-size boundary.
       - name: Run ledger, migration, journal, adapter, and conflict-batch tests
         working-directory: validation/daily-report-ledger

@@ -1009,17 +1009,32 @@
     if (!OwnerData || typeof OwnerData.status !== 'function') return { state: 'UNAVAILABLE', integrationEnabled: false };
     return OwnerData.status();
   }
-  async function ownerDataWrite(fileType, fileId, data) {
+  function requireOwnerDataLockContext(lockContext) {
+    if (!lockContext || typeof lockContext.assertCurrent !== 'function'
+        || typeof lockContext.getNativeToken !== 'function') {
+      var error = new Error('OwnerData journal and snapshot IO must use the active persistence lock.');
+      error.code = 'OWNER_DATA_LOCK_REQUIRED';
+      throw error;
+    }
+    return lockContext;
+  }
+  async function ownerDataWrite(fileType, fileId, data, lockContext) {
     if (!OwnerData || typeof OwnerData.writeEncrypted !== 'function') throw new Error('مخزن بيانات المالك المحلي غير متاح.');
-    return OwnerData.writeEncrypted({ fileType: fileType, fileId: fileId, data: data });
+    return withMigrationLockToken(requireOwnerDataLockContext(lockContext), function (lockToken) {
+      return OwnerData.writeEncrypted({ fileType: fileType, fileId: fileId, data: data, lockToken: lockToken });
+    });
   }
-  async function ownerDataRead(fileType, fileId) {
+  async function ownerDataRead(fileType, fileId, lockContext) {
     if (!OwnerData || typeof OwnerData.readEncrypted !== 'function') throw new Error('مخزن بيانات المالك المحلي غير متاح.');
-    return OwnerData.readEncrypted({ fileType: fileType, fileId: fileId });
+    return withMigrationLockToken(requireOwnerDataLockContext(lockContext), function (lockToken) {
+      return OwnerData.readEncrypted({ fileType: fileType, fileId: fileId, lockToken: lockToken });
+    });
   }
-  async function ownerDataExists(fileType, fileId) {
+  async function ownerDataExists(fileType, fileId, lockContext) {
     if (!OwnerData || typeof OwnerData.existsEncrypted !== 'function') throw new Error('مخزن بيانات المالك المحلي غير متاح.');
-    const result = await OwnerData.existsEncrypted({ fileType: fileType, fileId: fileId });
+    const result = await withMigrationLockToken(requireOwnerDataLockContext(lockContext), function (lockToken) {
+      return OwnerData.existsEncrypted({ fileType: fileType, fileId: fileId, lockToken: lockToken });
+    });
     return !!(result && result.exists === true);
   }
   var migrationLockProvider = null;
@@ -1115,9 +1130,10 @@
           || !snapshotApi || typeof snapshotApi.createAndroidSnapshotStorage !== 'function') {
         throw new Error('مكونات التخزين الآمن غير مكتملة في هذا الإصدار.');
       }
+      var journalStorage = createLanSyncJournalStorage();
       var journal = journalApi.createJournalStore({
         deviceId: identity.deviceId,
-        storage: createLanSyncJournalStorage()
+        storage: journalStorage
       });
       var snapshotStorage = snapshotApi.createAndroidSnapshotStorage({
         ownerDataExists: ownerDataExists,
@@ -1128,6 +1144,7 @@
         journal: journal,
         snapshotStorage: snapshotStorage,
         lockProvider: lockProvider,
+        lockContextTargets: [journalStorage, snapshotStorage],
         emptyState: emptyLanSyncState()
       });
       await persistence.ensureReady();

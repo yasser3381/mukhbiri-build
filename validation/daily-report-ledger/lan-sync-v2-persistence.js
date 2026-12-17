@@ -17,12 +17,21 @@
     var journal = opts.journal;
     var snapshotStorage = opts.snapshotStorage;
     var lockProvider = opts.lockProvider;
+    var lockContextTargets = Array.isArray(opts.lockContextTargets) ? opts.lockContextTargets.slice() : [];
+    var activeLockContext = null;
     if (!journal || typeof journal.open !== 'function' || typeof journal.status !== 'function'
         || !snapshotStorage || typeof snapshotStorage.read !== 'function'
         || typeof snapshotStorage.writeAtomic !== 'function'
         || !lockProvider || typeof lockProvider.acquire !== 'function') {
       throw new TypeError('A durable journal, snapshot storage, and cross-process transaction lock provider are required.');
     }
+    lockContextTargets.forEach(function (target) {
+      if (!target || typeof target.setLockContextProvider !== 'function') {
+        throw new TypeError('Every lock-context target must support setLockContextProvider.');
+      }
+      // Instance-local context exists only while this facade owns its exclusive lock.
+      target.setLockContextProvider(function () { return activeLockContext; });
+    });
     var coordinator = coordinatorApi.createTransactionCoordinator({
       journal: journal,
       snapshotStorage: snapshotStorage,
@@ -76,6 +85,13 @@
         throw invalid;
       }
       var primary = null;
+      if (activeLockContext !== null) {
+        try { await lock.close(); } catch (_) {}
+        var nested = new Error('A persistence facade cannot nest transaction lock scopes.');
+        nested.code = 'PERSISTENCE_LOCK_NESTED';
+        throw nested;
+      }
+      activeLockContext = lock;
       try {
         await lock.assertCurrent();
         if (task.refreshJournalOnly === true) {
@@ -89,7 +105,7 @@
             hasData = true;
           }
         }
-        var result = await task();
+        var result = await task(lock);
         try { await lock.assertCurrent(); }
         catch (lostError) {
           lostError.code = 'PERSISTENCE_LOCK_LOST_AFTER_OPERATION';
@@ -101,6 +117,8 @@
         primary = error;
         throw error;
       } finally {
+        // Revoke the context before releasing the native handle; late IO fails closed.
+        activeLockContext = null;
         try { await lock.close(); }
         catch (closeError) {
           if (primary) primary.suppressed = (primary.suppressed || []).concat(closeError);

@@ -1,0 +1,56 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const root = __dirname;
+const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+function gitBlobSha(content) {
+  return crypto.createHash('sha1')
+    .update(Buffer.from('blob ' + Buffer.byteLength(content) + '\0' + content, 'utf8'))
+    .digest('hex');
+}
+
+test('Android OwnerData wrappers require and forward the active persistence lock token', () => {
+  const bridge = read('android-bridge.js');
+  assert.match(bridge, /function requireOwnerDataLockContext\(lockContext\)/);
+  for (const method of ['writeEncrypted', 'readEncrypted', 'existsEncrypted']) {
+    assert.match(bridge, new RegExp('OwnerData\\.' + method + '\\(\\{[^}]*lockToken: lockToken'));
+  }
+  assert.match(bridge, /function ownerDataWrite\(fileType, fileId, data, lockContext\)/);
+  assert.match(bridge, /function ownerDataRead\(fileType, fileId, lockContext\)/);
+  assert.match(bridge, /function ownerDataExists\(fileType, fileId, lockContext\)/);
+  assert.match(bridge, /lockContextTargets:\s*\[journalStorage, snapshotStorage\]/);
+});
+
+test('persistence scopes one instance-local lock context over refresh, journal and snapshot IO', () => {
+  const persistence = read('lan-sync-v2-persistence.js');
+  assert.match(persistence, /var activeLockContext = null/);
+  assert.match(persistence, /target\.setLockContextProvider\(function \(\) \{ return activeLockContext; \}\)/);
+  assert.match(persistence, /activeLockContext = lock/);
+  assert.match(persistence, /var result = await task\(lock\)/);
+  assert.match(persistence, /activeLockContext = null;[\s\S]*?await lock\.close\(\)/);
+});
+
+test('candidate adapter source snapshots remain byte-identical to inspected private source', () => {
+  const journal = read('source-snapshots/lan-sync-v2-android-storage.js.snapshot');
+  const snapshot = read('source-snapshots/lan-sync-v2-android-snapshot-storage.js.snapshot');
+  assert.equal(gitBlobSha(journal), 'abf495f8ccea6ae32a853af37d71a2e2f0023a6a');
+  assert.equal(gitBlobSha(snapshot), '9c2b3e9c890002a372b2f577f11d3d58ff9f09cb');
+});
+
+test('candidate Android storage adapters require lock context for every native IO path', () => {
+  const journal = read('lan-sync-v2-android-storage.js');
+  const snapshot = read('lan-sync-v2-android-snapshot-storage.js');
+  for (const source of [journal, snapshot]) {
+    assert.match(source, /function currentLockContext\(\)/);
+    assert.match(source, /OWNER_DATA_LOCK_REQUIRED/);
+    assert.match(source, /ownerData\.ownerDataExists\(FILE_TYPE, FILE_ID, lockContext\)/);
+    assert.match(source, /ownerData\.ownerDataRead\(FILE_TYPE, FILE_ID, lockContext\)/);
+    assert.match(source, /ownerData\.ownerDataWrite\(FILE_TYPE, FILE_ID, text, lockContext\)/);
+    assert.match(source, /setLockContextProvider/);
+  }
+});

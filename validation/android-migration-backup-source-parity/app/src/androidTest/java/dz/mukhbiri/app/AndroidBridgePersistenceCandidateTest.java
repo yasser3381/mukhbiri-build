@@ -200,11 +200,15 @@ public final class AndroidBridgePersistenceCandidateTest {
             result.set(value);
             completed.countDown();
         }));
-        assertTrue("WebView JavaScript evaluation completed within 15 seconds; url="
-            + webView.getUrl() + ", progress=" + webView.getProgress()
-            + ", attached=" + webView.isAttachedToWindow()
-            + ", script=" + script.substring(0, Math.min(script.length(), 180)),
-            completed.await(15, TimeUnit.SECONDS));
+        boolean finished = completed.await(15, TimeUnit.SECONDS);
+        AtomicReference<String> diagnostics = new AtomicReference<>("");
+        instrumentation.runOnMainSync(() -> diagnostics.set(
+            "url=" + webView.getUrl()
+            + ", progress=" + webView.getProgress()
+            + ", attached=" + webView.isAttachedToWindow()));
+        assertTrue("WebView JavaScript evaluation completed within 15 seconds; "
+            + diagnostics.get() + ", script="
+            + script.substring(0, Math.min(script.length(), 180)), finished);
         String raw = result.get();
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }

@@ -3934,3 +3934,38 @@
 - أصلح ذلك في commit a6bdd2546ece75794eb86e5c28e2ff2d0e5ced6b بتحويل نص JavaScript إلى تجميع سلاسل Java 8، دون تغيير سلوك الاختبار أو رفع مستوى Java المطلوب للتطبيق.
 - بدأ التحقق الجديد على commit الإصلاح: Run [50060399781](https://github.com/yasser3381/mukhbiri-build/actions/runs/50060399781). حالته عند التوثيق: in_progress، وكان في إعداد Gradle؛ لم تُعلن أي نتيجة بعد.
 - لا تعديل على المستودع الخاص، ولا تفعيل لـ integrationEnabled أو migration.
+
+
+
+## Section 279 — إصلاح global root في WebView ونجاح تكامل persistence مع native flock (17 ديسمبر 2026)
+
+### 279.1 تشخيص الفشل السابق
+- Run [50062230523](https://github.com/yasser3381/mukhbiri-build/actions/runs/50062230523) على commit `9034d76ba1f64cf4861eca8dfa3800484c6d5846` فشل في اختبار جاهزية وحدات persistence داخل WebView؛ التشخيص جمع أخطاء اعتماديات متسلسلة بين core وjournal وtransaction coordinator.
+- مراجعة المصدر أوضحت أن `lan-sync-v2-core.js` كان يقرأ `globalThis.MukhbiriSha256` ويصدر `MukhbiriLanSyncV2Core` إلى `globalThis` فقط، بينما بيئة WebView المستهدفة تتطلب fallback إلى `window` كما هو مستخدم في بقية وحدات التوافق.
+- لم تكن المشكلة في flock native أو عمليات persistence نفسها؛ الاختبار كان يتوقف عند تحميل الوحدات قبل تنفيذ عمليات facade.
+
+### 279.2 إصلاح harness
+- في `validation/daily-report-ledger/lan-sync-v2-core.js` أضيف اختيار global root بالترتيب: `globalThis` ثم `window` ثم `this`.
+- أصبح تحميل SHA-256 وتصدير `MukhbiriLanSyncV2Core` يستخدمان الجذر نفسه، مع الإبقاء على CommonJS `require/module.exports` دون تغيير.
+- التعديل في مستودع التحقق العام فقط، commit:
+  `6f4175c62dd146628789ad676b8030155d2f5c12`.
+- لا تغيير في private app repo أو إعدادات الإنتاج، ولا تغيير في `integrationEnabled=false`.
+
+### 279.3 نتائج Android الفعلية
+- Android workflow [50064554785](https://github.com/yasser3381/mukhbiri-build/actions/runs/50064554785): `conclusion=success` على commit الإصلاح.
+- نجح تجميع مرشح التكامل في Debug وRelease، وفحص أن native fault hooks لا توجد في Release، والتحقق من source snapshots.
+- اختبار Capacitor WebView نفسه شُغّل على API 35 وAPI 24؛ كل تشغيل بدأ اختبارين وانتهى اختباران بنجاح. ويشملان تسجيل lock bridge واختبار `persistenceFacadeUsesRegisteredNativeFlockForSaveLoadImportAndConflictResolution`.
+- اختبار persistence عبر WebView نفذ فعلياً `ensureReady`, `save`, `load`, `exportEnvelope`, استيراد envelope متعارض، `resolveConflict` ثم إعادة تحميل الحالة المحسومة. كما استخدم lock handle حياً ورمز native token نفسه لاستدعاء backup status، وتأكد أن `integrationEnabled=false` وأن handles أُغلقت.
+- بقية Android suites في التشغيل اكتملت بنجاح، ومنها directory flock، bundle writer/restore على API24 وAPI35، توافق bundle على API24، renameat2 checks على API28/API35، واختبارات exact-source filesystem على API35 (102 اختباراً، صفر فشل، تخطي واحد معلن).
+- سجل المقارنة على API28 يؤكد استمرار فشل `Os.link` مع EACCES في هذا emulator، بينما `renameat2` نجح مع الحفاظ على الهدف عند collision؛ مرشح النشر يستخدم bundle/renameat2 ولا يعتمد على hard-link.
+
+### 279.4 نتائج Windows وUbuntu
+- Daily report ledger workflow [50064554851](https://github.com/yasser3381/mukhbiri-build/actions/runs/50064554851) اكتمل بنجاح على commit نفسه.
+- Ubuntu: 193 اختباراً، 186 pass، صفر fail، و7 skipped (اختبارات Windows-only).
+- Windows: 193 اختباراً، 193 pass، صفر fail، صفر skipped.
+
+### 279.5 حدود ما أثبته التشغيل والخطوة التالية
+- هذه نتيجة ناجحة لمرشح harness مع وحدات persistence الحقيقية داخل WebView وقفل Capacitor native حقيقي في مضيف اختبار معزول.
+- journal وsnapshot storage في سيناريو WebView ما زالا in-memory؛ لذلك لا يثبت هذا التشغيل durability مع adapters التخزين الإنتاجية، ولا أن كل OwnerData أو أي مسار كتابة خارج persistence facade يلتزم بالقفل نفسه.
+- لم يثبت بعد تشغيل migration end-to-end أو preview/confirm/commit مع التخزين الإنتاجي؛ لا تكشف migration ولا تفعّل `integrationEnabled`.
+- الخطوة التالية: مراجعة وربط adapters التخزين Android الحقيقية داخل نفس test host، وتحديد/اختبار كل مسارات الكتابة خارج persistence facade لضمان عدم تجاوز flock، ثم اختبار دورة preview/confirm/commit دون بيانات إنتاجية. لا تعديل على المستودع الخاص أو نشر إصدار.

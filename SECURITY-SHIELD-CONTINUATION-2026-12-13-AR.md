@@ -3905,3 +3905,24 @@
 - Windows: اكتمل job بنجاح؛ 193 اختباراً، 193 pass، 0 fail، 0 skipped. جميع فحوص syntax وsource-contract نجحت.
 - هذه اختبارات Node/source-contract وadapter/persistence mock، وليست اختبار WebView/Capacitor على جهاز Android بعد تعديل bridge. يجب إضافة تشغيل Android فعلي يثبت persistence save/load/import/conflict resolution تحت نفس flock token، بالتوازي مع backup plugin.
 - لم يتم تعديل private app repo، ولم يتم تشغيل migration، وما زال `integrationEnabled=false`.
+
+
+## Section 278 — اختبار واجهة persistence داخل Capacitor WebView تحت flock الأصلي (17 ديسمبر 2026)
+
+### 278.1 توسيع مضيف الاختبار
+- أضيفت ملفات JavaScript الحقيقية من `validation/daily-report-ledger` إلى مضيف WebView المعزول عبر خطوة staging في workflow: SHA-256، core، journal، document numbering، daily ledger/migration adapter، state adapter، transaction coordinator، persistence facade، وAndroid lock provider.
+- صفحة المضيف تحمل هذه الوحدات بالترتيب التبعي قبل تشغيل الاختبار.
+- لم تُنسخ ملفات إلى المستودع الخاص، ولم يتغير تطبيق الإنتاج.
+
+### 278.2 سيناريو Android الفعلي المضاف
+- `MigrationLockCapacitorBridgeTest.persistenceFacadeUsesRegisteredNativeFlockForSaveLoadImportAndConflictResolution` ينشئ journal وsnapshot storage داخل WebView، لكنه يستخدم Capacitor native `MukhbiriMigrationBackupLock` الحقيقي لتوفير القفل.
+- يغطي `ensureReady`, `save`, `load`, `exportEnvelope`, `importEnvelope` مع تعارض متزامن، ثم `resolveConflict` وإعادة تحميل الحالة المحسومة.
+- ينفذ أيضاً `MukhbiriMigrationBackup.status` برمز lock token صادر من handle حي من المزود نفسه، ويتحقق من بقاء `integrationEnabled=false`.
+- يفحص بعد الاختبار أن سجل native lock handles فارغ، للتأكد من تحرير الأقفال وعدم تسربها.
+- التخزين journal/snapshot في هذا السيناريو ذاكرة اختبارية؛ الاختبار يثبت مسار facade والقفل الأصلي عبر WebView، ولا يثبت بعد تكامل OwnerData plugin أو durability الفعلية للتخزين الإنتاجي.
+
+### 278.3 تشغيل التحقق
+- Workflow [50055069577](https://github.com/yasser3381/mukhbiri-build/actions/runs/50055069577) على commit `6e9070d7dc2ae6847a747adb5ca104e08d68df91`.
+- عند كتابة هذا القسم كان تثبيت Android API 35 جارياً، ولم تبدأ بعد خطوة staging أو instrumentation. لا تسجل نتيجة نجاح حتى تكتمل اختبارات API24 وAPI35.
+- يلزم بعد نجاح هذا السيناريو اختبار جسر Android الفعلي مع adapters التخزين الأصلية، والتحقق من أن كل مسارات الكتابة خارج persistence facade لا تتجاوز قفل النظام.
+- `integrationEnabled=false`؛ لم يتم تشغيل migration أو تعديل المستودع الخاص.

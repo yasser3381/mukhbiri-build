@@ -257,26 +257,56 @@ public final class MigrationLockCapacitorBridgeTest {
             evaluate(instrumentation, webView,
                 "                (async()=>{\n" +
                 "                  try {\n" +
-                "                    const memory = () => {\n" +
-                "                      let value = null;\n" +
-                "                      return { async read(){ return value; }, async writeAtomic(next){ value = next; } };\n" +
+                "                    const nativeLock = window.Capacitor.Plugins.MukhbiriMigrationBackupLock;\n" +
+                "                    const nativeOwnerData = window.Capacitor.Plugins.MukhbiriOwnerData;\n" +
+                "                    const baseLockProvider = window.MukhbiriAndroidMigrationLockProvider.createAndroidMigrationLockProvider(nativeLock);\n" +
+                "                    let activeNativeToken = null;\n" +
+                "                    const lockProvider = { async acquire() {\n" +
+                "                      const handle = await baseLockProvider.acquire();\n" +
+                "                      activeNativeToken = handle.getNativeToken();\n" +
+                "                      return { getNativeToken(){ return handle.getNativeToken(); },\n" +
+                "                        async assertCurrent(){ await handle.assertCurrent(); },\n" +
+                "                        async close(){ await handle.close(); activeNativeToken = null; } };\n" +
+                "                    }};\n" +
+                "                    const ioTokens = [];\n" +
+                "                    const ownerData = {\n" +
+                "                      async ownerDataExists(fileType,fileId,context) {\n" +
+                "                        await context.assertCurrent(); const token=context.getNativeToken();\n" +
+                "                        if(token!==activeNativeToken) throw new Error('OwnerData exists lock mismatch');\n" +
+                "                        ioTokens.push(token); const result=await nativeOwnerData.existsEncrypted({lockToken:token,fileType,fileId});\n" +
+                "                        await context.assertCurrent(); return result.exists===true;\n" +
+                "                      },\n" +
+                "                      async ownerDataRead(fileType,fileId,context) {\n" +
+                "                        await context.assertCurrent(); const token=context.getNativeToken();\n" +
+                "                        if(token!==activeNativeToken) throw new Error('OwnerData read lock mismatch');\n" +
+                "                        ioTokens.push(token); const result=await nativeOwnerData.readEncrypted({lockToken:token,fileType,fileId});\n" +
+                "                        await context.assertCurrent(); return result;\n" +
+                "                      },\n" +
+                "                      async ownerDataWrite(fileType,fileId,data,context) {\n" +
+                "                        await context.assertCurrent(); const token=context.getNativeToken();\n" +
+                "                        if(token!==activeNativeToken) throw new Error('OwnerData write lock mismatch');\n" +
+                "                        ioTokens.push(token); const result=await nativeOwnerData.writeEncrypted({lockToken:token,fileType,fileId,data});\n" +
+                "                        await context.assertCurrent(); return result;\n" +
+                "                      }\n" +
                 "                    };\n" +
+                "                    const journalStorage = window.MukhbiriLanSyncAndroidStorage.createAndroidJournalStorage(ownerData);\n" +
                 "                    const journal = window.MukhbiriLanSyncV2Journal.createJournalStore({\n" +
-                "                      deviceId:'device_WEBVIEW01',\n" +
-                "                      storage:memory(),\n" +
+                "                      deviceId:'device_WEBVIEW01', storage:journalStorage,\n" +
                 "                      now:()=>new Date('2026-12-17T00:00:00.000Z')\n" +
                 "                    });\n" +
-                "                    const snapshotStorage = memory();\n" +
-                "                    const nativeLock = window.Capacitor.Plugins.MukhbiriMigrationBackupLock;\n" +
-                "                    const lockProvider = window.MukhbiriAndroidMigrationLockProvider.createAndroidMigrationLockProvider(nativeLock);\n" +
+                "                    const snapshotStorage = window.MukhbiriLanSyncAndroidSnapshotStorage.createAndroidSnapshotStorage(ownerData);\n" +
                 "                    const emptyState = {\n" +
                 "                      damageReports:[], materialRequests:[], emailContacts:[], supplyRequests:[],\n" +
                 "                      exitDocuments:[], loanDocuments:[], triFolds:[], customExperiments:[],\n" +
                 "                      dailyReports:[], inventory:{materials:{}}\n" +
                 "                    };\n" +
                 "                    const persistence = window.MukhbiriLanSyncV2Persistence.createPersistence({\n" +
-                "                      journal, snapshotStorage, emptyState, lockProvider\n" +
+                "                      journal, snapshotStorage, emptyState, lockProvider,\n" +
+                "                      lockContextTargets:[journalStorage,snapshotStorage]\n" +
                 "                    });\n" +
+                "                    let unlockedIoRejected=false;\n" +
+                "                    try { await journalStorage.read(); } catch(error) { unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
+                "                    if(!unlockedIoRejected) throw new Error('journal adapter accepted unlocked IO');\n" +
                 "                    await persistence.ensureReady();\n" +
                 "                    const initialState = Object.assign({}, emptyState, {\n" +
                 "                      damageReports:[{id:'conflict-webview-1',label:'local'}]\n" +
@@ -314,6 +344,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                    if (finalState.damageReports[0].label !== 'resolved') {\n" +
                 "                      throw new Error('resolved state was not durably replayed');\n" +
                 "                    }\n" +
+                "                    if(ioTokens.length<10 || !ioTokens.every(token=>typeof token==='string' && token.length>=16)) throw new Error('OwnerData encrypted IO did not use native lock tokens');\n" +
                 "\n" +
                 "                    // Reuse one live native handle for a backup status call, exactly as\n" +
                 "                    // the migration transaction's lockContext adapter must do.\n" +

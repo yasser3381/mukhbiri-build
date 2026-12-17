@@ -55,3 +55,13 @@ test('candidate Android storage adapters require lock context for every native I
     assert.match(source, /setLockContextProvider/);
   }
 });
+
+test('isolated Capacitor WebView stages and loads both encrypted lock-context adapters', () => {
+  const workflow = fs.readFileSync(path.join(root, '..', '..', '.github', 'workflows', 'android-migration-backup-source-parity.yml'), 'utf8');
+  const index = fs.readFileSync(path.join(root, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'assets', 'public', 'index.html'), 'utf8');
+  assert.match(workflow, /lan-sync-v2-android-storage\.js lan-sync-v2-android-snapshot-storage\.js/);
+  assert.match(index, /<script src="lan-sync-v2-android-storage\.js"><\/script>/);
+  assert.match(index, /<script src="lan-sync-v2-android-snapshot-storage\.js"><\/script>/);
+  assert.ok(index.indexOf('lan-sync-v2-android-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
+  assert.ok(index.indexOf('lan-sync-v2-android-snapshot-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
+});

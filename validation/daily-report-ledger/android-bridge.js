@@ -1120,7 +1120,7 @@
     lanSyncPersistenceOpening = (async function () {
       await requireOwnerIdentitySession();
       var identity = await ownerIdentityGetOrCreate();
-      if (!identity || typeof identity.deviceId !== 'string' || !/^[0-9a-f]{32}$/i.test(identity.deviceId)) {
+      if (!identity || typeof identity.deviceId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(identity.deviceId)) {
         throw new Error('هوية الجهاز المحمية غير صالحة؛ لم يُفتح مخزن البيانات.');
       }
       var journalApi = window.MukhbiriLanSyncV2Journal;

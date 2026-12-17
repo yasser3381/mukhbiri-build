@@ -15,11 +15,16 @@ import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONTokener;
 import org.json.JSONObject;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.KeyStore;
+import java.io.ByteArrayOutputStream;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -103,8 +108,6 @@ public final class MigrationLockCapacitorBridgeTest {
             Object bundleResult = awaitResult(instrumentation, webView, 30);
             assertEquals("BUNDLE_CAPACITOR_WRITE_READ_STATUS_PASS:BACKUPS_PRESENT", bundleResult);
 
-            // A release from the separate lock plugin must wait while a backup critical
-            // section owns the same monitor; it must not close the pinned directory early.
             java.lang.reflect.Field heldField =
                     MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
             heldField.setAccessible(true);
@@ -114,6 +117,37 @@ public final class MigrationLockCapacitorBridgeTest {
             DirectoryFlockLockCandidate lock = held.get(
                     (String) evaluate(instrumentation, webView, "window.__migrationLockToken"));
             assertNotNull("native lock handle remains registered", lock);
+
+            // A pre-bundle .mgbak artifact remains readable through descriptor-relative
+            // no-follow IO, while a valid .bundle remains the preferred format.
+            String legacyOperationId = UUID.randomUUID().toString().replace("-", "");
+            String legacyEnvelope = createValidEnvelope(legacyOperationId);
+            byte[] legacyStored = encryptLegacyEnvelope(legacyEnvelope, legacyOperationId);
+            try {
+                int[] created = NativeRenameNoReplace.createAndSyncTracked(
+                    lock.directoryFd(),
+                    "daily-report-migration-" + legacyOperationId + ".mgbak",
+                    legacyStored);
+                assertNotNull("legacy artifact create status", created);
+                assertEquals(3, created.length);
+                assertEquals("legacy artifact file fsync succeeded", 0, created[0]);
+                assertEquals("legacy artifact descriptor close succeeded", 0, created[1]);
+                assertEquals("legacy artifact was created", 1, created[2]);
+            } finally {
+                java.util.Arrays.fill(legacyStored, (byte) 0);
+            }
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            evaluate(instrumentation, webView,
+                    "(async()=>{try{const b=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
+                    + "const r=await b.read({lockToken:window.__migrationLockToken,operationId:'"
+                    + legacyOperationId + "'});"
+                    + "if(r.data!==" + JSONObject.quote(legacyEnvelope) + ")throw new Error('legacy .mgbak read changed the envelope');"
+                    + "window.__migrationLockResult='LEGACY_MGBAK_READ_PASS';"
+                    + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
+            assertEquals("LEGACY_MGBAK_READ_PASS", awaitResult(instrumentation, webView, 20));
+
+            // A release from the separate lock plugin must wait while a backup critical
+            // section owns the same monitor; it must not close the pinned directory early.
             MukhbiriOwnerSession.lock();
             synchronized (lock) {
                 evaluate(instrumentation, webView, "window.__migrationLockResult='';");
@@ -160,6 +194,44 @@ public final class MigrationLockCapacitorBridgeTest {
         unsigned.put("envelopeSha256", envelopeSha);
         java.util.Arrays.fill(sourceBytes, (byte) 0);
         return unsigned.toString();
+    }
+
+    private static byte[] encryptLegacyEnvelope(String envelope, String operationId) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        SecretKey key = (SecretKey) store.getKey(
+            "mukhbiri.daily-report.migration-backup.v1", null);
+        if (key == null) throw new AssertionError("backup Keystore key was not created");
+        byte[] plain = envelope.getBytes(StandardCharsets.UTF_8);
+        byte[] iv = null;
+        byte[] ciphertext = null;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            iv = cipher.getIV();
+            cipher.updateAAD(("dz.mukhbiri.app|migration-backup|v1|" + operationId)
+                .getBytes(StandardCharsets.UTF_8));
+            ciphertext = cipher.doFinal(plain);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            output.write("MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII));
+            output.write(1);
+            output.write(hexToBytes(operationId));
+            output.write(iv);
+            output.write(ciphertext);
+            return output.toByteArray();
+        } finally {
+            java.util.Arrays.fill(plain, (byte) 0);
+            if (iv != null) java.util.Arrays.fill(iv, (byte) 0);
+            if (ciphertext != null) java.util.Arrays.fill(ciphertext, (byte) 0);
+        }
+    }
+
+    private static byte[] hexToBytes(String value) {
+        byte[] out = new byte[value.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(value.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
     }
 
     private static String hex(byte[] bytes) {

@@ -9,8 +9,10 @@ const crypto = require('node:crypto');
 const root = __dirname;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 function gitBlobSha(content) {
+  // Git stores LF line endings; Windows checkout may materialize CRLF.
+  const normalized = content.replace(/\r\n/g, '\n');
   return crypto.createHash('sha1')
-    .update(Buffer.from('blob ' + Buffer.byteLength(content) + '\0' + content, 'utf8'))
+    .update(Buffer.from('blob ' + Buffer.byteLength(normalized) + '\0' + normalized, 'utf8'))
     .digest('hex');
 }
 

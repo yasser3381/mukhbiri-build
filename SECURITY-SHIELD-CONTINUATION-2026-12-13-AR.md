@@ -4207,3 +4207,31 @@
 ### 289.3 القرار والخطوة التالية
 - لا تغيير في private repo، ولا تفعيل `integrationEnabled`، ولا استدعاء `migrateDailyReportLedger()`، ولا إصدار.
 - الخطوة التالية هي بناء خريطة call graph دقيقة لمسارات private OwnerData وpersistence/bootstrap/recovery والنسخ الاحتياطي، ثم إعداد قائمة تغييرات نقل قابلة للمراجعة تربط كل IO بالقفل نفسه. لا نعيد اختبارات Section288 الناجحة على commit نفسه؛ أي اختبار جديد يجب أن يغطي فجوة لم تُختبر، مثل رفض IO المباشر دون lock token أو تنافس عمليتين على القفل عبر عمليتي Android منفصلتين.
+
+
+## Section 290 — خريطة مسارات Android الفعلية وتحديد حدود القفل (17 ديسمبر 2026)
+
+### 290.1 سلسلة journal وsnapshot في المصدر الخاص
+- `lan-sync-v2-android-storage.js` blob `abf495f8ccea6ae32a853af37d71a2e2f0023a6a`: `read()` ينفذ `ownerDataExists` ثم `ownerDataRead`، و`writeAtomic()` ينفذ `ownerDataWrite` مباشرة. لا يوجد تمرير lock context أو token في واجهة التخزين.
+- `lan-sync-v2-android-snapshot-storage.js` blob `9c2b3e9c890002a372b2f577f11d3d58ff9f09cb`: المسار نفسه؛ القراءة تستخدم exists/read والكتابة write ثم read-back، من دون قفل مشترك على مستوى هذه الواجهة.
+- `lan-sync-v2-persistence.js` blob `52ae7eb66bdc27a1357beb96926098e849e2745f`: `createPersistence()` لا يقرأ `opts.lockProvider` ولا ينشئ transaction-wide lock. لديه Promise queue محلية `tail` فقط؛ وهذه لا تمنع عملية Android ثانية أو plugin native مستقل من التداخل.
+- `ensureReady`, `load`, `save`, `exportEnvelope`, `importEnvelope`, conflict resolution و`migrateDailyReportLedger` تمر عبر queue المحلية، لكنها لا تمسك OS lock واحداً يغطي كامل العملية.
+
+### 290.2 طبقة Capacitor الأصلية
+- `MukhbiriOwnerDataPlugin.java` blob `bc94304146e2804f6b74431a914ce3cd1b5bcea3` يعرّف `status`, `writeEncrypted`, `existsEncrypted`, `readEncrypted`.
+- `writeEncrypted/existsEncrypted/readEncrypted` تتحقق من جلسة المالك عبر `requireSession(call)`، لكن لا تقرأ `lockToken` ولا تتحقق من lease أو inode أو fencing token. لا يوجد `FileChannel.lock` أو flock في الملف.
+- `status` يفحص مجلد OwnerData وحالة Android Keystore مباشرة، ولا يطلب `requireSession` أو lock token في بدايته؛ لذا يجب أن يعالج التصميم الجديد status أيضاً إذا كان جزءاً من عملية تعتمد على ثبات الحالة.
+- `MukhbiriMigrationBackupPlugin.java` blob `bec2ff14de2f1e9b45d3ba1e60b174f94743c683` يعرّف `status/write/read`. write/read synchronized على instance فقط، ويشترطان owner session، لكن لا يطلبان OS lock أو lock token. Java synchronized لا يحل التنافس بين عمليات/عمليات تشغيل مختلفة.
+- `post-sync.js` blob `3e094086028b122baf2b786d9ea2f69f8c68d038` يولّد ويسجل OwnerData وMigrationBackup، لكنه لا يولّد أو يسجل MigrationBackupLock plugin. شجرة المصدر الخاص لا تحتوي حالياً ملف lock plugin أو lock provider.
+
+### 290.3 bootstrap والنسخ الاحتياطي
+- `lan-sync-v2-android-bootstrap.js` blob `3da468185e6ca149844a6a40cb81f41ea1652a02` يستدعي persistence load/save وrecovery وكتابة local state؛ ولا يملك lock lifecycle أو token contract بنفسه.
+- `lan-sync-v2-android-migration-backup-adapter.js` blob `a2ff8e15060b19aff4a0424471923f96ceecdff6` ينفذ plugin.read، ثم عند BACKUP_NOT_FOUND ينشئ envelope وينفذ plugin.write ثم read-back. لا يمرر lock token إلى أي من النداءين.
+- إذن backup verification وOwnerData journal/snapshot لا يشتركون حالياً في قفل OS واحد يغطي backup + verify + journal/snapshot commit + final verify.
+
+### 290.4 الاستنتاج وخطة المعالجة المقيدة
+- ثبتت الفجوة عبر أربع طبقات متتابعة: bridge لا يحقن provider؛ persistence لا يمسك transaction lock؛ adapters لا تمرر context؛ native OwnerData/Backup plugins لا تفرض token.
+- الإصلاح الآمن ليس إضافة plugin تسجيل فقط. يلزم عقد native lock موحد، ثم إلزام كل native IO بالتحقق من token/lease، وتمرير lock context عبر persistence إلى journal وsnapshot وbackup adapters، وإبقاء القفل ممسوكاً حتى نهاية العملية والتحقق النهائي، مع اختبار cross-process contention وstale-token وclose-failure.
+- يجب أيضاً حسم عمليات OwnerData.status وتهيئة/إنشاء المفاتيح وتعداد الملفات تحت نفس نطاق الحماية، ومنع أي مسار بديل يتجاوز facade.
+- لم تُجرَ تعديلات في private repo أو ملفات الإنتاج. لا migration ولا تفعيل integration ولا إصدار.
+- هذه الخريطة هي أساس التصميم التالي؛ لا نكرر اختبارات API35 السابقة لأنها لا تغطي عقد القفل الأصلي المفقود في المصدر الخاص.

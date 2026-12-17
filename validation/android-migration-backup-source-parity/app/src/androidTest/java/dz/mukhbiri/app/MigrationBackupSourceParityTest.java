@@ -441,26 +441,18 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
-    public void exactSourcePluginPublishesExclusivelyAndNeverReplaces() throws Exception {
+    public void pluginTreatsBundleDirectoriesAsExistingBackupArtifacts() throws Exception {
         File dir = newDirectory();
-        String operationId = "0123456789abcdef0123456789abcdef";
-        byte[] original = new byte[128];
-        byte[] replacement = new byte[128];
-        Arrays.fill(original, (byte) 0x41);
-        Arrays.fill(replacement, (byte) 0x42);
+        File bundle = new File(dir,
+            "daily-report-migration-0123456789abcdef0123456789abcdef.bundle");
         try {
-            File target = MukhbiriMigrationBackupPlugin.writeExclusiveDurable(dir, operationId, original);
-            assertArrayEquals(original, readBytes(target));
-            try {
-                MukhbiriMigrationBackupPlugin.writeExclusiveDurable(dir, operationId, replacement);
-                fail("exclusive publication must reject an existing operation ID");
-            } catch (Exception expected) {
-                // The original target must remain unchanged.
-            }
-            assertArrayEquals(original, readBytes(target));
-            File[] remaining = dir.listFiles();
-            assertTrue("only the original published file should remain",
-                remaining != null && remaining.length == 1 && target.equals(remaining[0]));
+            assertTrue("bundle directory fixture must be created", bundle.mkdir());
+            java.lang.reflect.Method method =
+                MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
+                    "containsBackupFiles", File.class);
+            method.setAccessible(true);
+            assertTrue("a bundle directory must prevent silent Keystore key regeneration",
+                (Boolean) method.invoke(null, dir));
         } finally {
             removeTree(dir);
         }

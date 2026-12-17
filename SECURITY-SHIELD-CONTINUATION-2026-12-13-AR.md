@@ -3856,3 +3856,11 @@
 - commit اختبار قراءة `.mgbak` القديمة: `7bd3c7f3f907cc61e04ea8834d6eefb0e81cbeaf`.
 - تشغيل CI المرتبط بالـ HEAD: [Run 50026107463](https://github.com/yasser3381/mukhbiri-build/actions/runs/50026107463)؛ job `154211632183` بدأ، ولم تتوفر بعد نتيجة compile أو bridge instrumentation عند تسجيل هذه المذكرة.
 - يظل اختبار Capacitor bundle integration على API35 فقط في workflow الحالي؛ API24 bridge integration خطوة لازمة منفصلة بعد مراجعة نتيجة التشغيل الحالي.
+
+
+## Section 275.6 — إضافة اختبار Capacitor bridge الفعلي على Android API 24 (17 ديسمبر 2026)
+- بعد فحص Run 50026107463 تبين أن اختبار `MigrationLockCapacitorBridgeTest` الحالي يحتوي بالفعل على مسار WebView للتحقق من رفض استدعاءات backup دون lock token، ثم `write/read/status` لحزمة `.bundle`، وقراءة ملف `.mgbak` القديم. غياب رسائل marker من logcat لا يعني أن الاختبار لم ينفذ؛ assertions داخل اختبار JUnit هي معيار النجاح.
+- التشغيل 50026107463 اكتمل بنجاح على commit الكود `7bd3c7f3f907cc61e04ea8834d6eefb0e81cbeaf`، لكن خطوة Capacitor bridge كانت على API 35 فقط.
+- أضيفت خطوة workflow ثانية لتشغيل نفس اختبار bridge على API 24، دون تغيير كود التطبيق أو تفعيل التكامل. Commit workflow: `55b48c19c4dff05838fad835a1aae91610bc3b22`.
+- تشغيل التحقق الجديد: [50045246774](https://github.com/yasser3381/mukhbiri-build/actions/runs/50045246774). عند تسجيل هذه المذكرة، job `154277475681` ما زال قيد التنفيذ في إعداد Gradle؛ لم تصدر نتيجة API 24 بعد.
+- يظل `integrationEnabled=false`، ولم يتم تعديل المستودع الخاص أو تشغيل ترحيل بيانات أو نشر إصدار.

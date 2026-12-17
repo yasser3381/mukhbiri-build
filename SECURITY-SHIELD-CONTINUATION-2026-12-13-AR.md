@@ -4018,3 +4018,41 @@
 - كل التعديلات في harness العام فقط؛ لا تعديل على private source أو production.
 - `integrationEnabled=false`، ولا كشف أو استدعاء للترحيل، ولا كتابة إلى بيانات إنتاجية.
 - حتى نجاح Android WebView test تبقى النتائج مرشح harness معزولاً. بعده يلزم تدقيق مسارات OwnerData خارج facade، ثم اختبار preview/confirm/commit قبل أي ربط إنتاجي.
+
+
+## Section 282 — اكتمال اختبار Android المعزول وتدقيق فجوة المصدر الإنتاجي (17 ديسمبر 2026)
+
+### 282.1 نتيجة تشغيل Android
+- Android workflow [50104286036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50104286036) اكتمل `conclusion=success` على commit المرشح `07e09a35b26ae32e000c0c4b233bfcde6f6687bd`.
+- Capacitor WebView bridge: API35 `Finished 3 tests`، وAPI24 `Finished 3 tests`؛ شملت تسجيل plugins، قفل native، وعمليات OwnerData/Persistence المشفرة تحت token واحد.
+- Directory flock: API35 `Finished 6 tests`.
+- Bundle writer/restore: API24 وAPI35 `Finished 5 tests` لكل منصة.
+- Android API35 full instrumentation: `Finished 103 tests` و`BUILD SUCCESSFUL`.
+- خطوات Debug/Release compile، Debug-only fault injection check، staging assets، preserved source snapshots، والاختبارات الأخرى اكتملت بنجاح.
+- لم يُعَد تشغيل نفس الاختبارات بعد ذلك على نفس commit؛ memo-only update لا يغير كود الاختبار.
+
+### 282.2 تدقيق المصدر الخاص بعد نجاح المرشح
+- تمت مراجعة الفرع الخاص `feature/daily-report-backup-gate-contract-2026-12-13` قراءة فقط. HEAD لم يُعدّل.
+- بصمات الملفات في ذلك الفرع:
+  - `android-bridge.js`: `2988b19f13ffb71cf501c056ccf96785d93864ee`.
+  - `MukhbiriOwnerDataPlugin.java`: `bc94304146e2804f6b74431a914ce3cd1b5bcea3`.
+  - `MukhbiriMigrationBackupPlugin.java`: `bec2ff14de2f1e9b45d3ba1e60b174f94743c683`.
+  - `lan-sync-v2-android-storage.js`: `abf495f8ccea6ae32a853af37d71a2e2f0023a6a`.
+  - `lan-sync-v2-android-snapshot-storage.js`: `9c2b3e9c890002a372b2f577f11d3d58ff9f09cb`.
+  - `lan-sync-v2-persistence.js`: `52ae7eb66bdc27a1357beb96926098e849e2745f`.
+  - `prepare-www.js`: `929d282b64647f269b1801ff37bb8810b2185e5b`.
+  - `post-sync.js`: `3e094086028b122baf2b786d9ea2f69f8c68d038`.
+- OwnerData wrappers في private `android-bridge.js` تستدعي `writeEncrypted/readEncrypted/existsEncrypted` دون lock context أو `lockToken`. محولا journal/snapshot يستدعيان callbacks دون تمرير سياق عملية.
+- `lan-sync-v2-persistence.js` الخاص لا يحتوي `lockProvider` أو acquire/withExclusiveLock؛ يستخدم Promise queue محلية فقط.
+- `MukhbiriOwnerDataPlugin.java` لا يحتوي lockToken أو flock/FileChannel lock؛ methods الأربعة status/writeEncrypted/existsEncrypted/readEncrypted لا تفرض قفل الترحيل.
+- `MukhbiriMigrationBackupPlugin.java` لا يحتوي lockToken أو flock/FileChannel lock.
+- `post-sync.js` يسجل OwnerData وMigrationBackup plugins، ولا يسجل MigrationBackupLock plugin. شجرة private branch لا تحتوي أي lock provider أو native migration lock plugin أو lock implementation.
+- `prepare-www.js` يحقن `lan-sync-v2-android-storage.js` و`lan-sync-v2-android-bootstrap.js` و`android-bridge.js`، لكنه لا يحقن `android-migration-lock-provider.js`. و`index.html` لا يحمّل مزود القفل.
+- هذا يؤكد أن نجاح Section282.1 يخص candidate harness فقط ولا يمكن إسقاطه على تطبيق الإنتاج؛ مسار Android الفعلي ما زال غير محمي بقفل مشترك عابر للعمليات.
+- يوجد أيضاً مسار bootstrap يستدعي `persistence.load/save` لتسوية/تهيئة التخزين؛ لا يجوز افتراض أن قفل candidate يحميه في private source قبل دمج سياق القفل في facade وكل adapters.
+
+### 282.3 قرار المتابعة
+- لا تُنقل التغييرات إلى private app repo تلقائياً، ولا يُفعّل `integrationEnabled`، ولا يُكشف أو يُستدعى `migrateDailyReportLedger()`.
+- الخطوة التالية الآمنة هي إعداد integration patch منفصل في harness يغطي private source snapshots: lock provider native plugin، تسجيله في MainActivity، script injection، explicit lock context propagation عبر persistence/journal/snapshot/OwnerData/backup، وإعادة التحقق من كل مسار bootstrap/recovery.
+- يجب أن تتضمن بوابة القبول اختبارات API24/API35 عبر WebView الفعلي، وcross-process lock contention، process death/reacquire، OwnerData calls خارج facade، ورفض أي IO دون token. بعدها فقط يمكن إعداد خطة نقل يدوية ومراجعة إلى branch خاص، دون تطبيقها تلقائياً.
+- لم يحدث أي تعديل على private repo أو بيانات الإنتاج. `integrationEnabled=false` باقٍ كما هو.

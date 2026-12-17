@@ -80,6 +80,12 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
         return directoryFd;
     }
 
+    /** Returns the trusted parent descriptor while this candidate still owns its flock. */
+    synchronized int parentFd() {
+        ensureOpen();
+        return parentFd;
+    }
+
     synchronized void assertOpen() {
         ensureOpen();
     }

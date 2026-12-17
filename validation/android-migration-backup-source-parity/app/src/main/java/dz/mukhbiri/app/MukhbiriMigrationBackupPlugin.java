@@ -16,8 +16,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileDescriptor;
-import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyStore;
@@ -28,7 +26,6 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
-import java.util.UUID;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -331,83 +328,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             Arrays.fill(iv, (byte) 0);
             Arrays.fill(ciphertext, (byte) 0);
         }
-    }
-
-    static File writeExclusiveDurable(File dir, String operationId, byte[] bytes) throws Exception {
-        if (!validOperationId(operationId) || bytes == null || bytes.length < 1 || bytes.length > MAX_STORED_BYTES) {
-            throw new IllegalArgumentException("invalid exclusive backup write");
-        }
-        if (isSymbolicLink(dir) || !dir.isDirectory()) throw new IllegalStateException("unsafe backup directory");
-        File target = new File(dir, fileName(operationId));
-        File temporary = new File(dir, "." + fileName(operationId) + "." + UUID.randomUUID() + ".tmp");
-        FileDescriptor fd = null;
-        boolean published = false;
-        try {
-            fd = Os.open(temporary.getAbsolutePath(),
-                OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL, 0600);
-            int offset = 0;
-            while (offset < bytes.length) {
-                int count = Os.write(fd, bytes, offset, bytes.length - offset);
-                if (count <= 0) throw new IllegalStateException("short native backup write");
-                offset += count;
-            }
-            Os.fsync(fd);
-            Os.close(fd);
-            fd = null;
-
-            // link() is an atomic no-replace publication on the app-private filesystem.
-            Os.link(temporary.getAbsolutePath(), target.getAbsolutePath());
-            published = true;
-            syncDirectory(dir);
-
-            byte[] readBack = readStoredFile(target);
-            try {
-                if (!MessageDigest.isEqual(bytes, readBack)) throw new IllegalStateException("native backup read-back mismatch");
-            } finally {
-                Arrays.fill(readBack, (byte) 0);
-            }
-            Os.remove(temporary.getAbsolutePath());
-            syncDirectory(dir);
-            return target;
-        } catch (Exception error) {
-            if (fd != null) {
-                try { Os.close(fd); } catch (Exception ignored) {}
-            }
-            if (!published) {
-                try { Os.remove(temporary.getAbsolutePath()); } catch (Exception ignored) {}
-            }
-            throw error;
-        }
-    }
-
-    private static void syncDirectory(File dir) throws Exception {
-        FileDescriptor directory = Os.open(dir.getAbsolutePath(), OsConstants.O_RDONLY, 0);
-        try {
-            Os.fsync(directory);
-        } finally {
-            Os.close(directory);
-        }
-    }
-
-    private static byte[] readStoredFile(File file) throws Exception {
-        if (isSymbolicLink(file) || !file.isFile() || file.length() < MAGIC.length + 1 + 16 + IV_BYTES + 16
-            || file.length() > MAX_STORED_BYTES) throw new IllegalArgumentException("invalid migration backup file");
-        FileInputStream input = new FileInputStream(file);
-        ByteArrayOutputStream output = new ByteArrayOutputStream((int) file.length());
-        byte[] buffer = new byte[8192];
-        int total = 0;
-        try {
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_STORED_BYTES) throw new IllegalArgumentException("migration backup too large");
-                output.write(buffer, 0, count);
-            }
-        } finally {
-            input.close();
-            Arrays.fill(buffer, (byte) 0);
-        }
-        return output.toByteArray();
     }
 
     private static boolean containsBackupFiles(File dir) {

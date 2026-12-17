@@ -89,9 +89,12 @@ test('persistence propagates one live native lock context through journal and sn
   });
 
   await persistence.ensureReady();
-  await persistence.save(JSON.stringify(makeState()));
+  const changedState = makeState();
+  changedState.damageReports = [{ id: 'lock-context-proof', title: 'journal write under native lock' }];
+  await persistence.save(JSON.stringify(changedState));
   const loaded = JSON.parse(await persistence.load());
   assert.deepEqual(loaded.dailyReports, makeState().dailyReports);
+  assert.deepEqual(loaded.damageReports, changedState.damageReports);
   assert.ok(calls.length > 0);
   assert.ok(calls.every(call => /^native-lock-\d+$/.test(call.token)));
   assert.ok(calls.some(call => call.type === 'journal' && call.method === 'write'));

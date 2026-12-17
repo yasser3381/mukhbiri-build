@@ -310,14 +310,8 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                    const initialState = Object.assign({}, emptyState, {\n" +
                 "                      damageReports:[{id:'conflict-webview-1',label:'local'}]\n" +
                 "                    });\n" +
-                "                    const bootstrapRecovery = {\n" +
-                "                      classify(localText,durableText) {\n" +
-                "                        if(durableText===null && localText!==null) return {status:'local-only'};\n" +
-                "                        if(localText===durableText) return {status:'identical'};\n" +
-                "                        return {status:'conflict'};\n" +
-                "                      },\n" +
-                "                      parseState(text) { try { const value=JSON.parse(text); return value&&typeof value==='object'&&!Array.isArray(value)?{status:'valid'}:{status:'invalid'}; } catch(_) { return {status:'invalid'}; } }\n" +
-                "                    };\n" +
+                "                    const bootstrapRecovery = window.MukhbiriDataRecovery;\n" +
+                "                    if(!bootstrapRecovery || typeof bootstrapRecovery.classify!=='function' || typeof bootstrapRecovery.parseState!=='function') throw new Error('actual Android data recovery module is unavailable');\n" +
                 "                    let bootstrapLocalState=null;\n" +
                 "                    const bootstrapped = await window.MukhbiriLanSyncAndroidBootstrap.bootstrap({\n" +
                 "                      persistence, recovery:bootstrapRecovery, localText:JSON.stringify(initialState), legacyText:null,\n" +

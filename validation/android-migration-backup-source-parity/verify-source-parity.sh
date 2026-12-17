@@ -10,6 +10,9 @@ actual_session="$(git hash-object "$session")"
 expected_plugin="bec2ff14de2f1e9b45d3ba1e60b174f94743c683"
 expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
 expected_bootstrap="3da468185e6ca149844a6a40cb81f41ea1652a02"
+expected_recovery="5a7753abbb8584491fa0eadca0b85f39d46ff75f"
+recovery="source-snapshots/data-recovery-core.js.snapshot"
+actual_recovery="$(git hash-object "$recovery")"
 expected_bridge="2988b19f13ffb71cf501c056ccf96785d93864ee"
 bridge_snapshot="source-snapshots/android-bridge.js.snapshot"
 actual_bridge="$(git hash-object "$bridge_snapshot")"
@@ -25,6 +28,11 @@ if [[ "$actual_session" != "$expected_session" ]]; then
   exit 1
 fi
 
+if [[ "$actual_recovery" != "$expected_recovery" ]]; then
+  echo "Private data recovery source snapshot mismatch: $actual_recovery" >&2
+  exit 1
+fi
+
 if [[ "$actual_bridge" != "$expected_bridge" ]]; then
   echo "Private Android bridge source snapshot mismatch: $actual_bridge" >&2
   exit 1
@@ -35,4 +43,4 @@ if [[ "$actual_bootstrap" != "$expected_bootstrap" ]]; then
   exit 1
 fi
 
-echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap bridge=$actual_bridge
+echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap bridge=$actual_bridge recovery=$actual_recovery

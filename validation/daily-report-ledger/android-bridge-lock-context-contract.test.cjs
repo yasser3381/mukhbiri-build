@@ -85,3 +85,18 @@ test('Android bootstrap source is preserved and staged into the isolated WebView
   assert.match(workflow, /android-migration-lock-provider\.js lan-sync-v2-android-bootstrap\.js/);
   assert.ok(index.includes('<script src="lan-sync-v2-android-bootstrap.js"></script>'));
 });
+
+test('Android WebView integration stages and uses the exact data recovery module', () => {
+  const recovery = read('data-recovery-core.js');
+  assert.match(recovery, /root\.MukhbiriDataRecovery = api/);
+  assert.match(recovery, /function classify\(localText, durableText\)/);
+  const snapshotsRoot = path.join(root, '..', 'android-migration-backup-source-parity', 'source-snapshots');
+  const snapshot = fs.readFileSync(path.join(snapshotsRoot, 'data-recovery-core.js.snapshot'), 'utf8');
+  assert.equal(gitBlobSha(snapshot), '5a7753abbb8584491fa0eadca0b85f39d46ff75f');
+  const workflow = fs.readFileSync(path.join(root, '..', '..', '.github', 'workflows', 'android-migration-backup-source-parity.yml'), 'utf8');
+  const index = fs.readFileSync(path.join(root, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'assets', 'public', 'index.html'), 'utf8');
+  const java = fs.readFileSync(path.join(root, '..', 'android-migration-backup-source-parity', 'app', 'src', 'androidTest', 'java', 'dz', 'mukhbiri', 'app', 'MigrationLockCapacitorBridgeTest.java'), 'utf8');
+  assert.match(workflow, /lan-sync-v2-android-bootstrap\.js data-recovery-core\.js/);
+  assert.ok(index.includes('<script src="data-recovery-core.js"></script>'));
+  assert.match(java, /window\.MukhbiriDataRecovery/);
+});

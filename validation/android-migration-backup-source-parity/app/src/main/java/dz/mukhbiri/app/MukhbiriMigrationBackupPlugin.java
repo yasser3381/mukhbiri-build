@@ -332,7 +332,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     private static boolean containsBackupFiles(File dir) {
         File[] files = dir.listFiles();
-        if (files == null) return false;
+        if (files == null) return true; // inspection failure must never permit key regeneration
         for (File file : files) {
             if (file.getName().endsWith(".bundle") || file.getName().endsWith(".tmp") || (file.isFile() && file.getName().endsWith(".mgbak"))) return true;
         }

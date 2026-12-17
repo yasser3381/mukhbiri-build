@@ -36,7 +36,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * deletes the legacy Capacitor DATA files. Integration is deliberately gated.
  */
 @CapacitorPlugin(name = "MukhbiriOwnerData")
-public class MukhbiriOwnerDataPlugin extends Plugin {
+public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     private static final String KEY_ALIAS = "mukhbiri.owner.data.wrap.v1";
     private static final String ROOT = "mukhbiri-owner-secure-stage";
     private static final int IV_BYTES = 12;

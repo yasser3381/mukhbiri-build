@@ -40,6 +40,7 @@ public final class AndroidBridgePersistenceCandidateTest {
         BridgeActivity activity = (BridgeActivity) launched;
         try {
             WebView webView = activity.getBridge().getWebView();
+            awaitWebViewPageReady(instrumentation, webView, 30);
             awaitBoolean(instrumentation, webView,
                 "Boolean(window.Capacitor && window.Capacitor.Plugins && "
                 + "window.Capacitor.Plugins.MukhbiriOwnerAuth && "
@@ -145,6 +146,26 @@ public final class AndroidBridgePersistenceCandidateTest {
         return count;
     }
 
+    private static void awaitWebViewPageReady(android.app.Instrumentation instrumentation,
+                                               WebView webView, int timeoutSeconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        AtomicReference<String> state = new AtomicReference<>("not sampled");
+        while (System.nanoTime() < deadline) {
+            instrumentation.runOnMainSync(() -> state.set(
+                "url=" + webView.getUrl()
+                + ", progress=" + webView.getProgress()
+                + ", attached=" + webView.isAttachedToWindow()
+                + ", visibility=" + webView.getVisibility()
+                + ", windowVisibility=" + webView.getWindowVisibility()));
+            String current = state.get();
+            if (current.contains("url=http") && current.contains("progress=100")
+                    && current.contains("attached=true")) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Capacitor WebView did not finish loading before JavaScript evaluation: "
+            + state.get());
+    }
+
     private static void awaitBoolean(android.app.Instrumentation instrumentation, WebView webView,
                                      String expression, int timeoutSeconds) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
@@ -179,7 +200,11 @@ public final class AndroidBridgePersistenceCandidateTest {
             result.set(value);
             completed.countDown();
         }));
-        assertTrue("WebView JavaScript evaluation completed within 15 seconds", completed.await(15, TimeUnit.SECONDS));
+        assertTrue("WebView JavaScript evaluation completed within 15 seconds; url="
+            + webView.getUrl() + ", progress=" + webView.getProgress()
+            + ", attached=" + webView.isAttachedToWindow()
+            + ", script=" + script.substring(0, Math.min(script.length(), 180)),
+            completed.await(15, TimeUnit.SECONDS));
         String raw = result.get();
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }

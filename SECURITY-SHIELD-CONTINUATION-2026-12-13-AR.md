@@ -4245,3 +4245,34 @@
 - التغيير محصور في harness العام: commit `3f206b05a59e544862db311fa3958e7b9aae351e`.
 - تشغيل Android source-parity بدأ على هذا commit: [GitHub Actions run 50174507105](https://github.com/yasser3381/mukhbiri-build/actions/runs/50174507105). الحالة وقت كتابة هذا السجل: قيد التنفيذ؛ لا تُسجل نتيجة نجاح قبل اكتمال الاختبارات.
 - لا تعديل للمصدر الخاص أو الإنتاج، ولا تفعيل للتكامل أو الترحيل.
+
+
+## Section 292 — نجاح فرض القفل على OwnerData.status في Capacitor (17 ديسمبر 2026)
+
+### 292.1 تصحيح فشل التوقع النصي
+- تشغيل Section291 الأول [50174507105](https://github.com/yasser3381/mukhbiri-build/actions/runs/50174507105) فشل في خطوة اختبار Capacitor lock bridge بسبب أن assertion بقي يتوقع marker القديم بعد توسيع الاختبار ليشمل status.
+- لم يكن سبب الفشل رفض القفل أو فشل العمليات؛ كان عدم تطابق نص marker في assertion.
+- تم تحديث assertion إلى `OWNER_DATA_STATUS_READ_WRITE_EXISTS_REQUIRE_SHARED_FLOCK_PASS` في commit `b751c739255db0cc876943bdab7b804240101747`، دون تغيير plugin أو عقد القفل.
+
+### 292.2 نتيجة التحقق
+- التشغيل الجديد [50181832644](https://github.com/yasser3381/mukhbiri-build/actions/runs/50181832644)، run number 179، على commit `b751c739255db0cc876943bdab7b804240101747` انتهى `conclusion=success`.
+- جميع خطوات job `private-source-parity` انتهت success، بما فيها:
+  - التحقق من snapshots الدقيقة للمصدر الخاص: `SOURCE_SNAPSHOT_PASS`.
+  - تجميع مرشح القفل في Debug وRelease.
+  - اختبار Capacitor lock bridge على API35: بدأ اختباراً واحداً وأنهاه بنجاح، وظهر `BUILD SUCCESSFUL`.
+  - اختبار Capacitor lock/backup bridge على API24: بدأ اختباراً واحداً وأنهاه بنجاح.
+  - اختبار Android bridge المشفر، directory lock، bundle writer/restore، renameat2، واختبارات filesystem.
+  - Android exact-source instrumentation أنهى 105 اختبارات؛ حالتا API24 الخاصة بقدرة renameat2 تم تخطيهما عمداً في API35.
+- لا توجد إعادة تشغيل لاختبارات Section288؛ هذا تشغيل جديد لأن assertion تغيّر في commit جديد.
+
+### 292.3 ما الذي ثبت وما الذي لم يثبت
+- ثبت أن OwnerData.status والعمليات encrypted read/write/exists في مرشح OwnerData المعزول ترفض غياب lock token، وتقبل التصريح الحي، وترفض التصريح القديم بعد تحرير القفل؛ والاختبار يظل يثبت `integrationEnabled=false`.
+- هذا إثبات لسلوك المرشح في harness العام فقط. لا يغيّر حقيقة أن المصدر الخاص الذي دُقق في Sections289–290 لا يفرض القفل بعد، ولا يعني أن التطبيق الإنتاجي صار آمناً للترحيل.
+- بقي تشخيص hard-link على المحاكي API35 يعيد EACCES؛ هذه ملاحظة بيئية/نظام ملفات موثقة، ولا تُخفى ولا تُعامل كنجاح لطريقة hard-link. مسار renameat2 candidate اجتاز اختبارات النشر ذات الصلة.
+- لا تعديل في private repo أو بيانات الإنتاج، ولا تفعيل integration أو migration، ولا دمج أو إصدار.
+
+### 292.4 نقطة الاستئناف
+- فرع التحقق: `validation/daily-report-ledger-2026-12-11`.
+- آخر commit كود: `b751c739255db0cc876943bdab7b804240101747`.
+- آخر commit مذكرة: سيُثبت في سجل GitHub بعد حفظ هذا القسم.
+- الخطوة التالية: مواصلة اختبار حدود القفل عبر عمليات Android منفصلة/تزامن حقيقي ورفض stale-token بعد انتهاء lease، ثم تدقيق تغطية كل direct native IO بما فيها تهيئة المفاتيح وتعداد الملفات. لا تكرر تشغيل 50181832644 على نفس commit.

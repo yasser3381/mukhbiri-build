@@ -167,16 +167,34 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 if (isSymbolicLink(bundlePath)) {
                     throw new IllegalStateException("unsafe migration backup bundle symbolic link");
                 }
-                if (!bundlePath.exists()) {
-                    JSObject missing = new JSObject();
-                    missing.put("state", "NOT_FOUND");
-                    missing.put("errorCode", "BACKUP_NOT_FOUND");
-                    call.reject("لا توجد نسخة ترحيل محفوظة لهذا المعرّف.", "BACKUP_NOT_FOUND", missing);
-                    return;
-                }
                 SecretKey key = getExistingKey();
-                stored = BackupArtifactBundleReader.readStoredArtifact(
-                    operationLock, bundleName, key);
+                if (bundlePath.exists()) {
+                    // A present bundle is authoritative: corruption must not trigger
+                    // downgrade to a legacy file with the same operation ID.
+                    stored = BackupArtifactBundleReader.readStoredArtifact(
+                        operationLock, bundleName, key);
+                } else {
+                    // Preserve read compatibility for valid pre-bundle .mgbak files.
+                    // Read them relative to the pinned directory descriptor with no-follow
+                    // semantics; never use a pathname-based FileInputStream here.
+                    String legacyName = fileName(operationId);
+                    File legacyPath = new File(dir, legacyName);
+                    if (isSymbolicLink(legacyPath)) {
+                        throw new IllegalStateException("unsafe legacy migration backup symbolic link");
+                    }
+                    if (!legacyPath.exists()) {
+                        JSObject missing = new JSObject();
+                        missing.put("state", "NOT_FOUND");
+                        missing.put("errorCode", "BACKUP_NOT_FOUND");
+                        call.reject("لا توجد نسخة ترحيل محفوظة لهذا المعرّف.", "BACKUP_NOT_FOUND", missing);
+                        return;
+                    }
+                    stored = NativeRenameNoReplace.readFileAt(
+                        operationLock.directoryFd(), legacyName, MAX_STORED_BYTES);
+                    if (!BackupArtifactVerifier.isRestorable(stored, legacyName, key)) {
+                        throw new IllegalStateException("legacy migration backup is not restorable");
+                    }
+                }
                 plain = decryptStored(stored, operationId, key);
                 String text = new String(plain, StandardCharsets.UTF_8);
                 validateEnvelope(text, operationId);

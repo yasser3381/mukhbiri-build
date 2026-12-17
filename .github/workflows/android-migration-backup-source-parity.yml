@@ -9,6 +9,8 @@ on:
       - "validation/android-migration-backup-source-parity/README.md"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerSession.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerDataLockCandidatePlugin.java"
+      - "validation/android-migration-backup-source-parity/source-snapshots/MukhbiriOwnerDataPlugin.java.snapshot"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriSecureStorePlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DirectoryFlockLockCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/ExclusiveDirectoryBundleWriterCandidate.java"

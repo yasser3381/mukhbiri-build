@@ -32,6 +32,59 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
 public final class MigrationLockCapacitorBridgeTest {
+
+    @Test
+    public void ownerDataEncryptedReadWriteAndExistsRequireTheSharedNativeFlock() throws Exception {
+        android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        android.content.Context context = instrumentation.getTargetContext();
+        MukhbiriOwnerSession.unlock(1);
+        Intent intent = new Intent(context, MigrationLockBridgeTestActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity launched = instrumentation.startActivitySync(intent);
+        BridgeActivity activity = (BridgeActivity) launched;
+        try {
+            WebView webView = activity.getBridge().getWebView();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            boolean ready = false;
+            while (System.nanoTime() < deadline) {
+                Object value = evaluate(instrumentation, webView,
+                    "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriOwnerData)");
+                if (Boolean.TRUE.equals(value)) { ready = true; break; }
+                Thread.sleep(100);
+            }
+            assertTrue("OwnerData candidate plugin is registered in the isolated Capacitor host", ready);
+            String fileId = "shared-lock-" + UUID.randomUUID().toString().replace("-", "");
+            String payload = "{\\"lockTest\\":\\"encrypted-owner-data\\",\\"value\\":17}";
+            evaluate(instrumentation, webView,
+                "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriOwnerData;"
+                + "let rejected=0;for(const fn of ["
+                + "()=>p.writeEncrypted({fileType:'journal',fileId:'" + fileId + "',data:" + JSONObject.quote(payload) + "}),"
+                + "()=>p.readEncrypted({fileType:'journal',fileId:'" + fileId + "'}),"
+                + "()=>p.existsEncrypted({fileType:'journal',fileId:'" + fileId + "'})]){"
+                + "try{await fn();}catch(e){if(e.code==='LOCK_REQUIRED')rejected++;else throw e;}}"
+                + "if(rejected!==3)throw new Error('OwnerData APIs did not all reject missing lock token');"
+                + "const lock=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
+                + "const held=await lock.acquireLock();const token=held.token;"
+                + "try{const w=await p.writeEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "',data:" + JSONObject.quote(payload) + "});"
+                + "if(!w.ok)throw new Error('encrypted OwnerData write failed');"
+                + "const e=await p.existsEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
+                + "if(!e.exists)throw new Error('encrypted OwnerData file not found');"
+                + "const r=await p.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
+                + "if(r.data!==" + JSONObject.quote(payload) + ")throw new Error('encrypted OwnerData read-back mismatch');"
+                + "}finally{await lock.releaseLock({token});}"
+                + "let staleRejected=false;try{await p.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});}"
+                + "catch(e){staleRejected=e.code==='LOCK_REQUIRED';}"
+                + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
+                + "window.__migrationLockResult='OWNER_DATA_ENCRYPTED_SHARED_FLOCK_READ_WRITE_EXISTS_PASS';"
+                + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
+            assertEquals("OWNER_DATA_ENCRYPTED_SHARED_FLOCK_READ_WRITE_EXISTS_PASS",
+                awaitResult(instrumentation, webView, 45));
+        } finally {
+            MukhbiriOwnerSession.lock();
+            instrumentation.runOnMainSync(launched::finish);
+        }
+    }
+
     @Test
     public void registeredCapacitorPluginAcquiresAssertsAndReleasesAfterSessionExpiry() throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();

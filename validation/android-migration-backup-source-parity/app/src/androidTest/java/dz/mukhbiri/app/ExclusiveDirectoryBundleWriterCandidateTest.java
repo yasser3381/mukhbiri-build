@@ -115,7 +115,7 @@ public final class ExclusiveDirectoryBundleWriterCandidateTest {
     private static void assertWriterFailureLeavesExpectedState(String stage,
             BackupArtifactStatusClassifier.State expectedState, boolean closeFailure) throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
-        String sourceText = "{\\"settings\\":{},\\"reference\\":{},\\"records\\":[1]}";
+        String sourceText = "{\"settings\":{},\"reference\":{},\"records\":[1]}";
         byte[] expected = sourceText.getBytes(StandardCharsets.UTF_8);
         byte[] plain = envelope(operationId, sourceText);
         byte[] stored = encrypt(operationId, plain);

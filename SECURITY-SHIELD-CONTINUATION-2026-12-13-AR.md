@@ -4344,3 +4344,25 @@
 - لا تعديل كود ولا تشغيل CI في هذه المتابعة؛ لأن تنفيذ الكتابة الذرية descriptor-relative يتطلب توسيع JNI وعقد الاستعادة معاً، وليس مجرد إضافة فحص inode.
 - Section294 تبقى فجوة مفتوحة. المرشح لا يعتبر جاهزاً للنقل إلى التطبيق الخاص، ولا يثبت هذا العمل سلامة تكامل الإنتاج.
 - لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار.
+
+## Section 296 — تثبيت هوية مجلد OwnerData الشقيق تحت قفل المجلد الأب (18 ديسمبر 2026)
+
+### 296.1 التنفيذ المعزول
+- في harness العام فقط، أضيف accessor محدود إلى `DirectoryFlockLockCandidate` لإتاحة parent directory FD ما دام القفل مفتوحاً.
+- أضيف `PinnedOwnerDataDirectoryCandidate` لفتح `mukhbiri-owner-secure-stage` باستخدام `openat(O_DIRECTORY|O_NOFOLLOW)` نسبةً إلى parent FD نفسه الذي يمسك flock.
+- يدعم المرشح إنشاء المجلد لأول مرة تحت القفل عبر `mkdirat` ثم fsync للـ parent قبل فتحه وتثبيت FD.
+- يتحقق `assertCurrent()` من صلاحية القفل ومن أن اسم المجلد ما زال يشير إلى inode المثبت باستخدام `isDirectoryAtCurrent`.
+- أضيفت اختبارات Android لحالة الإنشاء الأول، ورفض المجلد المفقود عندما لا يسمح بالإنشاء، ورفض استبدال inode، ورفض symbolic link.
+- أضيفت مسارات الملف والاختبار إلى workflow حتى تُشغّل CI عند تغيّرهما.
+
+### 296.2 commits وتشغيل التحقق
+- accessor: `5c1dc38ed45c89bcfa3908cdb3889a3169f8597a`.
+- المرشح: `d6366fbad91b41acaa8fb822481e3ac0fa873bea`.
+- الاختبارات: `fbe8e1095cf196214e2966b541c6d5fcbb80ab7e`.
+- تحديث workflow: `9eb418902a3788290555f97558878a66ee233f96`.
+- تشغيل Android source parity الحالي: [50185785942](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185785942)؛ كان `in_progress` عند تسجيل هذا القسم. يوجد تشغيل سابق على commit accessor فقط [50185734930](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185734930)، ولا يُعد بديلاً عن تشغيل commit الذي يتضمن الاختبارات الجديدة.
+
+### 296.3 حدود الإثبات
+- هذا يثبت pinning وهوية مجلد OwnerData على مستوى directory FD فقط إذا اجتازت اختبارات CI؛ ولا ينقل بعد `AtomicFile` أو عمليات قراءة/كتابة OwnerData إلى descriptor-relative IO.
+- لا تزال فجوة TOCTOU داخل عمليات `File` و`AtomicFile` قائمة، ولا يزال عقد الاستبدال الذري والاستعادة `.bak` غير منفذ.
+- لم يتم تعديل plugin الخاص أو بيانات الإنتاج، ولم تتغير صيغة النسخ الاحتياطي، وما زال `integrationEnabled=false` ولم يُفعّل migration أو الدمج أو الإصدار.

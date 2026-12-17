@@ -9,6 +9,9 @@ actual_session="$(git hash-object "$session")"
 
 expected_plugin="bec2ff14de2f1e9b45d3ba1e60b174f94743c683"
 expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
+expected_bootstrap="3da468185e6ca149844a6a40cb81f41ea1652a02"
+bootstrap="source-snapshots/lan-sync-v2-android-bootstrap.js.snapshot"
+actual_bootstrap="$(git hash-object "$bootstrap")"
 
 if [[ "$actual_plugin" != "$expected_plugin" ]]; then
   echo "Private plugin source snapshot mismatch: $actual_plugin" >&2
@@ -19,4 +22,9 @@ if [[ "$actual_session" != "$expected_session" ]]; then
   exit 1
 fi
 
-echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session"
+if [[ "$actual_bootstrap" != "$expected_bootstrap" ]]; then
+  echo "Private Android bootstrap source snapshot mismatch: $actual_bootstrap" >&2
+  exit 1
+fi
+
+echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap

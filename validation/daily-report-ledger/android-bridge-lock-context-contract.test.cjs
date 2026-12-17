@@ -68,3 +68,18 @@ test('isolated Capacitor WebView stages and loads both encrypted lock-context ad
   assert.ok(index.indexOf('lan-sync-v2-android-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
   assert.ok(index.indexOf('lan-sync-v2-android-snapshot-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
 });
+
+test('Android bootstrap source is preserved and staged into the isolated WebView host', () => {
+  const bootstrap = read('lan-sync-v2-android-bootstrap.js');
+  assert.match(bootstrap, /await opts\.persistence\.load\(\)/);
+  assert.match(bootstrap, /await opts\.persistence\.save\(seedText\)/);
+  assert.match(bootstrap, /await opts\.persistence\.load\(\)/);
+  assert.match(bootstrap, /PERSISTENCE_VERIFY_FAILED/);
+  const snapshotsRoot = path.join(root, '..', 'android-migration-backup-source-parity', 'source-snapshots');
+  const snapshot = fs.readFileSync(path.join(snapshotsRoot, 'lan-sync-v2-android-bootstrap.js.snapshot'), 'utf8');
+  assert.equal(gitBlobSha(snapshot), '3da468185e6ca149844a6a40cb81f41ea1652a02');
+  const workflow = fs.readFileSync(path.join(root, '..', '..', '.github', 'workflows', 'android-migration-backup-source-parity.yml'), 'utf8');
+  const index = fs.readFileSync(path.join(root, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'assets', 'public', 'index.html'), 'utf8');
+  assert.match(workflow, /android-migration-lock-provider\.js lan-sync-v2-android-bootstrap\.js/);
+  assert.match(index, /<script src="lan-sync-v2-android-bootstrap\.js"><\\/script>/);
+});

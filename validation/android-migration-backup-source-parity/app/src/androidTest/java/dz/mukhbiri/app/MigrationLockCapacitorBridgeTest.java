@@ -245,12 +245,12 @@ public final class MigrationLockCapacitorBridgeTest {
                 Object value = evaluate(instrumentation, webView,
                     "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackupLock"
                     + " && window.MukhbiriLanSyncV2Persistence && window.MukhbiriLanSyncV2Journal"
-                    + " && window.MukhbiriAndroidMigrationLockProvider)");
+                    + " && window.MukhbiriAndroidMigrationLockProvider && window.MukhbiriLanSyncAndroidBootstrap)");
                 if (Boolean.TRUE.equals(value)) { ready = true; break; }
                 Thread.sleep(100);
             }
             Object diagnostics = evaluate(instrumentation, webView,
-                "JSON.stringify({url:location.href,capacitor:!!window.Capacitor,plugin:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackupLock),sha:typeof window.MukhbiriSha256,core:typeof window.MukhbiriLanSyncV2Core,journal:typeof window.MukhbiriLanSyncV2Journal,persistence:typeof window.MukhbiriLanSyncV2Persistence,lockProvider:typeof window.MukhbiriAndroidMigrationLockProvider,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
+                "JSON.stringify({url:location.href,capacitor:!!window.Capacitor,plugin:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackupLock),sha:typeof window.MukhbiriSha256,core:typeof window.MukhbiriLanSyncV2Core,journal:typeof window.MukhbiriLanSyncV2Journal,persistence:typeof window.MukhbiriLanSyncV2Persistence,lockProvider:typeof window.MukhbiriAndroidMigrationLockProvider,bootstrap:typeof window.MukhbiriLanSyncAndroidBootstrap,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
             assertTrue("WebView loads the real persistence facade and registered native lock plugin; diagnostics=" + diagnostics, ready);
 
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");
@@ -307,12 +307,24 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                    let unlockedIoRejected=false;\n" +
                 "                    try { await journalStorage.read(); } catch(error) { unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
                 "                    if(!unlockedIoRejected) throw new Error('journal adapter accepted unlocked IO');\n" +
-                "                    await persistence.ensureReady();\n" +
                 "                    const initialState = Object.assign({}, emptyState, {\n" +
                 "                      damageReports:[{id:'conflict-webview-1',label:'local'}]\n" +
                 "                    });\n" +
-                "                    const saved = await persistence.save(JSON.stringify(initialState));\n" +
-                "                    if (!saved || saved.ok !== true) throw new Error('persistence save did not commit');\n" +
+                "                    const bootstrapRecovery = {\n" +
+                "                      classify(localText,durableText) {\n" +
+                "                        if(durableText===null && localText!==null) return {status:'local-only'};\n" +
+                "                        if(localText===durableText) return {status:'identical'};\n" +
+                "                        return {status:'conflict'};\n" +
+                "                      },\n" +
+                "                      parseState(text) { try { const value=JSON.parse(text); return value&&typeof value==='object'&&!Array.isArray(value)?{status:'valid'}:{status:'invalid'}; } catch(_) { return {status:'invalid'}; } }\n" +
+                "                    };\n" +
+                "                    let bootstrapLocalState=null;\n" +
+                "                    const bootstrapped = await window.MukhbiriLanSyncAndroidBootstrap.bootstrap({\n" +
+                "                      persistence, recovery:bootstrapRecovery, localText:JSON.stringify(initialState), legacyText:null,\n" +
+                "                      writeLocalState(text){ bootstrapLocalState=text; }\n" +
+                "                    });\n" +
+                "                    if(!bootstrapped.seeded || bootstrapped.source!=='coordinator' || typeof bootstrapped.reload!=='boolean') throw new Error('Android bootstrap did not seed through the persistence facade');\n" +
+                "                    if(bootstrapLocalState!==null && JSON.parse(bootstrapLocalState).damageReports[0].label!=='local') throw new Error('bootstrap local reconciliation mismatch');\n" +
                 "                    const loaded = JSON.parse(await persistence.load());\n" +
                 "                    if (loaded.damageReports[0].label !== 'local') throw new Error('persistence load mismatch');\n" +
                 "                    const exported = await persistence.exportEnvelope();\n" +

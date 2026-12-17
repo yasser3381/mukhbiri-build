@@ -3969,3 +3969,25 @@
 - journal وsnapshot storage في سيناريو WebView ما زالا in-memory؛ لذلك لا يثبت هذا التشغيل durability مع adapters التخزين الإنتاجية، ولا أن كل OwnerData أو أي مسار كتابة خارج persistence facade يلتزم بالقفل نفسه.
 - لم يثبت بعد تشغيل migration end-to-end أو preview/confirm/commit مع التخزين الإنتاجي؛ لا تكشف migration ولا تفعّل `integrationEnabled`.
 - الخطوة التالية: مراجعة وربط adapters التخزين Android الحقيقية داخل نفس test host، وتحديد/اختبار كل مسارات الكتابة خارج persistence facade لضمان عدم تجاوز flock، ثم اختبار دورة preview/confirm/commit دون بيانات إنتاجية. لا تعديل على المستودع الخاص أو نشر إصدار.
+
+
+## Section 280 — تدقيق adapters التخزين الفعلية في Android: قفل persistence غير موصول بعد (17 ديسمبر 2026)
+
+### 280.1 مصدر Android الخاص — قراءة فقط
+- فُحص الفرع الخاص `feature/daily-report-backup-gate-contract-2026-12-13` دون أي كتابة.
+- `android-bridge.js` ينشئ journal عبر `MukhbiriLanSyncAndroidStorage.createAndroidJournalStorage` وsnapshot عبر `MukhbiriLanSyncAndroidSnapshotStorage.createAndroidSnapshotStorage`، ثم ينشئ persistence باستخدام `journal` و`snapshotStorage` و`emptyState` فقط. لا يمرر `lockProvider`، ولا يهيئ `MukhbiriAndroidMigrationLockProvider`.
+- wrappers `ownerDataRead/Write/Exists` تستدعي `MukhbiriOwnerData` مباشرة دون `lockToken`.
+- `prepare-www.js` يحقن `lan-sync-v2-android-storage.js` و`lan-sync-v2-android-bootstrap.js` و`android-bridge.js` في حزمة Android.
+- `post-sync.js` يسجل `MukhbiriOwnerDataPlugin` و`MukhbiriMigrationBackupPlugin` في MainActivity، لكنه لا يسجل `MukhbiriMigrationBackupLockPlugin`؛ ولم يظهر هذا الـ plugin في مصدر التسجيل الخاص المفحوص.
+
+### 280.2 سلوك OwnerData الأصلي
+- `MukhbiriOwnerDataPlugin.java` يستخدم `filesDir/mukhbiri-owner-secure-stage` لتخزين ملفات journal/snapshot المشفرة.
+- طرق `writeEncrypted`, `readEncrypted`, `existsEncrypted` تتطلب جلسة OWNER، لكنها لا تتطلب رمز قفل أصلي ولا تستدعي flock. الكتابة تمر عبر `AtomicFile` ومسار المجلد الخاص بها.
+- مجلد OwnerData شقيق لمجلد migration backups تحت `filesDir`. هذا يسمح بتصميم قفل أب مشترك، لكنه لا يحقق القفل تلقائياً؛ يجب أن تفرضه كل عملية native تقرأ/تكتب ملفات OwnerData.
+- لذلك نجاح اختبار Section279 يثبت أن facade يعمل داخل WebView وأن native flock plugin يعمل، لكنه لا يثبت أن التخزين المشفر الفعلي يلتزم بنفس القفل؛ اختبار Section279 استخدم journal/snapshot in-memory.
+
+### 280.3 القرار والخطوة التالية
+- لا يكفي حقن `lockProvider` في `createPersistence` وحده؛ يلزم تصميم تمرير نفس lease/token من facade إلى storage adapters ثم إلى native OwnerData، أو بناء native transaction API يملك القفل طوال عمليات القراءة/الكتابة.
+- يجب أن تتشارك OwnerData وMigrationBackup فعلياً نفس lock registry/parent inode، وأن تُرفض جميع عمليات القراءة/الكتابة/الوجود دون token صالح، مع assert قبل وبعد IO وحماية lifetime من الإغلاق المتزامن.
+- يلزم اختبار Capacitor WebView على API24 وAPI35 يستخدم OwnerData plugin الحقيقي أو مرشحاً مطابقاً محفوظ المصدر، مع تخزين journal/snapshot مشفر فعلياً، ثم اختبارات cross-process/close/release والكتابة المتزامنة.
+- لا تُجرى تعديلات على المستودع الخاص، ولا تفعيل لـ `integrationEnabled` أو migration. لا نشر.

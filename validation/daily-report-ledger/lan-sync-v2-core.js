@@ -1,8 +1,9 @@
-'use strict';
+var lanSyncGlobalRoot = typeof globalThis !== 'undefined' ? globalThis
+  : (typeof window !== 'undefined' ? window : this);
 
 const sha256 = typeof module === 'object' && module.exports
   ? require('./lan-sync-sha256')
-  : (typeof globalThis !== 'undefined' && globalThis.MukhbiriSha256);
+  : (lanSyncGlobalRoot && lanSyncGlobalRoot.MukhbiriSha256);
 if (!sha256 || typeof sha256.digest !== 'function') {
   throw new Error('Load lan-sync-sha256.js before the LAN sync v2 core.');
 }
@@ -333,4 +334,4 @@ const api = {
 };
 
 if (typeof module === 'object' && module.exports) module.exports = api;
-if (typeof globalThis !== 'undefined') globalThis.MukhbiriLanSyncV2Core = api;
+if (lanSyncGlobalRoot) lanSyncGlobalRoot.MukhbiriLanSyncV2Core = api;

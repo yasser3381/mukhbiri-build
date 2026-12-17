@@ -50,6 +50,7 @@ test('candidate Android storage adapters require lock context for every native I
   const snapshot = read('lan-sync-v2-android-snapshot-storage.js');
   for (const source of [journal, snapshot]) {
     assert.match(source, /function currentLockContext\(\)/);
+    assert.match(source, /function createAndroid(?:Journal|Snapshot)Storage\(ownerData\) \{\s*let lockContextProvider = null/);
     assert.match(source, /OWNER_DATA_LOCK_REQUIRED/);
     assert.match(source, /ownerData\.ownerDataExists\(FILE_TYPE, FILE_ID, lockContext\)/);
     assert.match(source, /ownerData\.ownerDataRead\(FILE_TYPE, FILE_ID, lockContext\)/);

@@ -8,20 +8,19 @@
   const FILE_TYPE = 'snapshot';
   const FILE_ID = 'app-state-v2';
   const MAX_BYTES = 20 * 1024 * 1024;
-  let lockContextProvider = null;
-
-  function currentLockContext() {
-    const context = lockContextProvider && lockContextProvider();
-    if (!context || typeof context.assertCurrent !== 'function'
-        || typeof context.getNativeToken !== 'function') {
-      const error = new Error('Android snapshot IO requires the active persistence transaction lock.');
-      error.code = 'OWNER_DATA_LOCK_REQUIRED';
-      throw error;
-    }
-    return context;
-  }
-
   function createAndroidSnapshotStorage(ownerData) {
+    let lockContextProvider = null;
+    function currentLockContext() {
+      const context = lockContextProvider && lockContextProvider();
+      if (!context || typeof context.assertCurrent !== 'function'
+          || typeof context.getNativeToken !== 'function') {
+        const error = new Error('Android snapshot IO requires the active persistence transaction lock.');
+        error.code = 'OWNER_DATA_LOCK_REQUIRED';
+        throw error;
+      }
+      return context;
+    }
+
     if (!ownerData || typeof ownerData.ownerDataExists !== 'function'
         || typeof ownerData.ownerDataRead !== 'function'
         || typeof ownerData.ownerDataWrite !== 'function') {

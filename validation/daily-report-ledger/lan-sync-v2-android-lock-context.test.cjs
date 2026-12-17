@@ -101,3 +101,22 @@ test('persistence propagates one live native lock context through journal and sn
   assert.ok(calls.some(call => call.type === 'snapshot' && call.method === 'write'));
   assert.ok(calls.some(call => call.type === 'snapshot' && call.method === 'read'));
 });
+
+test('separate adapter instances retain independent lock-context providers', async () => {
+  const seen = [];
+  const ownerData = {
+    async ownerDataExists(type, id, context) { seen.push(context); return false; },
+    async ownerDataRead(type, id, context) { seen.push(context); return { data: null }; },
+    async ownerDataWrite(type, id, data, context) { seen.push(context); return { ok: true }; }
+  };
+  const first = createAndroidJournalStorage(ownerData);
+  const second = createAndroidJournalStorage(ownerData);
+  const firstLock = { async assertCurrent(){}, getNativeToken(){ return 'first-native-token'; } };
+  const secondLock = { async assertCurrent(){}, getNativeToken(){ return 'second-native-token'; } };
+  first.setLockContextProvider(() => firstLock);
+  second.setLockContextProvider(() => secondLock);
+  await first.read();
+  await second.read();
+  assert.equal(seen[0], firstLock);
+  assert.equal(seen[1], secondLock);
+});

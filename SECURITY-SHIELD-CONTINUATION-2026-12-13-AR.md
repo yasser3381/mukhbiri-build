@@ -3741,3 +3741,28 @@
 2. لا تحاول جعل اختبار المصدر المطابق يمر بتغيير snapshot أو إخفاء `EACCES`. يجب أن يعالج مسار المصدر الأصلي استراتيجية النشر، ثم يختبر التوافق على API24/API28/API35.
 3. الخطوة التالية هي تقييم تبني `renameat2(RENAME_NOREPLACE)` أو بروتوكول bundle الحصري في مسار المصدر، مع إبقاء fail-closed عند عدم الدعم، ثم اختبارات crash/recovery والتزامن وfault injection.
 4. بعد إغلاق Android، واصل تكافؤ Windows وربط writer/reader/persistence في مجال قفل واحد قبل أي تفعيل.
+
+
+## القسم 273 — توسيع التحقق من بديل renameat2 عبر API24 وAPI28 وAPI35 (17 ديسمبر 2026)
+
+### 273.1 سبب التوسعة
+- Run 50004280981 أثبت نجاح writer bundle candidate على API24/API35، لكنه لم يغلق مشكلة Hard Link في المصدر المطابق.
+- يوجد بالفعل `Renameat2DurablePublisherCandidate` لنشر ملف `.mgbak` بالترتيب: إنشاء temp حصرياً، كتابة كاملة، fsync للملف، `renameat2(RENAME_NOREPLACE)`، fsync للمجلد، read-back ومقارنة bytes، مع حالات صريحة للنشر غير المؤكد وفشل الإغلاق بعد التحقق.
+- تمت مراجعة C implementation: يستعمل `renameat2` عبر `syscall(__NR_renameat2, ..., RENAME_NOREPLACE)`، يعيد errno، ويعيد المحاولة عند EINTR. لا يوجد fallback تلقائي عند ENOSYS/EINVAL/EOPNOTSUPP.
+- المصدر المطابق المحفوظ ما زال يستخدم `Os.link(temp,target)`؛ لا تغيير على snapshot أو private source.
+
+### 273.2 الاختبارات الجديدة
+- أضيف `Renameat2DurablePublisherCandidateTest.java` بثلاثة اختبارات:
+  1. نشر durable وقراءة مطابقة ورفض collision دون استبدال الهدف.
+  2. كاتبان متزامنان لنفس operationId؛ فائز واحد وEEXIST واحد، مع بقاء bytes كاملة وتنظيف temp الخاسر.
+  3. على API24 تحديداً، يتوقع ENOSYS ويرفض النشر دون fallback أو بقايا temp/target.
+- أضيفت خطوات CI مستقلة لتشغيل المرشح على API28 وAPI35، واختبار fail-closed على API24.
+- commits: test `56b62e0be6b0565dcd244a81e6c65e5152c13874`؛ workflow `08f475ef2fd721971a49d5565d2ee7fb3033ad87`.
+- Run 50019078365: https://github.com/yasser3381/mukhbiri-build/actions/runs/50019078365
+- HEAD المختبر `08f475ef2fd721971a49d5565d2ee7fb3033ad87`. عند تحرير هذه الإضافة، workflow قيد التنفيذ أثناء compile Debug/Release؛ لم تُسجل نتائج Android بعد.
+
+### 273.3 نقطة الاستئناف
+1. انتظر Run 50019078365 وتحقق من الاختبارات المنفصلة على API28/API35/API24.
+2. إذا فشل API24 لسبب غير ENOSYS أو فشل API28/35، افحص سجل JUnit قبل أي تعديل.
+3. إذا نجح المرشح، يكون لدينا دليل على بديل نشر ملفي للأجهزة/الإصدارات التي تدعم renameat2، ودليل على الرفض الآمن في API24؛ يظل bundle candidate مسار التوافق الذي اختُبر على API24.
+4. لا يزال يلزم قرار دمج بروتوكول موحد في المصدر الحقيقي، وربط القفل، واختبارات التكامل على Android وWindows. لا تفعّل migration أو integrationEnabled.

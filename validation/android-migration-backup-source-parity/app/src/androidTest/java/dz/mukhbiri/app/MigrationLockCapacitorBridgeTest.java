@@ -14,9 +14,13 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONTokener;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -79,6 +83,26 @@ public final class MigrationLockCapacitorBridgeTest {
             Object backupResult = awaitResult(instrumentation, webView, 15);
             assertTrue(String.valueOf(backupResult).startsWith("BACKUP_ALL_APIS_REQUIRE_SHARED_LOCK:"));
 
+            // Exercise the registered Capacitor backup plugin end-to-end: it must
+            // publish a completed bundle, restore the original envelope, and classify
+            // the artifact as restorable while using the exact same native lock token.
+            String operationId = UUID.randomUUID().toString().replace("-", "");
+            String envelope = createValidEnvelope(operationId);
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            evaluate(instrumentation, webView,
+                    "(async()=>{try{const b=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
+                    + "const token=window.__migrationLockToken;"
+                    + "const w=await b.write({lockToken:token,data:" + JSONObject.quote(envelope) + "});"
+                    + "if(!w.verified||!String(w.artifact).endsWith('.bundle'))throw new Error('write did not publish a verified bundle');"
+                    + "const r=await b.read({lockToken:token,operationId:'" + operationId + "'});"
+                    + "if(r.data!==" + JSONObject.quote(envelope) + ")throw new Error('read did not return the exact validated envelope');"
+                    + "const s=await b.status({lockToken:token});"
+                    + "if(s.state!=='BACKUPS_PRESENT'||s.integrationEnabled!==false)throw new Error('status did not classify the bundle safely');"
+                    + "window.__migrationLockResult='BUNDLE_CAPACITOR_WRITE_READ_STATUS_PASS:'+s.state;"
+                    + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
+            Object bundleResult = awaitResult(instrumentation, webView, 30);
+            assertEquals("BUNDLE_CAPACITOR_WRITE_READ_STATUS_PASS:BACKUPS_PRESENT", bundleResult);
+
             // A release from the separate lock plugin must wait while a backup critical
             // section owns the same monitor; it must not close the pinned directory early.
             java.lang.reflect.Field heldField =
@@ -111,6 +135,37 @@ public final class MigrationLockCapacitorBridgeTest {
             MukhbiriOwnerSession.lock();
             instrumentation.runOnMainSync(launched::finish);
         }
+    }
+
+    private static String createValidEnvelope(String operationId) throws Exception {
+        String sourceText = new JSONObject()
+            .put("settings", new JSONObject())
+            .put("reference", new JSONObject())
+            .toString();
+        byte[] sourceBytes = sourceText.getBytes(StandardCharsets.UTF_8);
+        String sourceSha = hex(MessageDigest.getInstance("SHA-256").digest(sourceBytes));
+        String createdAt = "2026-12-17T00:00:00.000Z";
+        JSONObject unsigned = new JSONObject();
+        unsigned.put("app", "mukhbiri");
+        unsigned.put("format", "mukhbiri-daily-report-migration-backup");
+        unsigned.put("version", 1);
+        unsigned.put("operationId", operationId);
+        unsigned.put("createdAt", createdAt);
+        unsigned.put("sourceEncoding", "utf-8");
+        unsigned.put("sourceBytes", sourceBytes.length);
+        unsigned.put("sourceSha256", sourceSha);
+        unsigned.put("sourceText", sourceText);
+        String envelopeSha = hex(MessageDigest.getInstance("SHA-256")
+            .digest(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
+        unsigned.put("envelopeSha256", envelopeSha);
+        java.util.Arrays.fill(sourceBytes, (byte) 0);
+        return unsigned.toString();
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder value = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) value.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+        return value.toString();
     }
 
     private static Object awaitResult(android.app.Instrumentation instrumentation, WebView webView,

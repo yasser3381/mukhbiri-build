@@ -31,5 +31,14 @@
   <script src="android-migration-lock-provider.js"></script>
   <script src="data-recovery-core.js"></script>
   <script src="lan-sync-v2-android-bootstrap.js"></script>
+  <script>
+    // Test-only opt-in: load the isolated Android bridge after a validation owner session is seeded.
+    if (new URLSearchParams(window.location.search).get("loadAndroidBridge") === "1") {
+      var bridgeScript = document.createElement("script");
+      bridgeScript.src = "android-bridge.js";
+      bridgeScript.onerror = function () { window.__assetErrors.push("android-bridge.js failed to load"); };
+      document.head.appendChild(bridgeScript);
+    }
+  </script>
 </body>
 </html>

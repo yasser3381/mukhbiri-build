@@ -3766,3 +3766,25 @@
 2. إذا فشل API24 لسبب غير ENOSYS أو فشل API28/35، افحص سجل JUnit قبل أي تعديل.
 3. إذا نجح المرشح، يكون لدينا دليل على بديل نشر ملفي للأجهزة/الإصدارات التي تدعم renameat2، ودليل على الرفض الآمن في API24؛ يظل bundle candidate مسار التوافق الذي اختُبر على API24.
 4. لا يزال يلزم قرار دمج بروتوكول موحد في المصدر الحقيقي، وربط القفل، واختبارات التكامل على Android وWindows. لا تفعّل migration أو integrationEnabled.
+
+
+### 273.2.1 النتائج النهائية لـ Run 50019078365 (17 ديسمبر 2026)
+- انتهى التشغيل failure إجمالاً، وليس نجاحاً كاملاً: https://github.com/yasser3381/mukhbiri-build/actions/runs/50019078365
+- الـ job private-source-parity رقم 154187604458 اكتمل بالفشل بسبب خطوة اختبار المصدر المطابق الأخيرة فقط.
+- نجح تجميع Debug وRelease، وفحص أن native fault-injection hook موجود في Debug APK وغير موجود في Release APK.
+- نجح اختبار Capacitor lock bridge (1 اختبار)، ونجحت مجموعة directory-lock (6 اختبارات).
+- نجحت اختبارات ExclusiveDirectoryBundleWriterCandidate على API24 وAPI35، كما نجح اختبار توافق bundle marker على API24.
+- خطوة اختبار Renameat2DurablePublisherCandidate على API28 اكتملت بنجاح (BUILD SUCCESSFUL)؛ سجل الاختبار تضمن نشر durable، رفض collision مع حفظ الهدف، وسباق كاتبين بنتيجة فائز واحد وEEXIST واحد مع بقاء bytes صحيحة وتنظيف temp.
+- خطوة الاختبار نفسها على API35 اكتملت بنجاح (BUILD SUCCESSFUL)؛ لا نعيد هذه الاختبارات على commit نفسه.
+- اختبار API24 المستقل api24Renameat2UnsupportedFailsClosedWithoutPublishing اكتمل: Finished 1 tests وBUILD SUCCESSFUL. هذا يثبت الرفض المغلق دون fallback في بيئة API24 المختبرة.
+- مقارنة طرق النشر على API28 اكتملت بنجاح. Logcat: renameat2=PASS collision_preserves_target=PASS وexclusive_create=PASS collision_preserves_target=PASS؛ بينما hard link بقي FAIL errno=13 EACCES.
+- الفشل الوحيد في المجموعة النهائية كان MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces ضمن مجموعة API35، مع Os.link يعيد EACCES (Permission denied). انتهت مجموعة المصدر المطابق بـ 101 test events، بينها تخطيات وفشل واحد. لا ننسب هذا الفشل إلى Renameat2 candidate.
+- الاستنتاج: مرشح renameat2(RENAME_NOREPLACE) اجتاز التحقق المستقل على API28/API35، وAPI24 رفضه بأمان دون fallback. هذا لا يغيّر المصدر المطابق المحفوظ الذي ما زال يستخدم Os.link، ولا يثبت دمج المرشح في التطبيق أو عمله على أجهزة فعلية غير المحاكيات.
+- لم يتغير المستودع الخاص، ولم يتغير integrationEnabled=false، ولم يحدث تفعيل للترحيل أو نشر إصدار.
+
+### 273.3.1 قرار المتابعة بعد النتائج
+1. لا تعِد Run 50019078365 ولا اختبارات Renameat2 candidate أو bundle writer الناجحة على نفس commit.
+2. لا تعالج الفشل بإخفاء اختبار المصدر المطابق أو بتعديل source snapshot. يجب أن يتغير مسار النشر الفعلي في مصدر التطبيق عبر قرار هندسي منفصل، ثم يعاد اختبار المصدر المطابق.
+3. لا تعتمد renameat2 كحل وحيد لكل مستويات Android: الدليل الحالي يبين نجاحه على API28/API35 وعدم دعمه على API24. مسار bundle الحصري الذي اجتاز API24/API35 يظل مرشح التوافق القديم، ويحتاج قرار توحيد واضحاً قبل أي نقل.
+4. الخطوة التالية هي مراجعة مقارنة بروتوكول النشر الملفي مقابل bundle directory، وتحديد سياسة اختيار capability/fail-closed وتوحيد عقد الاستعادة والقفل، دون لمس المستودع الخاص. ثم تصميم اختبارات تكامل المصدر الحقيقي على API24/API28/API35 وWindows.
+5. لا تكشف bridge للمستخدم، ولا تربط migration، ولا تغيّر integrationEnabled=false حتى يثبت أن كل عمليات backup/read/restore/persistence تعمل داخل مجال قفل OS واحد وأن بوابة التأكيد وإعادة التحقق من generation متحققة.

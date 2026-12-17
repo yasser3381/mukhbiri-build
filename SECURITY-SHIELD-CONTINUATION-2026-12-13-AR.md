@@ -4011,7 +4011,7 @@
 ### 281.3 اختبار Android المعزول
 - أضيف المحولان إلى WebView assets وإلى خطوة staging في Android workflow.
 - عُدّل اختبار WebView ليستخدم native flock plugin وOwnerData candidate plugin مع المحولين المشفرين، بدلاً من مخازن الذاكرة لـ journal/snapshot. ينفذ ensureReady/save/load/export/import/conflict resolution، ويتحقق من أن IO يحمل token القفل النشط نفسه، ويرفض القراءة خارج القفل.
-- التشغيل على commit `07e09a35b26ae32e000c0c4b233bfcde6f6687bd`: [Android workflow 50104286036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50104286036)، ما زال `in_progress` في تجميع Debug/Release وقت التوثيق. لم تُعلن نتيجة Android بعد.
+- التشغيل على commit `07e09a35b26ae32e000c0c4b233bfcde6f6687bd`: [Android workflow 50104286036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50104286036). عند إعادة الفحص اكتمل تجميع Debug/Release بنجاح، واجتاز التحقق من أن fault injection موجود في Debug فقط، واكتمل إعداد المحاكي؛ خطوة `Run registered Capacitor lock bridge instrumentation` ما زالت `in_progress`. لم تُعلن نتيجة اختبار WebView/OwnerData بعد.
 - التشغيل الأقدم [50103872965](https://github.com/yasser3381/mukhbiri-build/actions/runs/50103872965) بدأ قبل إصلاح fixture؛ لا يُستخدم كنتيجة نهائية.
 
 ### 281.4 حدود القرار

@@ -3670,3 +3670,39 @@
 2. اختبر المرشح على API24 وAPI28 وAPI35، مع اختبار collision والكتابة المتزامنة وفشل كل حد durability واستعادة حالة النشر غير المؤكد.
 3. افصل اختبار تشخيص المصدر المطابق الذي يثبت Hard Link EACCES عن بوابة نجاح المرشح؛ لا تحوّل فشل المصدر إلى نجاح اصطناعي.
 4. بعد اكتمال Android، نفّذ تكافؤ Windows، ثم راجع ربط plugin والقفل وتسلسل backup→verify→migration قبل أي قرار تفعيل.
+
+
+## القسم 271 — نتيجة Run 121: نجاح كاتب الحزمة والاستعادة على API 24 و35 مع بقاء فشل Hard Link في المصدر المطابق (17 ديسمبر 2026)
+
+### 271.1 المرشح الجديد
+- أُضيف ExclusiveDirectoryBundleWriterCandidate.java ككاتب تحقق معزول لصيغة الحزمة ذات المجلد الحصري.
+- قبل إنشاء أي مجلد، يتحقق من أن artifact المشفر قابل للاستعادة عبر BackupArtifactVerifier.
+- ينشئ مجلد الحزمة حصرياً باستخدام mkdirat، ثم يزامن المجلد الأب، وينشئ payload.bin وCOMPLETE عبر createAndSyncTracked، ويزامن مجلد الحزمة والأب.
+- بعد النشر، يقرأ عبر BackupArtifactBundleReader.readSourceSnapshot(lock, ...) ويتحقق من تطابق snapshot المستعاد byte-for-byte مع المصدر المتوقع.
+- يرفض collision ولا يستبدل الحزمة الموجودة. عند الفشل يترك الحزمة الجزئية ليصنفها مسار الاسترداد كحالة تتطلب المعالجة؛ لا يحذفها تلقائياً.
+- يبقي القفل متزامناً طوال الكتابة والقراءة والتحقق. هذا المرشح لا يزال في harness ولا يثبت أن التطبيق الإنتاجي يستخدم القفل أو هذا الكاتب.
+
+### 271.2 التشغيل والنتائج
+- Commit المختبر: 1e79e1265d96e1e871913485b28b3d2b7734c8c0.
+- GitHub Actions Run 121: https://github.com/yasser3381/mukhbiri-build/actions/runs/50002217066
+- انتهى التشغيل العام failure، لكن خطوات مستقلة محددة نجحت:
+  - تجميع Debug وRelease: BUILD SUCCESSFUL.
+  - اختبار جسر Capacitor المسجل: اختبار واحد اكتمل بنجاح.
+  - اختبارات Android directory-lock: 6 اختبارات اكتملت بنجاح.
+  - اختبار ExclusiveDirectoryBundleWriterCandidateTest المستقل اكتمل بنجاح على Android API 24، ثم اكتمل بنجاح على API 35؛ كل تشغيل Gradle منفصل أنهى BUILD SUCCESSFUL وFinished 1 tests.
+  - اختبار توافق API24 أظهر EXCLUSIVE_DIRECTORY_API24 PASS mkdirat=PASS marker_binding=PASS incomplete_recovery=PASS concurrent_one_winner=PASS.
+  - مقارنة API28 أظهرت renameat2=PASS collision_preserves_target=PASS وexclusive_create=PASS collision_preserves_target=PASS، مع فشل hard link بـ EACCES.
+- سبب فشل الوظيفة الكلي ظل اختبار المصدر المطابق MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces على API35، إذ أعاد Os.link الخطأ EACCES (Permission denied). هذا فشل في مسار hard-link للمصدر المطابق، وليس فشلاً في اختبار الكاتب الجديد.
+- سجل API28 في المقارنة أكد أيضاً hard_link=FAIL errno=13، بينما نجح renameat2 في نفس الاختبار. هذه نتائج محاكيات وإعدادات محددة، ولا تعمم على جميع أجهزة Android.
+
+### 271.3 الاستنتاج والحدود
+- لدينا الآن دليل Instrumentation مستقل على أن writer/restore candidate يكتب الحزمة ويستعيد snapshot المطابق على API24 وAPI35، وأن collision لا يستبدل الحزمة السابقة ضمن اختبار المرشح.
+- لم تُختبر بعد حالات fault injection الخاصة بالكاتب عند كل حد durability (فشل fsync للأب، إنشاء payload، إنشاء COMPLETE، fsync للحزمة/الأب، read-back، وإغلاق descriptor). الاختبار الحالي يثبت مسار النجاح والتصادم فقط.
+- لا يثبت هذا أن الكاتب أصبح جزءاً من التطبيق، أو أن backup writer وreader وpersistence كلها تستخدم نفس OS lock في التطبيق الفعلي.
+- لا يزال integrationEnabled=false، ولم يُفعّل الترحيل أو يُعدّل المستودع الخاص أو يُنشر أي إصدار.
+
+### 271.4 الخطوة التالية
+1. أضف fault-injection seam للكاتب الجديد واختبر فشل كل مرحلة durability مع التحقق من بقاء الحزمة الجزئية مصنفة RECOVERY_REQUIRED وعدم إرجاع نجاح زائف.
+2. أضف اختباراً يثبت أن أخطاء الإغلاق لا تحجب الخطأ الأساسي، وأن فشل التحقق بعد النشر لا يؤدي إلى إعادة كتابة أو استبدال تلقائي.
+3. بعد إغلاق هذه الحالات، واصل مراجعة التوافق مع Windows ثم ربط الكاتب/القارئ/عمليات persistence في مجال قفل واحد قبل التفكير في أي تفعيل.
+4. لا تعِد Run 121 على commit نفسه؛ نتائجه الجزئية موثقة أعلاه. شغّل اختبارات جديدة فقط بعد إضافة seam والاختبارات الجديدة.

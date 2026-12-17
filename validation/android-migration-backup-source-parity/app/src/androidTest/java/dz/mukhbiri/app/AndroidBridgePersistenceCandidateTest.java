@@ -88,7 +88,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "materialRequests:[],emailContacts:[],supplyRequests:[],exitDocuments:[],"
                 + "loanDocuments:[],triFolds:[],customExperiments:[],settings:{},reference:{}};"
                 + "const saved=await window.mukhbiriAPI.saveData(JSON.stringify(state));"
-                + "if(!saved||saved.ok!==true)throw new Error('bridge save failed: '+JSON.stringify(saved));"
+                + "if(!saved||saved.ok!==true)throw new Error('bridge save failed: '+JSON.stringify(saved)+'; startup='+String(window.__bridgeStartupError||'not recorded'));"
                 + "const loaded=await window.mukhbiriAPI.loadData();"
                 + "const parsed=typeof loaded==='string'?JSON.parse(loaded):loaded;"
                 + "if(!parsed||!parsed.damageReports||parsed.damageReports[0].label!=='encrypted-roundtrip')"

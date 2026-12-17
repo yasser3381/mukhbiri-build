@@ -3991,3 +3991,30 @@
 - يجب أن تتشارك OwnerData وMigrationBackup فعلياً نفس lock registry/parent inode، وأن تُرفض جميع عمليات القراءة/الكتابة/الوجود دون token صالح، مع assert قبل وبعد IO وحماية lifetime من الإغلاق المتزامن.
 - يلزم اختبار Capacitor WebView على API24 وAPI35 يستخدم OwnerData plugin الحقيقي أو مرشحاً مطابقاً محفوظ المصدر، مع تخزين journal/snapshot مشفر فعلياً، ثم اختبارات cross-process/close/release والكتابة المتزامنة.
 - لا تُجرى تعديلات على المستودع الخاص، ولا تفعيل لـ `integrationEnabled` أو migration. لا نشر.
+
+
+## Section 281 — تمرير قفل Persistence إلى تخزين Android المشفر (17 ديسمبر 2026)
+
+### 281.1 مرشح التغيير
+- فُحصت نسختا المصدر الخاص للقراءة فقط: `lan-sync-v2-android-storage.js` (blob SHA `abf495f8ccea6ae32a853af37d71a2e2f0023a6a`) و`lan-sync-v2-android-snapshot-storage.js` (blob SHA `9c2b3e9c890002a372b2f577f11d3d58ff9f09cb`). حُفظتا كما هما في `validation/android-migration-backup-source-parity/source-snapshots/`.
+- النسخ النشطة في harness ترفض IO دون سياق قفل حي، وتحتفظ بمزود السياق داخل كل instance على حدة.
+- Persistence يمرر القفل المكتسب إلى `lockContextTargets` طوال refresh وjournal/snapshot IO، ثم يبطل السياق قبل إغلاق القفل.
+- Android bridge candidate يفرض وجود السياق ويمرر `lockToken` إلى OwnerData للقراءة والكتابة والتحقق من الوجود. لا يوجد fallback لقفل مستقل عند غياب السياق.
+- المرشح الأساسي commit `3bc2a8989a9f63fe696e5505c0b6a1313f4ca937`. إصلاح fixture Java للاحتفاظ بـ remote journal in-memory commit `07e09a35b26ae32e000c0c4b233bfcde6f6687bd`.
+
+### 281.2 تحقق Linux وWindows
+- Daily report ledger workflow [50103872996](https://github.com/yasser3381/mukhbiri-build/actions/runs/50103872996) اكتمل `success` على commit `3bc2a8989a9f63fe696e5505c0b6a1313f4ca937`.
+- Ubuntu: 193 اختباراً، 186 pass، صفر fail، 7 skipped (Windows-only). Windows: 193/193 pass، صفر fail.
+- اختبارات lock-context: 3/3 pass على النظامين؛ اختبارات source-contract: 5/5 pass على النظامين، بما فيها استقلال مزود السياق بين مثيلين والتحقق من source snapshot hashes.
+- هذه نتائج Node/source contract ولا تثبت وحدها تشغيل Capacitor Android.
+
+### 281.3 اختبار Android المعزول
+- أضيف المحولان إلى WebView assets وإلى خطوة staging في Android workflow.
+- عُدّل اختبار WebView ليستخدم native flock plugin وOwnerData candidate plugin مع المحولين المشفرين، بدلاً من مخازن الذاكرة لـ journal/snapshot. ينفذ ensureReady/save/load/export/import/conflict resolution، ويتحقق من أن IO يحمل token القفل النشط نفسه، ويرفض القراءة خارج القفل.
+- التشغيل على commit `07e09a35b26ae32e000c0c4b233bfcde6f6687bd`: [Android workflow 50104286036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50104286036)، ما زال `in_progress` في تجميع Debug/Release وقت التوثيق. لم تُعلن نتيجة Android بعد.
+- التشغيل الأقدم [50103872965](https://github.com/yasser3381/mukhbiri-build/actions/runs/50103872965) بدأ قبل إصلاح fixture؛ لا يُستخدم كنتيجة نهائية.
+
+### 281.4 حدود القرار
+- كل التعديلات في harness العام فقط؛ لا تعديل على private source أو production.
+- `integrationEnabled=false`، ولا كشف أو استدعاء للترحيل، ولا كتابة إلى بيانات إنتاجية.
+- حتى نجاح Android WebView test تبقى النتائج مرشح harness معزولاً. بعده يلزم تدقيق مسارات OwnerData خارج facade، ثم اختبار preview/confirm/commit قبل أي ربط إنتاجي.

@@ -36,6 +36,7 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/assets/public/index.html"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationLockCapacitorBridgeTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/OwnerAuthIdentityCapacitorBridgeTest.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/AndroidBridgePersistenceCandidateTest.java"
       - "validation/daily-report-ledger/**"
       - ".github/workflows/android-migration-backup-source-parity.yml"
 
@@ -94,7 +95,7 @@ jobs:
           set -euo pipefail
           SOURCE="validation/daily-report-ledger"
           TARGET="validation/android-migration-backup-source-parity/app/src/main/assets/public"
-          for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js document-numbering.js daily-report-ledger.js daily-report-migration.js daily-report-ledger-adapter.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-android-storage.js lan-sync-v2-android-snapshot-storage.js lan-sync-v2-persistence.js android-migration-lock-provider.js lan-sync-v2-android-bootstrap.js data-recovery-core.js; do
+          for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js document-numbering.js daily-report-ledger.js daily-report-migration.js daily-report-ledger-adapter.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-android-storage.js lan-sync-v2-android-snapshot-storage.js lan-sync-v2-persistence.js android-migration-lock-provider.js lan-sync-v2-android-bootstrap.js data-recovery-core.js android-bridge.js; do
             test -s "$SOURCE/$file"
             cp "$SOURCE/$file" "$TARGET/$file"
           done

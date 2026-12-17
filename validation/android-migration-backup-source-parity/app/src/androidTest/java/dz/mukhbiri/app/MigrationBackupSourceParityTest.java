@@ -441,20 +441,24 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
-    public void pluginTreatsBundleDirectoriesAsExistingBackupArtifacts() throws Exception {
-        File dir = newDirectory();
+    public void pluginUsesPinnedDirectoryToDetectBundleBeforeKeyCreation() throws Exception {
+        File parent = newDirectory();
+        File dir = new File(parent, "mukhbiri-migration-backups");
         File bundle = new File(dir,
             "daily-report-migration-0123456789abcdef0123456789abcdef.bundle");
         try {
+            assertTrue("backup directory fixture must be created", dir.mkdir());
             assertTrue("bundle directory fixture must be created", bundle.mkdir());
-            java.lang.reflect.Method method =
-                MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
-                    "containsBackupFiles", File.class);
-            method.setAccessible(true);
-            assertTrue("a bundle directory must prevent silent Keystore key regeneration",
-                (Boolean) method.invoke(null, dir));
+            try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
+                java.lang.reflect.Method method =
+                    MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
+                        "containsBackupFiles", DirectoryFlockLockCandidate.class);
+                method.setAccessible(true);
+                assertTrue("a pinned bundle artifact must prevent silent Keystore key regeneration",
+                    (Boolean) method.invoke(null, lock));
+            }
         } finally {
-            removeTree(dir);
+            removeTree(parent);
         }
     }
 

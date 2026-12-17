@@ -1,4 +1,9 @@
-'use strict';
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.MukhbiriAndroidMigrationLockProvider = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+  'use strict';
 
 /**
  * Adapts the Capacitor MukhbiriMigrationBackupLock plugin to the
@@ -49,4 +54,5 @@ function createAndroidMigrationLockProvider(nativePlugin) {
   });
 }
 
-module.exports = Object.freeze({ createAndroidMigrationLockProvider });
+return Object.freeze({ createAndroidMigrationLockProvider });
+});

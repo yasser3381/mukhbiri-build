@@ -53,6 +53,79 @@ final class BackupArtifactBundleReader {
      * its pathname identity both before and after reading; discard plaintext
      * if the directory was replaced during the operation.
      */
+    /**
+     * Read and authenticate the encrypted artifact bytes from a completed bundle.
+     * This preserves the Capacitor read() contract (the caller decrypts and returns
+     * the validated envelope), while keeping all filesystem access descriptor-relative.
+     */
+    static byte[] readStoredArtifact(DirectoryFlockLockCandidate lock,
+                                     String bundleName, SecretKey key) throws IOException {
+        validateName(bundleName);
+        if (lock == null || key == null) {
+            throw new IllegalArgumentException("backup directory lock and key are required");
+        }
+        synchronized (lock) {
+            lock.assertCurrent();
+            int parentFd = lock.directoryFd();
+            int bundleFd = NATIVE_IO.openDirectoryAt(parentFd, bundleName);
+            if (bundleFd < 0) throw new IOException("cannot open backup bundle directory");
+            byte[] payload = null;
+            byte[] marker = null;
+            IOException failure = null;
+            try {
+                if (!NATIVE_IO.isDirectoryAtCurrent(parentFd, bundleFd, bundleName)) {
+                    throw new IOException("bundle path no longer identifies the opened directory");
+                }
+                String[] entries = NATIVE_IO.listDirectory(bundleFd);
+                if (entries.length != 2 || !contains(entries, "payload.bin")
+                        || !contains(entries, "COMPLETE")) {
+                    throw new IOException("bundle is incomplete or contains unexpected entries");
+                }
+                payload = NATIVE_IO.readFileAt(
+                    bundleFd, "payload.bin", BackupArtifactVerifier.MAX_STORED_BYTES);
+                marker = NATIVE_IO.readFileAt(bundleFd, "COMPLETE", 1024);
+                String operationId = bundleName.substring(PREFIX.length(),
+                    bundleName.length() - SUFFIX.length());
+                if (!ExclusiveDirectoryBundleProtocolCandidate.validates(marker, operationId, payload)) {
+                    throw new IOException("bundle completion marker does not match payload");
+                }
+                if (!BackupArtifactVerifier.isRestorable(
+                        payload, PREFIX + operationId + ".mgbak", key)) {
+                    throw new IOException("encrypted backup artifact is not restorable");
+                }
+                String[] afterRead = NATIVE_IO.listDirectory(bundleFd);
+                if (afterRead.length != 2 || !contains(afterRead, "payload.bin")
+                        || !contains(afterRead, "COMPLETE")
+                        || !NATIVE_IO.isDirectoryAtCurrent(parentFd, bundleFd, bundleName)) {
+                    throw new IOException("bundle identity or entries changed during read");
+                }
+            } catch (Exception error) {
+                failure = error instanceof IOException
+                    ? (IOException) error : new IOException("backup bundle read failed", error);
+            } finally {
+                if (marker != null) Arrays.fill(marker, (byte) 0);
+                int closeError = NATIVE_IO.closeDirectory(bundleFd);
+                if (closeError != 0) {
+                    IOException closeFailure = new IOException(
+                        "cannot close backup bundle directory descriptor");
+                    if (failure != null) failure.addSuppressed(closeFailure);
+                    else failure = closeFailure;
+                }
+            }
+            if (failure != null) {
+                if (payload != null) Arrays.fill(payload, (byte) 0);
+                throw failure;
+            }
+            try {
+                lock.assertCurrent();
+                return payload;
+            } catch (IOException stale) {
+                Arrays.fill(payload, (byte) 0);
+                throw new IOException("backup directory lock became stale during artifact read", stale);
+            }
+        }
+    }
+
     static byte[] readSourceSnapshot(DirectoryFlockLockCandidate lock,
                                      String bundleName, SecretKey key) throws IOException {
         return readSourceSnapshot(lock, bundleName, key, NATIVE_IO);

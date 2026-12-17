@@ -3902,6 +3902,6 @@
 ### 277.3 نتائج CI
 - Run [50054316395](https://github.com/yasser3381/mukhbiri-build/actions/runs/50054316395) على HEAD `97e22674b4a296e164b65a4edc953ac30e159ee4`.
 - Ubuntu: جميع الخطوات ناجحة؛ 193 اختباراً، 186 pass، 0 fail، 7 skipped. شمل ذلك اختبارات bridge source-contract الثلاثة واختبار persistence عبر native lock adapter.
-- Windows: كان job ما يزال في خطوة مجموعة الاختبارات عند آخر فحص؛ لا تسجل نتيجة نجاح Windows حتى يكتمل job.
+- Windows: اكتمل job بنجاح؛ 193 اختباراً، 193 pass، 0 fail، 0 skipped. جميع فحوص syntax وsource-contract نجحت.
 - هذه اختبارات Node/source-contract وadapter/persistence mock، وليست اختبار WebView/Capacitor على جهاز Android بعد تعديل bridge. يجب إضافة تشغيل Android فعلي يثبت persistence save/load/import/conflict resolution تحت نفس flock token، بالتوازي مع backup plugin.
 - لم يتم تعديل private app repo، ولم يتم تشغيل migration، وما زال `integrationEnabled=false`.

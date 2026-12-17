@@ -48,15 +48,9 @@ final class BackupArtifactBundleReader {
     private BackupArtifactBundleReader() {}
 
     /**
-     * Preferred guarded entry point. The directory flock candidate pins the
-     * trusted backup directory and serializes cooperating writers. Revalidate
-     * its pathname identity both before and after reading; discard plaintext
-     * if the directory was replaced during the operation.
-     */
-    /**
-     * Read and authenticate the encrypted artifact bytes from a completed bundle.
-     * This preserves the Capacitor read() contract (the caller decrypts and returns
-     * the validated envelope), while keeping all filesystem access descriptor-relative.
+     * Read and authenticate encrypted artifact bytes from a completed bundle.
+     * The caller decrypts and returns the validated envelope. All filesystem
+     * access is descriptor-relative and guarded by the same directory lock.
      */
     static byte[] readStoredArtifact(DirectoryFlockLockCandidate lock,
                                      String bundleName, SecretKey key) throws IOException {

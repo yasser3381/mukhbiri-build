@@ -3723,11 +3723,21 @@
 - صُحح escaping في JSON fixture قبل اعتماد التشغيل: commit bbc98271618768ea05e62e42cf6e81f635390bc1.
 - GitHub Actions للتحقق من HEAD الحالي: https://github.com/yasser3381/mukhbiri-build/actions/runs/50004280981
 - HEAD المختبر: bbc98271618768ea05e62e42cf6e81f635390bc1.
-- عند تحرير هذا القسم، اجتاز checkout وJava وGradle وCapacitor وAndroid SDK/API35 وتحقق source snapshots، وبدأ تجميع Debug/Release. لم تظهر نتيجة compile أو Instrumentation بعد؛ لا تسجل الاختبارات الجديدة على أنها ناجحة حتى يكتمل التشغيل.
-- التشغيلان السابقان على commits الوسيطة b463562 و858f0d7 لا يحتويان تصحيح fixture الأخير؛ Run 50004280981 هو التشغيل المرجعي للـ HEAD الحالي.
+- انتهى التشغيل الآن بحالة `failure` إجمالاً؛ لا تصنّفه نجاحاً كاملاً.
+- نجح تجميع Debug وRelease، وفحص قصر native fault-injection hooks على Debug APK.
+- نجح اختبار جسر Capacitor (1/1) واختبار directory-lock (6/6).
+- اختبار `ExclusiveDirectoryBundleWriterCandidateTest` شُغّل صراحةً على API24 وعلى API35؛ كل تشغيل بدأ 5 اختبارات وأنهى `Finished 5 tests` و`BUILD SUCCESSFUL`.
+- الاختبارات الخمسة هي: مسار الكتابة والاستعادة والتصادم، فشل مزامنة الأب/إنشاء payload/إنشاء COMPLETE، الحفاظ على الخطأ الأساسي عند فشل close، عدم إرجاع نجاح عند فشل read-back، وعدم إرجاع نجاح عند فشل fsync للحزمة أو المزامنة النهائية للأب.
+- اجتازت أيضاً خطوة توافق API24 المستقلة، ومقارنة طرق النشر على API28؛ `renameat2` و`exclusive_create` حافظا على الهدف عند التصادم، بينما Hard Link فشل بـ `EACCES`.
+- مجموعة المصدر المطابق على API35 أنهت 97 اختباراً، منها تخطيان متوقعان وفشل واحد: `MigrationBackupSourceParityTest.exactSourcePluginPublishesExclusivelyAndNeverReplaces` بسبب `Os.link` مع `EACCES (Permission denied)`. هذا هو سبب فشل الوظيفة الكلي.
+- لا يوجد فشل في اختبارات writer candidate الجديدة. فشل Hard Link مستقل ويظل مانع توافق في مسار المصدر المطابق.
 
-### 272.3 نقطة الاستئناف
-1. تابع Run 50004280981 حتى اكتمال التجميع ثم اختبار writer/restore على API24 وAPI35.
-2. إذا فشل compile أو Instrumentation، اقرأ stack trace أولاً وأصلح السبب المحدد؛ لا تعِد تشغيل الاختبارات الناجحة السابقة على commit أقدم.
-3. تحقق من أن كل حالة fault تصل إلى الحالة المتوقعة، وأن عدد الاختبارات الجديدة ظهر فعلياً في نتائج Gradle.
-4. لا تخلط بين نجاح writer candidate وبين فشل اختبار Hard Link للمصدر المطابق الذي بقي في Run 121. لا يزال integrationEnabled=false ولا يوجد تفعيل أو نشر.
+### 272.3 الاستنتاج
+- حالات ما قبل اكتمال الملفات تصنف `RECOVERY_REQUIRED`. أما حالات فشل التأكيد بعد كتابة الملفات، فقد تبقى قابلة للتصنيف `BACKUPS_PRESENT` إذا كانت الملفات نفسها كاملة وصالحة؛ هذا لا يعني أن writer أكد نجاح العملية، بل يترك artifact صالحاً للمصالحة/الاستعادة.
+- نجاح اختبارات المرشح لا يثبت دمجه في التطبيق، ولا يثبت أن الإنتاج يستعمل نفس القفل أو نفس الكاتب. ما زال `integrationEnabled=false` ولم يحدث تعديل للمستودع الخاص أو تفعيل للترحيل أو نشر.
+
+### 272.4 نقطة الاستئناف
+1. لا تعِد اختبارات الكاتب الخمسة على API24/API35 على نفس commit؛ لقد نجحت بالفعل على `bbc98271618768ea05e62e42cf6e81f635390bc1`.
+2. لا تحاول جعل اختبار المصدر المطابق يمر بتغيير snapshot أو إخفاء `EACCES`. يجب أن يعالج مسار المصدر الأصلي استراتيجية النشر، ثم يختبر التوافق على API24/API28/API35.
+3. الخطوة التالية هي تقييم تبني `renameat2(RENAME_NOREPLACE)` أو بروتوكول bundle الحصري في مسار المصدر، مع إبقاء fail-closed عند عدم الدعم، ثم اختبارات crash/recovery والتزامن وfault injection.
+4. بعد إغلاق Android، واصل تكافؤ Windows وربط writer/reader/persistence في مجال قفل واحد قبل أي تفعيل.

@@ -3864,3 +3864,20 @@
 - أضيفت خطوة workflow ثانية لتشغيل نفس اختبار bridge على API 24، دون تغيير كود التطبيق أو تفعيل التكامل. Commit workflow: `55b48c19c4dff05838fad835a1aae91610bc3b22`.
 - تشغيل التحقق الجديد: [50045246774](https://github.com/yasser3381/mukhbiri-build/actions/runs/50045246774). عند تسجيل هذه المذكرة، job `154277475681` ما زال قيد التنفيذ في إعداد Gradle؛ لم تصدر نتيجة API 24 بعد.
 - يظل `integrationEnabled=false`، ولم يتم تعديل المستودع الخاص أو تشغيل ترحيل بيانات أو نشر إصدار.
+
+
+## Section 275.7 — نتائج تشغيل Capacitor bridge على API 24 وAPI 35 (17 ديسمبر 2026)
+- اكتمل Run [50045246774](https://github.com/yasser3381/mukhbiri-build/actions/runs/50045246774) على commit workflow `55b48c19c4dff05838fad835a1aae91610bc3b22` بنتيجة `success`.
+- خطوة bridge API35: `Starting 1 tests` ثم `Finished 1 tests` و`BUILD SUCCESSFUL`.
+- خطوة bridge API24: `Starting 1 tests` ثم `Finished 1 tests` و`BUILD SUCCESSFUL`.
+- الاختبار نفسه يتضمن assertions على رفض `status/write/read` بلا lock token، ثم كتابة `.bundle` وقراءة envelope المطابق وتصنيف `BACKUPS_PRESENT` مع `integrationEnabled=false)، ثم قراءة legacy `.mgbak` بالـ key نفسه. نجاح JUnit على كلا API يثبت نجاح هذه assertions في isolated Capacitor BridgeActivity host. لا نعتمد على logcat markers لأن الاختبار لا يطبعها؛ معيار النجاح هو نتيجة JUnit.
+- Build Debug/Release وsnapshot parity نجحا. مجموعات directory lock وbundle writer/restore API24/API35 وAPI24 compatibility وrenameat2 candidates وexact-source suite اكتملت بنجاح ضمن workflow.
+- تشخيص hard-link في API28 ما زال يظهر `Os.link=EACCES`; بالمقابل `renameat2(RENAME_NOREPLACE)` نجح في المقارنة مع الحفاظ على الهدف عند collision. هذا التشخيص لا يغير قرار عدم استخدام hard-link في مرشح النشر.
+
+## Section 276 — فجوة توصيل قفل Android إلى persistence ما زالت مفتوحة
+- فحص `validation/daily-report-ledger/android-bridge.js` يبين أن `ensureLanSyncPersistence()` ينشئ persistence باستخدام `journal` و`snapshotStorage` و`emptyState` فقط؛ لا يمرر `lockProvider`.
+- ملف `lan-sync-v2-persistence.js` يرفض الإنشاء دون `lockProvider.acquire`، وكل عملياته العامة تستخدم `withExclusiveLock`. بالتالي مسار Android bridge الحالي لا يثبت تشغيل هذا persistence facade بالقفل الأصلي.
+- يوجد adapter مستقل `android-migration-lock-provider.js` يحول Capacitor lock plugin إلى عقد persistence ويتيح `getNativeToken()`، لكنه غير مستخدم في `android-bridge.js` وفق فحص HEAD الحالي. كذلك `index.html` في harness يحمّل persistence scripts لكنه لا يحمّل adapter المذكور ضمن script tags الظاهرة.
+- الاختبار الفعلي للـ backup plugin يثبت مشاركة الرمز بين lock plugin وbackup plugin داخل test host فقط؛ لا يثبت أن journal/snapshot writers وconflict resolution وbootstrap تستخدم نفس flock domain في التطبيق.
+- الخطوة التالية الآمنة: إعداد تكامل Android bridge candidate في harness فقط، وإضافة تحميل adapter بطريقة صحيحة، وتمرير lockProvider الأصلي إلى persistence، ثم اختبارات Capacitor فعلية لعمليات persistence متعددة ومنافسة مع backup تحت القفل نفسه. يجب إبقاء `integrationEnabled=false` وعدم كشف/تشغيل migration حتى يثبت هذا التكامل.
+- لا تعديل على private app repo، ولا تشغيل migration أو نشر إصدار.

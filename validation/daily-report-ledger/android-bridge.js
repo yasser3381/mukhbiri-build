@@ -1274,6 +1274,9 @@
             }
             return false;
           } catch (error) {
+            // Test-host diagnostic: preserve the exact startup failure instead of hiding it
+            // behind the user-facing recovery message. This candidate is isolated from production.
+            try { window.__bridgeStartupError = msg(error); } catch (_) {}
             if (error && error.code === 'PERSISTENCE_CONFLICT') {
               toast('توجد نسختان مختلفتان؛ حُفظتا دون استبدال، والحفظ متوقف حتى اختيار نسخة الاسترداد.');
             } else {

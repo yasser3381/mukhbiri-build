@@ -4189,3 +4189,21 @@
 - لم يُفعّل `integrationEnabled`، ولم يُستدعَ `migrateDailyReportLedger()`، ولم تُنقل التغييرات إلى private repo، ولم تُمس بيانات إنتاج أو تُنشأ نسخة إصدار.
 - لا تزال بوابة القبول قبل أي نقل تتطلب مراجعة source-to-candidate كاملة، وإثبات تسجيل القفل وتمريره في جميع مسارات IO الفعلية، ثم اختبار entrypoint الكامل ومسارات الفشل/إعادة التشغيل. لا تُعتبر نتيجة harness تصريحاً بتفعيل الترحيل.
 
+
+
+## Section 289 — إعادة تدقيق الفجوة بين مرشح bridge والمصدر الخاص (17 ديسمبر 2026)
+
+### 289.1 تثبيت الحالة الفعلية للمصدر الخاص
+- HEAD فرع المصدر الخاص `feature/daily-report-backup-gate-contract-2026-12-13` هو `26f05499fe51442a06b8baf4178504dadbd80792`، ورسالة commit: `Remove validation workflow from private source repository; validation runs in public build repository`.
+- أُعيد جلب `android-bridge.js` مباشرة من هذا الفرع؛ Git blob SHA ما زال `2988b19f13ffb71cf501c056ccf96785d93864ee`.
+- فحص النص الفعلي أكد: لا يوجد `MigrationBackupLock` في bridge الخاص، ولا `getMigrationLockProvider`، ولا `lockProvider` في استدعاء `createPersistence`، ولا تمرير `lockToken` إلى OwnerData.
+- أُعيد جلب `prepare-www.js`؛ blob SHA `929d282b64647f269b1801ff37bb8810b2185e5b`. يحقن `data-recovery-core.js` وAndroid storage وbootstrap و`android-bridge.js`، لكنه لا يحمّل `android-migration-lock-provider.js`.
+
+### 289.2 معنى الفرق
+- مرشح harness الذي نجح في Section288 مختلف فعلياً عن المصدر الخاص؛ blob SHA الحالي للمرشح `c7e04a30a99d51b1b326384b11d3c15881cbee23`. هذا المرشح يطلب `MigrationBackupLock`، ينشئ lock provider، ويمرر lock context إلى journal/snapshot adapters وlock token إلى OwnerData وMigrationBackup.
+- لذلك نجاح WebView المرشح لا يغلق فجوة التطبيق الخاص. المسار الخاص ما زال لا يثبت قفلاً أصلياً مشتركاً يحمي عمليات OwnerData والنسخ الاحتياطي في bridge.
+- لا يجوز نقل المرشح كما هو؛ يجب أولاً تدقيق تسجيل الإضافة الأصلية في Android Activity/post-sync، وملكية مسار القفل، وعمليات OwnerData المباشرة خارج facade، ثم تصميم تغيير محدود ومراجعته في فرع منفصل فقط بعد اكتمال العقود والاختبارات.
+
+### 289.3 القرار والخطوة التالية
+- لا تغيير في private repo، ولا تفعيل `integrationEnabled`، ولا استدعاء `migrateDailyReportLedger()`، ولا إصدار.
+- الخطوة التالية هي بناء خريطة call graph دقيقة لمسارات private OwnerData وpersistence/bootstrap/recovery والنسخ الاحتياطي، ثم إعداد قائمة تغييرات نقل قابلة للمراجعة تربط كل IO بالقفل نفسه. لا نعيد اختبارات Section288 الناجحة على commit نفسه؛ أي اختبار جديد يجب أن يغطي فجوة لم تُختبر، مثل رفض IO المباشر دون lock token أو تنافس عمليتين على القفل عبر عمليتي Android منفصلتين.

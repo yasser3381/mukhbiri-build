@@ -196,7 +196,9 @@ public final class MigrationLockCapacitorBridgeTest {
                 if (Boolean.TRUE.equals(value)) { ready = true; break; }
                 Thread.sleep(100);
             }
-            assertTrue("WebView loads the real persistence facade and registered native lock plugin", ready);
+            Object diagnostics = evaluate(instrumentation, webView,
+                "JSON.stringify({url:location.href,capacitor:!!window.Capacitor,plugin:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackupLock),sha:typeof window.MukhbiriSha256,core:typeof window.MukhbiriLanSyncV2Core,journal:typeof window.MukhbiriLanSyncV2Journal,persistence:typeof window.MukhbiriLanSyncV2Persistence,lockProvider:typeof window.MukhbiriAndroidMigrationLockProvider,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
+            assertTrue("WebView loads the real persistence facade and registered native lock plugin; diagnostics=" + diagnostics, ready);
 
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");
             evaluate(instrumentation, webView,

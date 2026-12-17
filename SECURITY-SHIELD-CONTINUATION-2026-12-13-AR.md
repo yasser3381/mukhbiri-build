@@ -4144,3 +4144,24 @@
 - لم يُثبت بعد أن bridge الخاص يمرر قفل OS واحداً عبر OwnerData وjournal وsnapshot والنسخ الاحتياطي؛ تدقيق المصدر في Section285 يبين أن المصدر الخاص الحالي يفتقد ذلك الربط.
 - الخطوة التالية هي بناء اختبار WebView منفصل يحمل مرشح bridge ويختبر bootstrap تحت جلسة مالك اختبارية مع واجهات محدودة معلنة خارج نطاق التخزين، مع الإبقاء على Auth/Identity/OwnerData/Backup/Lock أصلية. إذا تعذر تحقيق شروط الجلسة أو واجهات Capacitor دون تزوير سلوك التخزين، يتوقف الاختبار عند هذا الحد وتوثق الفجوة بدلاً من تجاوزها.
 - لا تعديل في المستودع الخاص أو الإنتاج، ولا تفعيل للتكامل أو migration، ولا إصدار تطبيق Windows أو Android.
+
+## Section 287 — اختبار مرشح Android bridge مع التخزين المشفر (17 ديسمبر 2026)
+
+### 287.1 تجهيز مضيف WebView
+- أضيف staging لنسخة المرشح `validation/daily-report-ledger/android-bridge.js` إلى أصول مضيف Capacitor المعزول؛ بصمة الملف عند الإضافة `8f25742722d67370945ef29d44141fca6d3a9b09`.
+- لا يحمل المضيف bridge تلقائياً؛ يحمّله فقط عند `?loadAndroidBridge=1` بعد إنشاء جلسة مالك اختبارية، حتى لا تتداخل تهيئة bridge مع اختبارات Capacitor الأخرى.
+- الإضافات الأصلية المسجلة في Activity المعزول تشمل OwnerAuth وOwnerIdentity وOwnerData lock candidate وMigrationBackupLock وMigrationBackup.
+- أضيف `AndroidBridgePersistenceCandidateTest` للتحقق من تشغيل bridge candidate، ثم save/load لحالة اختبارية من خلال persistence، وتأكيد وجود ملفات journal/snapshot مشفرة، وحالة OwnerData، وبقاء `integrationEnabled=false)، وعدم تسرب مقابض القفل.
+
+### 287.2 حدّ الاختبار
+- لا يستخدم الاختبار أي بيانات عمل حقيقية أو مجلد DATA الإنتاجي. حد Filesystem في هذا الاختبار يمثل namespace قديمًا فارغًا للقراءة فقط: يعيد غياب الملفات، ويرفض أي محاولة كتابة legacy. التخزين الذي يختبره فعلياً هو OwnerData المشفر عبر Android Keystore وتحت native flock.
+- هذه نسخة bridge المرشحة في harness، وليست إثباتاً أن private `android-bridge.js` قد عُدّل أو صار مربوطاً بالتطبيق. لم تتغير private repo.
+
+### 287.3 CI
+- أضيفت خطوة CI مستقلة باسم `Run Android bridge encrypted persistence candidate on API 35` لتشغيل الاختبار الجديد.
+- التشغيل [50134247644](https://github.com/yasser3381/mukhbiri-build/actions/runs/50134247644) بدأ على commit `339ffc31afe2207b8402e0fbd5307317c09c6682`; كان في مرحلة تثبيت Android API 35 compile platform عند آخر تحقق. اختبار bridge الجديد لم يبدأ بعد، ولذلك لا توجد نتيجة نجاح أو فشل حتى الآن.
+- commits ذات الصلة:
+  - `39cd8a5c266dee78480bb2252cf29ec6296c4d70` إضافة اختبار Android bridge.
+  - `8ca7a8619098e3575fb3cfaa010b056924997ac9` إضافة تحميل bridge الاختياري إلى مضيف WebView.
+  - `339ffc31afe2207b8402e0fbd5307317c09c6682` إضافة staging وخطوة الاختبار إلى workflow.
+- لا تفعيل للتكامل أو migration، ولا تعديل في private repo أو إصدار Android/Windows.

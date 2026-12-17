@@ -3881,3 +3881,27 @@
 - الاختبار الفعلي للـ backup plugin يثبت مشاركة الرمز بين lock plugin وbackup plugin داخل test host فقط؛ لا يثبت أن journal/snapshot writers وconflict resolution وbootstrap تستخدم نفس flock domain في التطبيق.
 - الخطوة التالية الآمنة: إعداد تكامل Android bridge candidate في harness فقط، وإضافة تحميل adapter بطريقة صحيحة، وتمرير lockProvider الأصلي إلى persistence، ثم اختبارات Capacitor فعلية لعمليات persistence متعددة ومنافسة مع backup تحت القفل نفسه. يجب إبقاء `integrationEnabled=false` وعدم كشف/تشغيل migration حتى يثبت هذا التكامل.
 - لا تعديل على private app repo، ولا تشغيل migration أو نشر إصدار.
+
+
+## Section 277 — توصيل مرشح Android bridge بمزود القفل الأصلي (17 ديسمبر 2026)
+
+### 277.1 مراجعة نطاق القفل
+- تمت مراجعة مصدر Android الخاص للقراءة فقط لتحديد مواقع التخزين، دون تعديل أي ملف خاص.
+- مرشح قفل النسخ ينشئ/يفتح `filesDir/mukhbiri-migration-backups` ثم يأخذ `flock` على descriptor للمجلد الأب، أي `filesDir`.
+- مخزن OwnerData الحالي يستخدم `filesDir/mukhbiri-owner-secure-stage`؛ وهو مجلد شقيق تحت `filesDir`. لذلك يمكن لعمليات persistence المتعاونة أن تشترك مع backup في نفس inode للقفل الأب.
+- هذا يثبت توافق مسار القفل على مستوى التصميم، لكنه لا يجبر OwnerData plugin نفسه على أخذ القفل؛ ضمان التزامن يأتي من تمرير lockProvider إلى persistence ومنع الكتابة خارج facade.
+
+### 277.2 تغييرات مرشح التحقق العام
+- `android-migration-lock-provider.js` أصبح UMD ويعرض `window.MukhbiriAndroidMigrationLockProvider` مع الحفاظ على CommonJS للاختبارات. Commit: `19e5b9df779fc3ab3c1548e0a5578f77a6e712ca`.
+- `index.html` يحمّل adapter قبل persistence. Commit: `dfc679c0db5cce43804ab66ba45a3ff61948a4a5`.
+- `android-bridge.js` يلتقط `P.MukhbiriMigrationBackupLock`، ينشئ lockProvider واحداً ويحقنه في `createPersistence`. عمليات backup status/write/read تأخذ lock token من القفل نفسه، وتقبل lockContext قائماً حتى لا تفتح قفلاً متداخلاً أثناء transaction. Commit: `e22626aee1e03587b7cda5d12b29c7d8648452f0`.
+- أضيف اختبار persistence يستخدم native lock adapter فعلياً على مستوى واجهة Capacitor mock، ويتحقق من acquire/assert/release لكل عملية. Commit: `33bdca158f96084b6d0d55b280e3d658de8d0866`.
+- أضيفت اختبارات source-contract للتأكد من تمرير lockProvider، وتمرير lockToken في backup methods، وترتيب تحميل adapter. Commit: `bc5def4aa2288f4bf493c4631cc7b68b13d7d16b`.
+- أضيفت فحوص syntax وsource-contract إلى workflow. Commit: `97e22674b4a296e164b65a4edc953ac30e159ee4`.
+
+### 277.3 نتائج CI
+- Run [50054316395](https://github.com/yasser3381/mukhbiri-build/actions/runs/50054316395) على HEAD `97e22674b4a296e164b65a4edc953ac30e159ee4`.
+- Ubuntu: جميع الخطوات ناجحة؛ 193 اختباراً، 186 pass، 0 fail، 7 skipped. شمل ذلك اختبارات bridge source-contract الثلاثة واختبار persistence عبر native lock adapter.
+- Windows: كان job ما يزال في خطوة مجموعة الاختبارات عند آخر فحص؛ لا تسجل نتيجة نجاح Windows حتى يكتمل job.
+- هذه اختبارات Node/source-contract وadapter/persistence mock، وليست اختبار WebView/Capacitor على جهاز Android بعد تعديل bridge. يجب إضافة تشغيل Android فعلي يثبت persistence save/load/import/conflict resolution تحت نفس flock token، بالتوازي مع backup plugin.
+- لم يتم تعديل private app repo، ولم يتم تشغيل migration، وما زال `integrationEnabled=false`.

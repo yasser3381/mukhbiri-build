@@ -81,5 +81,5 @@ test('Android bootstrap source is preserved and staged into the isolated WebView
   const workflow = fs.readFileSync(path.join(root, '..', '..', '.github', 'workflows', 'android-migration-backup-source-parity.yml'), 'utf8');
   const index = fs.readFileSync(path.join(root, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'assets', 'public', 'index.html'), 'utf8');
   assert.match(workflow, /android-migration-lock-provider\.js lan-sync-v2-android-bootstrap\.js/);
-  assert.match(index, /<script src="lan-sync-v2-android-bootstrap\.js"><\\/script>/);
+  assert.ok(index.includes('<script src="lan-sync-v2-android-bootstrap.js"></script>'));
 });

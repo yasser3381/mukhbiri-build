@@ -4303,3 +4303,21 @@
 - لا تعديل كود في هذه المتابعة؛ اكتشفنا أن تغطية cross-process وموت العملية موجودة وناجحة بالفعل، فامتنعنا عن تكرارها.
 - الخطوة التالية ذات القيمة هي تدقيق مسارات IO المباشرة التي قد تتجاوز OwnerData facade أو تهيئة/إنشاء مفاتيح Android Keystore وتعداد ملفات النسخ، ثم تحديد ما إذا كانت كلها محمية بالقفل نفسه في مرشح التكامل. يجب أن تبقى أي اختبارات إضافية مركزة على مسار لم تثبت تغطيته، لا إعادة اختبارات Section293.
 - لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا دمج أو إصدار.
+
+## Section 294 — تدقيق نطاق OwnerData: KeyStore وتعداد الملفات وهوية مجلد البيانات (18 ديسمبر 2026)
+
+### 294.1 ما يعمل تحت القفل في مرشح OwnerData
+- أُعيدت مراجعة `MukhbiriOwnerDataLockCandidatePlugin.java` على الفرع العام. كل من `status`, `writeEncrypted`, `existsEncrypted`, و`readEncrypted` يمر عبر `runWithSharedLock`، الذي يطلب جلسة المالك ثم `lockToken`، ويجري `lock.assertCurrent()` قبل العملية وبعدها.
+- تهيئة AndroidKeyStore وقراءة alias وإنشاء wrapping key عبر `getOrCreateWrappingKey`، وكذلك تعداد الملفات عبر `containsEncryptedFile`، تحدث داخل `statusLocked` أو `writeEncryptedLocked` بعد دخول نطاق القفل.
+- لذلك لا توجد في هذا المرشح عملية KeyStore أو file enumeration ظاهرة خارج غلاف القفل ضمن هذه الدوال الأربع. هذا استنتاج خاص بالمرشح المعزول، وليس بالمصدر الخاص.
+
+### 294.2 فجوة هوية مجلد OwnerData
+- رغم حماية العمليات بالقفل، تستخدم عمليات OwnerData مسارات `java.io.File` و`AtomicFile` مباشرة على `filesDir/mukhbiri-owner-secure-stage`، بما في ذلك `mkdirs`, `startWrite`, `openRead`, `listFiles`, وفحص symlink عبر pathname.
+- `DirectoryFlockLockCandidate` يثبت هوية parent directory وchild directory الذي يمرر إليه (مجلد النسخ `mukhbiri-migration-backups`). لكنه لا يفتح أو يثبت inode لمجلد OwnerData الشقيق `mukhbiri-owner-secure-stage`، ولا يتأكد `assertCurrent()` من أن اسم OwnerData ما زال يشير إلى inode نفسه.
+- بالتالي ينسق flock المشاركين المتعاونين الذين يستخدمون القفل نفسه، لكنه لا يكشف وحده استبدال مسار OwnerData بواسطة مسار IO يتجاوز القفل. كما أن فحص lock قبل/بعد عملية File لا يحول عمليات pathname إلى descriptor-relative IO.
+- هذه فجوة تصميمية في مرشح التكامل يجب إغلاقها قبل اعتباره مرشحاً نهائياً: إما pin والتحقق من هوية مجلد OwnerData الشقيق تحت parent FD نفسه، أو نقل عمليات OwnerData إلى عمليات descriptor-relative على directory FD ثابت، مع إبقاء AtomicFile compatibility/recovery semantics مثبتة باختبارات منفصلة.
+
+### 294.3 القرار والخطوة التالية
+- لم أضف اختباراً يمرر هذا السلوك باعتباره مقبولاً، ولم أغيّر plugin أو طريقة التخزين قبل تحديد العقد الصحيح؛ لا ينبغي أن ينجح استبدال مجلد OwnerData بصمت تحت قفل النسخ.
+- الاختبار الجديد المطلوب يجب أن يستبدل مجلد OwnerData أثناء الاحتفاظ بالقفل، ثم يثبت أن `status/read/write/exists` ترفض inode غير المطابق ولا تقرأ أو تنشئ بيانات في المجلد البديل. ويجب أن يغطي أيضاً حالة إنشاء مجلد OwnerData لأول مرة تحت القفل.
+- تبقى جميع التعديلات في harness العام. لا تعديل للمصدر الخاص أو بيانات الإنتاج، ولا تفعيل `integrationEnabled` أو migration، ولا إصدار.

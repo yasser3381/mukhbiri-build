@@ -3813,3 +3813,36 @@
 2. إضافة اختبارات bridge end-to-end تغطي status/write/read تحت token واحد، ورفض كل method دون token، ورفض stale/released token، وفشل الإغلاق/الاستعادة دون إرجاع نجاح.
 3. إضافة اختبار تنافس بين عمليتي Capacitor مستقلتين على operationId نفسه، مع التأكد من أن عملية واحدة فقط تنجح وأن classifier يرفض أي bundle غير مكتملة.
 4. إبقاء migration غير موصول وintegrationEnabled=false؛ وبعد اجتياز التكامل المعزول فقط نراجع خطة نقل منفصلة للمصدر الخاص دون تنفيذها تلقائياً.
+
+
+## القسم 275 — توصيل مرشح Android bundle بواجهة Capacitor المعزولة (17 ديسمبر 2026)
+
+### 275.1 التغييرات المنفذة في harness العام فقط
+- عدّلنا نسخة المرشح من MukhbiriMigrationBackupPlugin.java بحيث تستعمل ExclusiveDirectoryBundleWriterCandidate في write()، وتستعمل BackupArtifactBundleReader.readStoredArtifact() في read()، وتستعمل BackupArtifactStatusClassifier على descriptor المثبت في status(). جميع العمليات تشترط lockToken نفسه وتبقى داخل synchronized(lock).
+- حافظنا على عقد read() الحالي: يعيد نص envelope المشفر/الموثق بعد استعادته والتحقق منه، ولم نغيّره إلى إرجاع sourceText فقط. أضيفت readStoredArtifact() لقراءة payload المشفر من bundle بعد التحقق من marker والـ AES-GCM/envelope والهوية، ثم يفك plugin التشفير ويعيد envelope.
+- أزيل helper القديم writeExclusiveDurable الذي كان يستعمل Os.link من نسخة plugin المرشحة النشطة، لأنه لم يعد مسار النشر المستخدم. بقيت نسخة المصدر الأصلية محفوظة في source-snapshots وتحقق snapshot مستقل.
+- status() صار يصنف .bundle من خلال descriptor القفل، مع إعادة فحص هوية دليل الحزمة قبل/بعد القراءة. وعند غياب مفتاح Keystore، يفحص getOrCreateKey قائمة أسماء الدليل عبر descriptor المثبت؛ إذا فشل تعداد الدليل أو وجد .bundle/.mgbak/.tmp يمنع توليد مفتاح جديد كي لا يخفي حالة استعادة.
+- أضيف اختبار bridge فعلي في MigrationLockCapacitorBridgeTest: رفض status/write/read بلا lockToken، ثم write لحزمة صالحة، read يعيد envelope نفسه، وstatus يرجع BACKUPS_PRESENT مع integrationEnabled=false، وكل ذلك بنفس token.
+- استبدل اختبار helper القديم الذي كان يعيد استدعاء Os.link باختبار pinned-directory key guard؛ لا نعيد تشغيل فحص helper لم يعد ضمن مسار API.
+
+### 275.2 commits التنفيذ
+- إضافة قارئ payload المشفر المحمي بالقفل: 3e8b88354f7f94aaa03442edbc3b9cc00658f9e0.
+- توصيل Capacitor plugin بالـ bundle writer/reader: 79bae49ea784f8aa9cba4acbdd8285c7a16cfabe.
+- إزالة helper النشر القديم المعتمد على hard-link: 6ed673e0eb8b878f7b6bf77042594ed32ae1f0ba.
+- اختبار bridge write/read/status: 8d1edca7bf3f2fe26a7e88223da32dc29b423bc5.
+- تحديث تصنيف هوية bundle: b7d1a1c42fd7492c150c1acffae13aec123e7675.
+- جعل فشل تعداد الدليل يمنع إنشاء مفتاح: ef786bc13f28165208df75f92cba3da91a899812.
+- استخدام descriptor المثبت لتعداد artifacts قبل إنشاء المفتاح: 08c04d276a69ed9139a615d045a1500afdb1b90a.
+- اختبار pinned-directory guard: 6a365e758fc95cdb9510065e467470c333eef3b4.
+- HEAD عند بدء تحقق التكامل: 6a365e758fc95cdb9510065e467470c333eef3b4.
+
+### 275.3 CI الجاري
+- تشغيل GitHub Actions رقم 50025772940 على HEAD أعلاه: https://github.com/yasser3381/mukhbiri-build/actions/runs/50025772940
+- عند آخر فحص: job private-source-parity رقم 154210453564 كان في خطوة تثبيت Android API35؛ لم يصل بعد إلى compile أو bridge instrumentation. لا توجد نتيجة نجاح حتى الآن.
+- توجد تشغيلات منفصلة على commits أقدم نتجت عن تحديثات متتابعة؛ لا نعتبر نتائجها تحققاً للـ HEAD الحالي. نعتمد فقط تشغيل commit 6a365e758fc95cdb9510065e467470c333eef3b4 أو تشغيل أحدث يغطي نفس الشيفرة.
+
+### 275.4 القيود والخطوات التالية
+1. انتظر compile Debug/Release ثم اختبار Capacitor bridge الجديد، وراجع logs عند أول فشل قبل أي تعديل.
+2. الاختبار الجديد للـ bridge مضبوط حالياً على API35 فقط؛ نحتاج إضافة/تشغيل نفس التكامل على API24 بعد تثبيت نجاح API35، لأن نجاح bundle writer المستقل على API24 لا يثبت وحده عمل plugin/bridge كاملاً هناك.
+3. اختبارات classifier API24/API35 واختبارات bundle writer API24/API35 لا تُعاد على commit نفسه إذا ثبت نجاحها؛ استخدم نتائج تشغيل الـ HEAD الجديد فقط عند تغيير الكود الذي تمسّه.
+4. لم يتغير المستودع الخاص أو source snapshot، ولم يُفعّل integrationEnabled أو migration، ولم يحدث نشر أو إصدار.

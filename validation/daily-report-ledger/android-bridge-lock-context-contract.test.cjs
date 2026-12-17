@@ -36,8 +36,9 @@ test('persistence scopes one instance-local lock context over refresh, journal a
 });
 
 test('candidate adapter source snapshots remain byte-identical to inspected private source', () => {
-  const journal = read('source-snapshots/lan-sync-v2-android-storage.js.snapshot');
-  const snapshot = read('source-snapshots/lan-sync-v2-android-snapshot-storage.js.snapshot');
+  const snapshotsRoot = path.join(root, '..', 'android-migration-backup-source-parity', 'source-snapshots');
+  const journal = fs.readFileSync(path.join(snapshotsRoot, 'lan-sync-v2-android-storage.js.snapshot'), 'utf8');
+  const snapshot = fs.readFileSync(path.join(snapshotsRoot, 'lan-sync-v2-android-snapshot-storage.js.snapshot'), 'utf8');
   assert.equal(gitBlobSha(journal), 'abf495f8ccea6ae32a853af37d71a2e2f0023a6a');
   assert.equal(gitBlobSha(snapshot), '9c2b3e9c890002a372b2f577f11d3d58ff9f09cb');
 });

@@ -171,6 +171,131 @@ public final class MigrationLockCapacitorBridgeTest {
         }
     }
 
+
+    @Test
+    public void persistenceFacadeUsesRegisteredNativeFlockForSaveLoadImportAndConflictResolution() throws Exception {
+        android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        android.content.Context context = instrumentation.getTargetContext();
+        MukhbiriOwnerSession.unlock(1);
+
+        Intent intent = new Intent(context, MigrationLockBridgeTestActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity launched = instrumentation.startActivitySync(intent);
+        assertTrue("test host must be a Capacitor BridgeActivity", launched instanceof BridgeActivity);
+        BridgeActivity activity = (BridgeActivity) launched;
+        try {
+            WebView webView = activity.getBridge().getWebView();
+            assertNotNull("Capacitor WebView is available", webView);
+            boolean ready = false;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (System.nanoTime() < deadline) {
+                Object value = evaluate(instrumentation, webView,
+                    "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackupLock"
+                    + " && window.MukhbiriLanSyncV2Persistence && window.MukhbiriLanSyncV2Journal"
+                    + " && window.MukhbiriAndroidMigrationLockProvider)");
+                if (Boolean.TRUE.equals(value)) { ready = true; break; }
+                Thread.sleep(100);
+            }
+            assertTrue("WebView loads the real persistence facade and registered native lock plugin", ready);
+
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            evaluate(instrumentation, webView, """
+                (async()=>{
+                  try {
+                    const memory = () => {
+                      let value = null;
+                      return { async read(){ return value; }, async writeAtomic(next){ value = next; } };
+                    };
+                    const journal = window.MukhbiriLanSyncV2Journal.createJournalStore({
+                      deviceId:'device_WEBVIEW01',
+                      storage:memory(),
+                      now:()=>new Date('2026-12-17T00:00:00.000Z')
+                    });
+                    const snapshotStorage = memory();
+                    const nativeLock = window.Capacitor.Plugins.MukhbiriMigrationBackupLock;
+                    const lockProvider = window.MukhbiriAndroidMigrationLockProvider.createAndroidMigrationLockProvider(nativeLock);
+                    const emptyState = {
+                      damageReports:[], materialRequests:[], emailContacts:[], supplyRequests:[],
+                      exitDocuments:[], loanDocuments:[], triFolds:[], customExperiments:[],
+                      dailyReports:[], inventory:{materials:{}}
+                    };
+                    const persistence = window.MukhbiriLanSyncV2Persistence.createPersistence({
+                      journal, snapshotStorage, emptyState, lockProvider
+                    });
+                    await persistence.ensureReady();
+                    const initialState = Object.assign({}, emptyState, {
+                      damageReports:[{id:'conflict-webview-1',label:'local'}]
+                    });
+                    const saved = await persistence.save(JSON.stringify(initialState));
+                    if (!saved || saved.ok !== true) throw new Error('persistence save did not commit');
+                    const loaded = JSON.parse(await persistence.load());
+                    if (loaded.damageReports[0].label !== 'local') throw new Error('persistence load mismatch');
+                    const exported = await persistence.exportEnvelope();
+                    if (!exported || !Array.isArray(exported.operations) || exported.operations.length !== 1) {
+                      throw new Error('persistence export did not contain the committed operation');
+                    }
+
+                    const remoteBacking = memory();
+                    const remoteJournal = window.MukhbiriLanSyncV2Journal.createJournalStore({
+                      deviceId:'device_REMOTE01', storage:remoteBacking,
+                      now:()=>new Date('2026-12-17T00:00:01.000Z')
+                    });
+                    await remoteJournal.open();
+                    await remoteJournal.appendBatch([{
+                      entityType:'damageReport', entityId:'conflict-webview-1',
+                      action:'upsert', record:{id:'conflict-webview-1',label:'remote'}
+                    }]);
+                    const remoteEnvelope = remoteJournal.exportEnvelope();
+                    const imported = await persistence.importEnvelope(remoteEnvelope);
+                    if (!imported || imported.ok !== false || imported.reason !== 'CONFLICTS_REQUIRE_RESOLUTION') {
+                      throw new Error('persistence import did not report the expected concurrent conflict');
+                    }
+                    const resolved = await persistence.resolveConflict({
+                      entityType:'damageReport', entityId:'conflict-webview-1',
+                      action:'upsert', record:{id:'conflict-webview-1',label:'resolved'}
+                    });
+                    if (!resolved || resolved.ok !== true) throw new Error('persistence conflict resolution failed');
+                    const finalState = JSON.parse(await persistence.load());
+                    if (finalState.damageReports[0].label !== 'resolved') {
+                      throw new Error('resolved state was not durably replayed');
+                    }
+
+                    // Reuse one live native handle for a backup status call, exactly as
+                    // the migration transaction's lockContext adapter must do.
+                    const sharedLock = await lockProvider.acquire();
+                    try {
+                      await sharedLock.assertCurrent();
+                      const status = await window.Capacitor.Plugins.MukhbiriMigrationBackup.status({
+                        lockToken:sharedLock.getNativeToken()
+                      });
+                      if (status.integrationEnabled !== false) throw new Error('migration gate was unexpectedly enabled');
+                      await sharedLock.assertCurrent();
+                    } finally {
+                      await sharedLock.close();
+                    }
+                    window.__migrationLockResult = 'PERSISTENCE_NATIVE_FLOCK_SAVE_LOAD_EXPORT_IMPORT_CONFLICT_RESOLVE_PASS';
+                  } catch (error) {
+                    window.__migrationLockResult = 'ERROR:' + (error && error.stack || error);
+                  }
+                })();
+                'started';
+                """);
+            Object result = awaitResult(instrumentation, webView, 45);
+            assertEquals("PERSISTENCE_NATIVE_FLOCK_SAVE_LOAD_EXPORT_IMPORT_CONFLICT_RESOLVE_PASS", result);
+
+            java.lang.reflect.Field heldField =
+                MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+            heldField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, DirectoryFlockLockCandidate> held =
+                (java.util.Map<String, DirectoryFlockLockCandidate>) heldField.get(null);
+            assertTrue("all WebView persistence and backup lock handles were released", held.isEmpty());
+        } finally {
+            MukhbiriOwnerSession.lock();
+            instrumentation.runOnMainSync(launched::finish);
+        }
+    }
+
     private static String createValidEnvelope(String operationId) throws Exception {
         String sourceText = new JSONObject()
             .put("settings", new JSONObject())

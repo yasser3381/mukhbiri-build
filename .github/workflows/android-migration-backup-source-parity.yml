@@ -181,6 +181,16 @@ jobs:
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerAuthIdentityCapacitorBridgeTest :app:connectedDebugAndroidTest
 
+      - name: Run Android bridge encrypted persistence candidate on API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.AndroidBridgePersistenceCandidateTest :app:connectedDebugAndroidTest
+
       - name: Run registered Capacitor lock bridge instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         with:

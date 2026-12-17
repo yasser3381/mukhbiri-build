@@ -4056,3 +4056,28 @@
 - الخطوة التالية الآمنة هي إعداد integration patch منفصل في harness يغطي private source snapshots: lock provider native plugin، تسجيله في MainActivity، script injection، explicit lock context propagation عبر persistence/journal/snapshot/OwnerData/backup، وإعادة التحقق من كل مسار bootstrap/recovery.
 - يجب أن تتضمن بوابة القبول اختبارات API24/API35 عبر WebView الفعلي، وcross-process lock contention، process death/reacquire، OwnerData calls خارج facade، ورفض أي IO دون token. بعدها فقط يمكن إعداد خطة نقل يدوية ومراجعة إلى branch خاص، دون تطبيقها تلقائياً.
 - لم يحدث أي تعديل على private repo أو بيانات الإنتاج. `integrationEnabled=false` باقٍ كما هو.
+
+
+## Section 283 — اختبار Android Bootstrap وإغلاق مسار OwnerData.status (17 ديسمبر 2026)
+
+### 283.1 تغطية bootstrap الفعلية
+- أُضيفت نسخة مرشح من `lan-sync-v2-android-bootstrap.js` إلى `validation/daily-report-ledger/`، مع حفظ نسخة المصدر الخاص كما هي في `source-snapshots/lan-sync-v2-android-bootstrap.js.snapshot`.
+- بصمة Git blob للمصدر الخاص: `3da468185e6ca149844a6a40cb81f41ea1652a02`، وأضيف التحقق منها إلى `verify-source-parity.sh).
+- مضيف Capacitor WebView يحمّل bootstrap الفعلي، واختبار `persistenceFacadeUsesRegisteredNativeFlockForSaveLoadImportAndConflictResolution` ينفذ الآن `MukhbiriLanSyncAndroidBootstrap.bootstrap()` فوق persistence الفعلية ومحولات OwnerData المشفرة، وليس فقط استدعاءات save/load منفصلة.
+- bootstrap test يتحقق من مسار local-only seed عبر `persistence.load()` ثم `persistence.save()` ثم read-back، وبعده يستمر الاختبار إلى export/import/conflict resolution تحت قفل native flock. مصنف recovery في هذا الاختبار fixture محدود للاختبار؛ bootstrap والمخازن والقفل هي مكونات الاختبار الفعلية.
+
+### 283.2 إغلاق OwnerData.status
+- كشف التدقيق أن `ownerDataStatus()` في مرشح `android-bridge.js` كان الاستدعاء المباشر الوحيد لـ `OwnerData` الذي لا يمرر token.
+- أصبح `ownerDataStatus(lockContext)` يستخدم `withMigrationLockToken` ويمرر `{ lockToken }` إلى `OwnerData.status`، مع إعادة استخدام السياق الحالي أو اكتساب قفل أصلي مستقل عند الاستدعاء المنفرد.
+- أضيف assertion لعقد المصدر يرفض رجوع status call دون lock token.
+- حُفظت نسخة private الأصلية من `android-bridge.js` دون تعديل في `source-snapshots/android-bridge.js.snapshot`، وبصمة Git blob `2988b19f13ffb71cf501c056ccf96785d93864ee` مضافة إلى تحقق المصدر.
+
+### 283.3 نتائج CI والحالة
+- Daily report ledger [50112971134](https://github.com/yasser3381/mukhbiri-build/actions/runs/50112971134): `conclusion=success` على commit `a5bb26c7425de2403441cb6d907c014f2bd3b801`; Ubuntu وWindows اجتازا اختبارات adapters وsource contracts ومجموعة ledger/migration.
+- Android [50112971234](https://github.com/yasser3381/mukhbiri-build/actions/runs/50112971234): وقت كتابة هذا القسم اجتاز إعداد Java/Gradle/Capacitor وAndroid API35، ونجح staging لمحولات التخزين وbootstrap، ونجح `Verify preserved private source snapshots`. تجميع Debug/Release ما زال `in_progress`; لم تُعلن نتيجة instrumentation الجديدة بعد.
+- تشغيل Node سابق [50112876683](https://github.com/yasser3381/mukhbiri-build/actions/runs/50112876683) فشل بسبب regex غير صحيح في assertion الاختبار، لا بسبب الكود المرشح؛ صُحح الاختبار في commit `a5bb26c7425de2403441cb6d907c014f2bd3b801`، ثم نجح التشغيل المذكور أعلاه.
+
+### 283.4 حدود القرار
+- كل المرشحات والاختبارات في مستودع التحقق العام. private repo بقي للقراءة فقط.
+- `integrationEnabled=false`، ولا migration invocation أو تعديل بيانات أو إصدار تطبيق.
+- نجاح Node/source contracts لا يثبت Android runtime؛ يلزم انتظار اختبار WebView bootstrap الجديد على Android API35، ثم مراجعة النتيجة قبل أي خطوة أخرى.

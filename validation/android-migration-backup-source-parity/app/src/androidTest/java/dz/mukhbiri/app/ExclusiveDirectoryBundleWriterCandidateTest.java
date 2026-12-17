@@ -84,7 +84,7 @@ public final class ExclusiveDirectoryBundleWriterCandidateTest {
     @Test
     public void writesDurableBundleAndRestoresExactSourceWithoutReplacingCollision() throws Exception {
         String operationId = UUID.randomUUID().toString().replace("-", "");
-        String sourceText = "{\"settings\":{\"label\":\"تقرير يومي\"},\"records\":[1,2,3]}";
+        String sourceText = "{\"settings\":{\"label\":\"تقرير يومي\"},\"reference\":{},\"records\":[1,2,3]}";
         byte[] expectedSource = sourceText.getBytes(StandardCharsets.UTF_8);
         byte[] plain = envelope(operationId, sourceText);
         byte[] stored = encrypt(operationId, plain);

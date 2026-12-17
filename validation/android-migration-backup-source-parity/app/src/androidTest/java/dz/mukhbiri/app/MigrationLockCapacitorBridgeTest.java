@@ -80,7 +80,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
                 + "window.__migrationLockResult='OWNER_DATA_STATUS_READ_WRITE_EXISTS_REQUIRE_SHARED_FLOCK_PASS';"
                 + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
-            assertEquals("OWNER_DATA_ENCRYPTED_SHARED_FLOCK_READ_WRITE_EXISTS_PASS",
+            assertEquals("OWNER_DATA_STATUS_READ_WRITE_EXISTS_REQUIRE_SHARED_FLOCK_PASS",
                 awaitResult(instrumentation, webView, 45));
         } finally {
             MukhbiriOwnerSession.lock();

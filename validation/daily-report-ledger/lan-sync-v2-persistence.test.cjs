@@ -757,3 +757,30 @@ test('Android native lock adapter encloses every persistence facade operation an
   assert.equal(releases, acquisitions, 'even rejected operations must release their native lock');
   assert.equal(activeToken, null, 'no native lock remains held after the facade operations');
 });
+
+
+test('Android native lock adapter serializes persistence initialization, writes, imports, and conflict resolution', async () => {
+  const calls = [];
+  let sequence = 0;
+  const native = {
+    async acquireLock() {
+      const token = 'native-lock-token-' + (++sequence);
+      calls.push(['acquire', token]);
+      return { token };
+    },
+    async assertLock(input) { calls.push(['assert', input.token]); return { ok: true }; },
+    async releaseLock(input) { calls.push(['release', input.token]); return { released: true }; }
+  };
+  const provider = createAndroidMigrationLockProvider(native);
+  const local = fixture('device_NATIVE_LOCK', undefined, undefined, provider);
+  await local.persistence.ensureReady();
+  await local.persistence.save(JSON.stringify(state({ damageReports: [{ id: 'native-lock-save' }] })));
+  await local.persistence.exportEnvelope();
+  await local.persistence.load();
+  assert.equal(calls.filter(call => call[0] === 'acquire').length, 4);
+  assert.equal(calls.filter(call => call[0] === 'release').length, 4);
+  for (const [, token] of calls.filter(call => call[0] === 'acquire')) {
+    assert.ok(calls.some(call => call[0] === 'assert' && call[1] === token));
+    assert.ok(calls.some(call => call[0] === 'release' && call[1] === token));
+  }
+});

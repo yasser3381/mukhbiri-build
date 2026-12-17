@@ -109,7 +109,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 String operationId = envelope.getString("operationId");
                 if (plain.length > MAX_PLAIN_BYTES) throw new IllegalArgumentException("backup too large");
                 File dir = backupDirectory();
-                SecretKey key = getOrCreateKey(dir);
+                SecretKey key = getOrCreateKey(dir, operationLock);
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.ENCRYPT_MODE, key);
                 byte[] iv = cipher.getIV();
@@ -219,14 +219,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return store;
     }
 
-    private synchronized SecretKey getOrCreateKey(File dir) throws Exception {
+    private synchronized SecretKey getOrCreateKey(File dir, DirectoryFlockLockCandidate operationLock) throws Exception {
         KeyStore store = keyStore();
         if (store.containsAlias(KEY_ALIAS)) {
             Key key = store.getKey(KEY_ALIAS, null);
             if (!(key instanceof SecretKey)) throw new IllegalStateException("invalid migration backup key");
             return (SecretKey) key;
         }
-        if (containsBackupFiles(dir)) {
+        if (containsBackupFiles(operationLock)) {
             throw new IllegalStateException("RECOVERY_REQUIRED: backup files exist but the Keystore key is missing");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
@@ -330,12 +330,18 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
-    private static boolean containsBackupFiles(File dir) {
-        File[] files = dir.listFiles();
-        if (files == null) return true; // inspection failure must never permit key regeneration
-        for (File file : files) {
-            if (file.getName().endsWith(".bundle") || file.getName().endsWith(".tmp") || (file.isFile() && file.getName().endsWith(".mgbak"))) return true;
+    private static boolean containsBackupFiles(DirectoryFlockLockCandidate operationLock) throws Exception {
+        if (operationLock == null) throw new IllegalArgumentException("backup directory lock is required");
+        operationLock.assertCurrent();
+        String[] names = NativeRenameNoReplace.listDirectory(operationLock.directoryFd());
+        if (names == null) throw new IllegalStateException("backup directory enumeration unavailable");
+        for (String name : names) {
+            if (name.endsWith(".bundle") || name.endsWith(".tmp") || name.endsWith(".mgbak")) {
+                operationLock.assertCurrent();
+                return true;
+            }
         }
+        operationLock.assertCurrent();
         return false;
     }
 

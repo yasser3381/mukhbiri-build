@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { createWindowsAtomicTextStorage } = require('./migration-atomic-text-storage');
+const { createWindowsAtomicTextStorage } = require('./migration-atomic-text-storage-source');
 
 function fail(code, message, extra) {
   const error = new Error(message);

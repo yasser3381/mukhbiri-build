@@ -22,6 +22,11 @@ expected_recovery="5a7753abbb8584491fa0eadca0b85f39d46ff75f"
 recovery="source-snapshots/data-recovery-core.js.snapshot"
 actual_recovery="$(git hash-object "$recovery")"
 expected_bridge="2988b19f13ffb71cf501c056ccf96785d93864ee"
+expected_candidate_bridge="c7e04a30a99d51b1b326384b11d3c15881cbee23"
+candidate_bridge="../daily-report-ledger/android-bridge.js"
+actual_candidate_bridge="$(git hash-object "$candidate_bridge")"
+staged_bridge="app/src/main/assets/public/android-bridge.js"
+actual_staged_bridge="$(git hash-object "$staged_bridge")"
 bridge_snapshot="source-snapshots/android-bridge.js.snapshot"
 actual_bridge="$(git hash-object "$bridge_snapshot")"
 bootstrap="source-snapshots/lan-sync-v2-android-bootstrap.js.snapshot"
@@ -59,9 +64,19 @@ if [[ "$actual_bridge" != "$expected_bridge" ]]; then
   exit 1
 fi
 
+if [[ "$actual_candidate_bridge" != "$expected_candidate_bridge" ]]; then
+  echo "Lock-aware Android bridge candidate changed unexpectedly: $actual_candidate_bridge" >&2
+  exit 1
+fi
+if [[ "$actual_staged_bridge" != "$actual_candidate_bridge" ]]; then
+  echo "WebView android-bridge.js differs from the lock-aware candidate: staged=$actual_staged_bridge candidate=$actual_candidate_bridge" >&2
+  exit 1
+fi
+
 if [[ "$actual_bootstrap" != "$expected_bootstrap" ]]; then
   echo "Private Android bootstrap source snapshot mismatch: $actual_bootstrap" >&2
   exit 1
 fi
 
+echo "ANDROID_WEBVIEW_LOCK_AWARE_BRIDGE_PASS candidate=$actual_candidate_bridge staged=$actual_staged_bridge"
 echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin app_plugin=$actual_app_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap bridge=$actual_bridge recovery=$actual_recovery owner_auth=$actual_auth owner_identity=$actual_identity

@@ -43,6 +43,16 @@ public final class DescriptorRelativeRenameAtomicFileCandidateTest {
     }
 
     @Test
+    public void nullDirectoryListingFailsClosedInsteadOfTreatingStoreAsEmpty() throws Exception {
+        try {
+            DescriptorRelativeRenameAtomicFileCandidate.checkedNames(null);
+            throw new AssertionError("null directory listing must fail closed");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("unable to list pinned OwnerData directory"));
+        }
+    }
+
+    @Test
     public void firstPublicationUsesRenameAtWithoutBackup() throws Exception {
         try (Fixture f = new Fixture()) {
             byte[] bytes = "first-generation".getBytes(StandardCharsets.UTF_8);

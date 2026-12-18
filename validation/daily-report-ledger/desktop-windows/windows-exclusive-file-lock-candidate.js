@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { createWindowsAtomicTextStorage } = require('./windows-atomic-text-storage-candidate');
 
 function fail(code, message, extra) {
   const error = new Error(message);
@@ -119,6 +120,12 @@ async function acquireWindowsExclusiveFileLock(options = {}) {
     throw new TypeError('An absolute Windows lock-file path is required.');
   }
   const lockPath = path.resolve(options.lockPath);
+  const fencePath = options.fencePath === undefined ? lockPath + '.fence' : options.fencePath;
+  if (typeof fencePath !== 'string' || !path.isAbsolute(fencePath)
+      || path.resolve(fencePath) === lockPath) {
+    throw new TypeError('A distinct absolute Windows fencing-file path is required.');
+  }
+  const fenceStorage = createWindowsAtomicTextStorage(path.resolve(fencePath), { platform: 'win32' });
   const parent = path.dirname(lockPath);
   const parentStat = fs.lstatSync(parent);
   if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) {
@@ -190,16 +197,44 @@ async function acquireWindowsExclusiveFileLock(options = {}) {
   });
 
   let closed = false;
+  async function assertCurrent() {
+    if (closed || child.exitCode !== null || child.signalCode !== null) {
+      fail('WINDOWS_LOCK_STALE', 'The Windows lock helper no longer owns the exclusive file handle.');
+    }
+    return true;
+  }
+
+  async function reserveFence() {
+    await assertCurrent();
+    const currentText = await fenceStorage.read();
+    let current = 0;
+    if (currentText !== null) {
+      if (typeof currentText !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(currentText)) {
+        fail('WINDOWS_FENCE_CORRUPT', 'The durable Windows fencing counter is malformed; refusing to reset it.');
+      }
+      current = Number(currentText);
+      if (!Number.isSafeInteger(current) || current < 0) {
+        fail('WINDOWS_FENCE_CORRUPT', 'The durable Windows fencing counter is outside the safe integer range.');
+      }
+    }
+    if (current >= Number.MAX_SAFE_INTEGER) {
+      fail('WINDOWS_FENCE_EXHAUSTED', 'The durable Windows fencing counter cannot be incremented safely.');
+    }
+    const next = current + 1;
+    await fenceStorage.writeAtomic(String(next));
+    await assertCurrent();
+    if (await fenceStorage.read() !== String(next)) {
+      fail('WINDOWS_FENCE_READBACK_MISMATCH', 'The durable Windows fencing counter failed read-back verification.');
+    }
+    return next;
+  }
+
   return Object.freeze({
     identity: acquired,
     ownerPid: child.pid,
     async waitForOwnerExit() { await waitForExit(child, options.releaseTimeoutMs || 5000); },
-    async assertCurrent() {
-      if (closed || child.exitCode !== null || child.signalCode !== null) {
-        fail('WINDOWS_LOCK_STALE', 'The Windows lock helper no longer owns the exclusive file handle.');
-      }
-      return true;
-    },
+    assertCurrent,
+    reserveFence,
     async close() {
       if (closed) return;
       closed = true;

@@ -4665,3 +4665,14 @@
 - أضيفت هذه الفجوة إلى مواصفة التنفيذ، commit \`dc1b0cfbe074e52a301e5a0fe9e05649caddde00\`.
 - المطلوب قبل اعتماد Windows: workflow مستقل على Windows runner لفرع migration، لا ينشر ولا يرفع إصداراً، ويشغل الاختبارات والبناء التطويري بعد اكتمال عقد القفل والترحيل.
 - لا تغييرات source أو اختبارات جديدة في هذه الخطوة؛ لا تشغيل workflow main ولا نشر. private HEAD بقي دون تغيير.
+
+
+## Section 313 — استعادة مرشح Windows الموجود وإغلاق فجوة fencing
+
+- فحص إضافي كشف أن harness العام يحتوي مسبقاً \`windows-exclusive-file-lock-candidate.js\` و\`windows-atomic-text-storage-candidate.js\`، وأن تشغيل [50168144480](https://github.com/yasser3381/mukhbiri-build/actions/runs/50168144480) على Windows وUbuntu نجح بـ193 اختباراً على Windows. تم التحقق من تطابق SHA لملفات المرشحين والـworkflow بين commit التشغيل وHEAD الحالي؛ لم يُعاد الاختبار.
+- عند مطابقة lock contract مع \`daily-report-migration-transaction.js\` ظهر نقص حقيقي: عقد المعاملة يستدعي \`reserveFence()\`، لكن مرشح Windows لم يكن يوفّرها؛ لذلك اختبارات القفل/التخزين السابقة لم تكن اختبار تكامل مع commit protocol.
+- أضيف إلى مرشح Windows عداد fencing دائم مع atomic write/read-back، واختبار لزيادة العداد عبر lock acquisitions ورفض stale handle.
+- أضيف اختبار لموت عملية Node المالكة للتأكد من إغلاق helper handle عبر EOF، واختبار تكاملي Windows-only يجمع lock + fence + backup publication + atomic snapshot replacement عبر MoveFileExW.
+- أُدرج الاختبار التكاملي الجديد في workflow \`daily-report-ledger-validation.yml\` (Ubuntu/Windows matrix). لم يُشغّل بعد؛ ينتظر نتيجة CI على commit التغيير.
+- هذه التغييرات في harness العام فقط. مصدر التطبيق الخاص بقي عند HEAD \`26f05499fe51442a06b8baf4178504dadbd80792\`، ولم يتغير، ولا يوجد تفعيل أو نشر.
+

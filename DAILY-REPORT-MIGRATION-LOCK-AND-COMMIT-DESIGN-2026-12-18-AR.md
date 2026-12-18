@@ -173,3 +173,21 @@
 - اختبارات \`desktop-windows/daily-report-migration-backup-store.test.js\` فيها مسار حقيقي لـMoveFileExW فقط عندما تكون \`process.platform === 'win32'\`; المسار الذي يعمل على POSIX يستعمل hard-link test stand-in، وليس دليلاً على سلوك Windows.
 - النتيجة: توجد اختبارات وحدات لمحاكي عقد Windows، لكن لا يوجد ضمن مسار feature الحالي إثبات موثق أن native MoveFileExW ومسار Electron IPC/installer اجتازا قبولاً على Windows. لا نعلن Windows migration readiness.
 - الإغلاق الصحيح لاحقاً: workflow تحقق مستقل على Windows runner لفرع migration، بلا نشر أو release، يشغل desktop tests والبناء التطويري فقط بعد اكتمال lock/preview/commit؛ لا نشغّل workflow main release على فرع feature.
+
+
+## 12. استكمال مرشح Windows الموجود مسبقاً وربطه بعقد الترحيل
+
+أظهر فحص ملفات harness أن مرشح Windows لم يكن مفقوداً كما أوحت قراءة المصدر الخاص وحده:
+- \`windows-exclusive-file-lock-candidate.js\` موجود، ويستخدم CreateFileW بمشاركة صفرية وملف handle حصري، ويثبت الاختبار تشغيله على Windows runner.
+- \`windows-atomic-text-storage-candidate.js\` موجود ويستخدم MoveFileExW بخياري REPLACE_EXISTING وWRITE_THROUGH، مع fsync للملف المؤقت وقراءة راجعة.
+- تشغيل [50168144480](https://github.com/yasser3381/mukhbiri-build/actions/runs/50168144480) نفذ على Windows وUbuntu، وسجل 193 اختباراً ناجحاً على Windows. ملفات المرشحين والـworkflow كانت مطابقة حرفياً للـblob SHA عند HEAD الحالي؛ لم نكرر التشغيل.
+
+الفجوة التي ظهرت بعد مقارنة المرشح مع \`daily-report-migration-transaction.js\`: عقد الترحيل يشترط \`reserveFence()\`، بينما مرشح Windows كان يوفر \`assertCurrent/close\` فقط. لذلك لا يمكن توصيله مباشرة بمعاملة الترحيل.
+
+أُضيف إلى مرشح Windows:
+- عداد fencing دائم مستقل \`<lockPath>.fence\`، يزيد تحت القفل الحصري، يرفض القيمة المشوهة أو المتجاوزة لـMAX_SAFE_INTEGER، ويستخدم التخزين الذري وread-back.
+- اختبار Windows لزيادة fencing عبر عمليات قفل متعاقبة، ورفض استعمال handle بعد الإغلاق.
+- اختبار موت عملية Node المالكة للتأكد أن helper process يلاحظ EOF ويغلق handle، ثم يستطيع مالك آخر أخذ القفل.
+- اختبار تكاملي Windows-only يجمع فعلياً OS lock + fencing + backup store + MoveFileExW atomic snapshot replacement ضمن \`createMigrationTransaction\`.
+
+هذه تغييرات harness فقط، ولا تجعل Windows production integration جاهزاً؛ ما زال المصدر الخاص لا يملك هذا الربط. الاختبارات الجديدة تنتظر تشغيل workflow على Windows runner بعد هذا commit.

@@ -104,3 +104,89 @@ test('Windows lock provider waits for the current owner and acquires after relea
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('Windows lock reserves a durable monotonic fencing counter across acquisitions', windowsOnly, async () => {
+  const directory = makeDirectory();
+  const lockPath = path.join(directory, 'migration.lock');
+  let first;
+  let second;
+  try {
+    first = await acquireWindowsExclusiveFileLock({ lockPath });
+    assert.equal(await first.reserveFence(), 1);
+    assert.equal(await first.reserveFence(), 2);
+    await first.close();
+    await assert.rejects(first.reserveFence(), { code: 'WINDOWS_LOCK_STALE' });
+
+    second = await acquireWindowsExclusiveFileLock({ lockPath });
+    assert.equal(await second.reserveFence(), 3);
+    assert.equal(fs.readFileSync(lockPath + '.fence', 'utf8'), '3');
+  } finally {
+    if (second) await second.close();
+    if (first) await first.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('Windows lock helper exits and releases its handle when the owning Node process dies', windowsOnly, async () => {
+  const directory = makeDirectory();
+  const lockPath = path.join(directory, 'migration.lock');
+  const modulePath = require.resolve('./windows-exclusive-file-lock-candidate');
+  const parentScript = [
+    "const { acquireWindowsExclusiveFileLock } = require(process.argv[1]);",
+    "(async () => {",
+    "  const lock = await acquireWindowsExclusiveFileLock({ lockPath: process.argv[2] });",
+    "  process.stdout.write('HELPER_PID=' + lock.ownerPid + '\\\\n');",
+    "  setInterval(() => {}, 1000);",
+    "})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });"
+  ].join('\\n');
+  let owner;
+  let helperPid = null;
+  let successor;
+  try {
+    owner = spawn(process.execPath, ['-e', parentScript, modulePath, lockPath], {
+      windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let stdout = '';
+    let stderr = '';
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Windows lock-owning Node process did not acquire the lock.')), 20000);
+      owner.stdout.on('data', chunk => {
+        stdout += chunk.toString('utf8');
+        const match = stdout.match(/HELPER_PID=(\\d+)/);
+        if (match) {
+          helperPid = Number(match[1]);
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      owner.stderr.on('data', chunk => { stderr += chunk.toString('utf8'); });
+      owner.once('error', error => { clearTimeout(timer); reject(error); });
+      owner.once('exit', code => {
+        if (helperPid === null) {
+          clearTimeout(timer);
+          reject(new Error('Lock owner exited before acquisition: ' + stderr + stdout + ' (exit ' + code + ')'));
+        }
+      });
+    });
+    assert.ok(Number.isInteger(helperPid) && helperPid > 0);
+    owner.kill();
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Owning Node process did not terminate.')), 10000);
+      owner.once('exit', () => { clearTimeout(timer); resolve(); });
+      owner.once('error', error => { clearTimeout(timer); reject(error); });
+    });
+
+    successor = await acquireWindowsExclusiveFileLock({ lockPath, waitTimeoutMs: 10000 });
+    await successor.assertCurrent();
+  } finally {
+    if (successor) await successor.close();
+    if (owner && owner.exitCode === null) {
+      try { owner.kill(); } catch (_) {}
+    }
+    if (helperPid && !successor) {
+      try { process.kill(helperPid); } catch (_) {}
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

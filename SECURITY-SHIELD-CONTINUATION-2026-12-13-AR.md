@@ -4498,3 +4498,43 @@
 - الاختبارات الحالية تختبر primitive `renameat` فقط؛ لا تثبت بعد بروتوكول النسخ الاحتياطي بالنسخ المرحلي، ولا crash recovery، ولا fault injection، ولا التنافس بين عمليتين.
 - `renameat` يستبدل الهدف ذرياً ولا يوفر no-replace أو fencing ضد كاتب لا يلتزم بالقفل. يجب أن تبقى هذه الحدود في عقد المرشح.
 - لم يتم ربط primitive بمرشح OwnerData plugin. لم يتغير private source عند `26f05499fe51442a06b8baf4178504dadbd80792`، وما زال `integrationEnabled=false`. لا migration أو merge أو release.
+
+
+
+## Section 302 — مرشح OwnerData بنسخ الجيل السابق ثم rename ذري (18 ديسمبر 2026)
+
+### 302.1 التنفيذ في harness العام
+- أضيف `DescriptorRelativeRenameAtomicFileCandidate.java` كتجربة معزولة: يقرأ الجيل السابق من directory FD مثبت، ينسخه إلى ملف backup مؤقت حصري، يزامن الملف ويغلقه، ثم ينشره باسم `.bak` عبر rename داخل المجلد، وبعد ذلك ينشئ replacement مؤقتاً وينشره ذرياً فوق الهدف، ويتحقق من القراءة المطابقة قبل إزالة backup.
+- عند وجود `.bak`، يحاول `recover()` استعادة الجيل القديم بنسخه إلى restore temp ثم rename فوق الهدف، والتحقق من البايتات قبل حذف backup.
+- أضيفت ثلاثة اختبارات Android: استبدال ملف موجود مع التحقق من البايتات وإزالة backup/temp؛ استعادة backup فوق هدف قد يكون غير ملتزم؛ والنشر الأول دون backup.
+- الاختبارات تعمل تحت directory flock وPinnedOwnerDataDirectoryCandidate في fixture. التزامن داخل المرشح نفسه synchronized فقط؛ لا يُعد ذلك بديلاً عن قفل مشترك تلتزم به كل الكتابات.
+
+### 302.2 commits وCI
+- تشغيل Android 189: [Run 50274073780](https://github.com/yasser3381/mukhbiri-build/actions/runs/50274073780) على commit `85beae1dd5eeec4c2a6b5c577392947a876ed3fe)، انتهى `success`.
+- سجل التشغيل أكد اختبارات المرشح الثلاثة على API24 والثلاثة على API35، واختبارات renameat على API24/API35، وتجميع Debug/Release، ومجموعة Android الشاملة: 116 اختباراً دون فشل.
+- هذا يثبت المسارات الثلاثة الأساسية فقط؛ لا يثبت حتى الآن كل نقاط crash/fault injection أو التنافس بين عمليتين مستقلتين.
+
+### 302.3 حدود المرشح
+- المرشح لا يزال غير موصول بـ `MukhbiriOwnerDataLockCandidatePlugin`، وليس بديلاً إنتاجياً عن AtomicFile.
+- فشل directory fsync أو read-back بعد أول نشر دون backup يحتاج تصنيفاً صريحاً كحالة نشر غير مؤكدة، ولا يجوز التعامل معه كفشل عادي قابل لإعادة المحاولة العمياء.
+- يلزم اختبار فشل نسخ backup/replacement/restore، وpartial write وEINTR وzero progress وEIO وclose/fsync/rename/read-back/cleanup، إضافة إلى crash recovery والتنافس بين عمليتين مستقلتين.
+- لا تغيير للمصدر الخاص أو تفعيل التكامل أو migration أو merge/release.
+
+
+## Section 303 — تنظيف الملف المؤقت عند فشل durable create (18 ديسمبر 2026)
+
+### 303.1 الإصلاح
+- أثناء مراجعة `DescriptorRelativeRenameAtomicFileCandidate.createDurable()` ظهر أن JNI قد ينشئ الملف المؤقت ثم يعيد حالة فشل الكتابة أو fsync أو close. في هذه الحالة لا تعود الدالة بنجاح، ولذلك لا يستطيع المستدعي ضبط علامة وجود الملف المؤقت، وكان يمكن أن يبقى الملف الجزئي.
+- عُدّل `createDurable()` لتنظيف الاسم descriptor-relative عند فشل الإنشاء بعد إنشاء الملف، مع إبقاء الخطأ الأساسي وإضافة فشل التنظيف كـ suppressed error. إذا لم ينشئ JNI الملف، لا يحاول التنظيف.
+- commit الإصلاح: `e69380acda8685f37699d508283ce0ee61963633`.
+
+### 303.2 نتيجة CI
+- [Android Run 50279629133](https://github.com/yasser3381/mukhbiri-build/actions/runs/50279629133) على commit الإصلاح انتهى `success`.
+- سجل job أكد `BUILD SUCCESSFUL` في Debug/Release ومراحل Android المستهدفة، و`Finished 116 tests` دون فشل في المجموعة الشاملة. اختبارات المرشح المحددة على API24 وAPI35 اكتملت أيضاً بنجاح.
+- هذا التشغيل يثبت عدم كسر الاختبارات القائمة بعد إصلاح التنظيف؛ لكنه لا يثبت أن حقن فشل الإنشاء الجزئي نفسه قد اختُبر مباشرة. لا تزال إضافة fault-injection مخصصة لـ create/write/fsync/close/cleanup مطلوبة.
+
+### 303.3 الحالة والحدود
+- public validation branch أصبح عند `e69380acda8685f37699d508283ce0ee61963633`.
+- آخر private source تمت مراجعته بقي عند `26f05499fe51442a06b8baf4178504dadbd80792`؛ لم يتم تعديله.
+- `integrationEnabled=false` باقٍ، ولم يتم ربط المرشح بمسار التطبيق، ولم يحدث migration أو merge أو إصدار.
+- لا تعتبر نتائج هذا الـ harness دليلاً على جاهزية تحديث Android أو Windows. ما زال مطلوباً إثبات تكامل OwnerData الفعلي، واختبارات fault/recovery والتنافس، ثم اختبارات قبول مستقلة للنظامين.

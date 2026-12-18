@@ -59,7 +59,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "};"
                 + "window.Capacitor.Plugins.Filesystem=fs;"
                 + "if(window.Capacitor.Plugins.Filesystem!==fs)throw new Error('could not install read-only empty legacy filesystem boundary');"
-                + "const ownerDataPlugin=window.Capacitor.Plugins.MukhbiriOwnerData;const nativeStatus=ownerDataPlugin.status;window.__statusProxyDiagnostics=[];ownerDataPlugin.status=function(){const a=arguments[0];window.__statusProxyDiagnostics.push({count:arguments.length,type:typeof a,keys:a&&Object.keys(a),tokenType:a&&typeof a.lockToken,tokenPresent:!!(a&&a.lockToken)});return nativeStatus.apply(ownerDataPlugin,arguments);};if(ownerDataPlugin.status===nativeStatus)throw new Error('could not install OwnerData status proxy diagnostic');"
+                + "const ownerDataPlugin=window.Capacitor.Plugins.MukhbiriOwnerData;const nativeStatus=ownerDataPlugin.status;window.__statusProxyDiagnostics=[];ownerDataPlugin.status=function(){const a=arguments[0];window.__statusProxyDiagnostics.push({count:arguments.length,type:typeof a,keys:a&&Object.keys(a),tokenType:a&&typeof a.lockToken,tokenPresent:!!(a&&a.lockToken),stack:(new Error('OwnerData.status proxy invocation')).stack});return nativeStatus.apply(ownerDataPlugin,arguments);};if(ownerDataPlugin.status===nativeStatus)throw new Error('could not install OwnerData status proxy diagnostic');"
                 + "const s=document.createElement('script');s.src='android-bridge.js';"
                 + "s.onload=()=>window.__bridgeScriptLoaded='PASS';"
                 + "s.onerror=()=>window.__bridgeScriptLoaded='ERROR:script load failed';"

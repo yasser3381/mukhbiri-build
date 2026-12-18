@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import android.system.Os;
 
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -16,6 +17,7 @@ import java.io.File;
 import java.util.UUID;
 
 @RunWith(AndroidJUnit4.class)
+@Ignore("Rejected experimental hard-link protocol: Android API 24 returns EACCES for linkat in app-private storage; use the renameat-based candidate instead.")
 public final class DescriptorRelativeAtomicFileCandidateTest {
     private static final int MAX_BYTES = 28 * 1024 * 1024;
 

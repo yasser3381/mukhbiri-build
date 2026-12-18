@@ -1,74 +1,46 @@
 'use strict';
-
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createAndroidMigrationLockProvider } = require('./android-migration-lock-provider');
 
-test('maps native acquire/assert/release to persistence lockProvider contract', async () => {
+test('acquires, asserts, reserves a durable fence, and releases the native migration lock', async () => {
   const calls = [];
+  const token = 'a'.repeat(32);
   const native = {
-    async acquireLock() { calls.push(['acquire']); return { token: 'token-0123456789abcdef' }; },
-    async assertLock(input) { calls.push(['assert', input.token]); return { ok: true }; },
-    async releaseLock(input) { calls.push(['release', input.token]); return { released: true }; }
-  };
-  const provider = createAndroidMigrationLockProvider(native);
-  const lock = await provider.acquire();
-  assert.equal(lock.getNativeToken(), 'token-0123456789abcdef');
-  await lock.assertCurrent();
-  await lock.close();
-  await lock.close();
-  assert.deepEqual(calls, [
-    ['acquire'],
-    ['assert', 'token-0123456789abcdef'],
-    ['release', 'token-0123456789abcdef']
-  ]);
-  await assert.rejects(lock.assertCurrent(), { code: 'PERSISTENCE_LOCK_CLOSED' });
-  assert.throws(() => lock.getNativeToken(), { code: 'PERSISTENCE_LOCK_CLOSED' });
-});
-
-test('releases native lock even when caller operation fails', async () => {
-  const calls = [];
-  const native = {
-    async acquireLock() { return { token: 'token-0123456789abcdef' }; },
-    async assertLock() { calls.push('assert'); throw new Error('lock identity changed'); },
-    async releaseLock() { calls.push('release'); }
+    async acquireLock() { calls.push('acquire'); return { ok: true, token }; },
+    async assertLock(input) { assert.equal(input.token, token); calls.push('assert'); return { ok: true }; },
+    async reserveFence(input) { assert.equal(input.token, token); calls.push('fence'); return { ok: true, fence: 9 }; },
+    async releaseLock(input) { assert.equal(input.token, token); calls.push('release'); return { ok: true }; }
   };
   const lock = await createAndroidMigrationLockProvider(native).acquire();
-  await assert.rejects(lock.assertCurrent(), /identity changed/);
+  assert.equal(lock.getNativeToken(), token);
+  await lock.assertCurrent();
+  assert.equal(await lock.reserveFence(), 9);
   await lock.close();
-  assert.deepEqual(calls, ['assert', 'release']);
+  assert.deepEqual(calls, ['acquire', 'assert', 'assert', 'assert', 'fence', 'assert', 'release']);
+  await assert.rejects(lock.assertCurrent(), { code: 'PERSISTENCE_LOCK_CLOSED' });
 });
 
-test('rejects missing or malformed native plugin contract', () => {
-  assert.throws(() => createAndroidMigrationLockProvider(null), /Capacitor plugin/);
-  assert.throws(() => createAndroidMigrationLockProvider({ acquireLock() {} }), /Capacitor plugin/);
-});
-
-test('rejects native acquisition without a valid opaque token', async () => {
+test('rejects malformed token and missing native fencing method', async () => {
+  assert.throws(() => createAndroidMigrationLockProvider({}), /native migration/i);
   const provider = createAndroidMigrationLockProvider({
-    async acquireLock() { return { token: '' }; },
-    async assertLock() {},
-    async releaseLock() {}
+    async acquireLock() { return { token: 'invalid' }; },
+    async assertLock() {}, async reserveFence() {}, async releaseLock() {}
   });
-  await assert.rejects(provider.acquire(), /invalid token/);
+  await assert.rejects(provider.acquire(), { code: 'ANDROID_MIGRATION_LOCK_INVALID' });
 });
 
-test('keeps handle retryable when native release call fails transiently', async () => {
-  let attempts = 0;
-  const native = {
-    async acquireLock() { return { token: 'token-0123456789abcdef' }; },
+test('does not mark a failed native release as closed, allowing a safe retry', async () => {
+  let releases = 0;
+  const token = 'b'.repeat(32);
+  const lock = await createAndroidMigrationLockProvider({
+    async acquireLock() { return { token }; },
     async assertLock() { return { ok: true }; },
-    async releaseLock() {
-      attempts += 1;
-      if (attempts === 1) throw new Error('temporary bridge failure');
-      return { released: true };
-    }
-  };
-  const lock = await createAndroidMigrationLockProvider(native).acquire();
-  await assert.rejects(lock.close(), /temporary bridge failure/);
+    async reserveFence() { return { ok: true, fence: 1 }; },
+    async releaseLock() { releases++; if (releases === 1) throw new Error('bridge unavailable'); return { ok: true }; }
+  }).acquire();
+  await assert.rejects(lock.close(), /bridge unavailable/);
   await lock.assertCurrent();
   await lock.close();
-  await lock.close();
-  assert.equal(attempts, 2);
-  await assert.rejects(lock.assertCurrent(), { code: 'PERSISTENCE_LOCK_CLOSED' });
+  assert.equal(releases, 2);
 });

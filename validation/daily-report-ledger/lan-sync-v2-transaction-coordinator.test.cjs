@@ -317,3 +317,67 @@ test('multiple entity conflicts resolve in one transaction and snapshot only aft
   assert.deepEqual(loaded.materialRequests, [{ id: 'group-request', quantity: 3 }]);
   assert.equal(left.coordinator.status().opened, true);
 });
+
+
+test('migration commit checks source generation and exact source under coordinator serialization', async () => {
+  const f = fixture();
+  await f.coordinator.open();
+  const sourceText = await f.coordinator.load();
+  const generation = f.coordinator.status().generation;
+  const lockContext = { async assertCurrent() {} };
+  const next = Object.assign({}, JSON.parse(sourceText), {
+    dailyReportLedger: { schemaVersion: 2, activities: [] }
+  });
+  const result = await f.coordinator.commitMigration({
+    expectedGeneration: generation,
+    fence: 1,
+    operationId: 'a'.repeat(32),
+    sourceSha256: require('node:crypto').createHash('sha256').update(sourceText).digest('hex'),
+    sourceText,
+    backupSha256: 'b'.repeat(64),
+    lockContext,
+    nextText: JSON.stringify(next)
+  });
+  assert.equal(result.status, 'COMMITTED');
+  assert.equal(result.generation, generation + 1);
+  assert.deepEqual(JSON.parse(await f.coordinator.load()).dailyReportLedger, next.dailyReportLedger);
+});
+
+test('migration commit rejects stale generation without appending journal operations', async () => {
+  const f = fixture();
+  await f.coordinator.open();
+  const sourceText = await f.coordinator.load();
+  const generation = f.coordinator.status().generation;
+  await f.coordinator.save(JSON.stringify(state({ damageReports: [{ id: 'newer', title: 'newer state' }] })));
+  const before = f.journal.status().operationCount;
+  const result = await f.coordinator.commitMigration({
+    expectedGeneration: generation,
+    fence: 1,
+    operationId: 'c'.repeat(32),
+    sourceSha256: require('node:crypto').createHash('sha256').update(sourceText).digest('hex'),
+    sourceText,
+    backupSha256: 'd'.repeat(64),
+    lockContext: { async assertCurrent() {} },
+    nextText: JSON.stringify(Object.assign({}, JSON.parse(sourceText), { dailyReportLedger: { schemaVersion: 2 } }))
+  });
+  assert.equal(result.status, 'STALE_GENERATION');
+  assert.equal(f.journal.status().operationCount, before);
+});
+
+test('migration commit fails closed when the held platform lock is no longer current', async () => {
+  const f = fixture();
+  await f.coordinator.open();
+  const sourceText = await f.coordinator.load();
+  const generation = f.coordinator.status().generation;
+  await assert.rejects(f.coordinator.commitMigration({
+    expectedGeneration: generation,
+    fence: 1,
+    operationId: 'e'.repeat(32),
+    sourceSha256: require('node:crypto').createHash('sha256').update(sourceText).digest('hex'),
+    sourceText,
+    backupSha256: 'f'.repeat(64),
+    lockContext: { async assertCurrent() { throw Object.assign(new Error('lost lock'), { code: 'LOCK_STALE' }); } },
+    nextText: JSON.stringify(Object.assign({}, JSON.parse(sourceText), { dailyReportLedger: { schemaVersion: 2 } }))
+  }), { code: 'LOCK_STALE' });
+  assert.equal(f.coordinator.status().generation, generation);
+});

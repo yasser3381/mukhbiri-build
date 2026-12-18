@@ -218,3 +218,48 @@ test('atomic commit stale-generation and stale-fence responses fail closed witho
     assert.equal(result.committed, false);
   }
 });
+
+
+test('preview token survives Electron structured-clone serialization before explicit confirmation', async () => {
+  const f = fixture();
+  const preview = await f.protocol.preview();
+  const ipcRoundTrip = JSON.parse(JSON.stringify(preview));
+  assert.notEqual(ipcRoundTrip, preview);
+  assert.equal(ipcRoundTrip.previewId, preview.previewId);
+  const result = await f.protocol.commitPreview(ipcRoundTrip, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.generation, 8);
+  await assert.rejects(f.protocol.commitPreview(ipcRoundTrip, true), { code: 'MIGRATION_PREVIEW_INVALID' });
+});
+
+
+test('reports durable commit ambiguity when the lock is lost after the snapshot commit', async () => {
+  const f = fixture();
+  const protocol = createMigrationTransaction({
+    readSnapshot: async () => f.snapshot(),
+    adaptLegacyState: () => ({ ok: true, state: { schemaVersion: 2 } }),
+    backup: { ensureVerified: async input => ({
+      ok: true, operationId: input.operationId, sourceText: input.sourceText,
+      sourceSha256: require('node:crypto').createHash('sha256').update(input.sourceText).digest('hex'),
+      envelopeSha256: '9'.repeat(64)
+    }) },
+    lockProvider: { acquire: async () => ({
+      async assertCurrent() {},
+      async reserveFence() { return 1; },
+      async close() {}
+    }) },
+    async commitAtomic() {
+      const error = Object.assign(new Error('lock lost after durable snapshot read-back'), {
+        migrationCommitted: true, generation: 8
+      });
+      throw error;
+    },
+    createOperationId: () => 'd'.repeat(32)
+  });
+  const preview = await protocol.preview();
+  await assert.rejects(protocol.commitPreview(preview, true), error => {
+    assert.equal(error.migrationCommitted, true);
+    assert.equal(error.code, undefined);
+    return true;
+  });
+});

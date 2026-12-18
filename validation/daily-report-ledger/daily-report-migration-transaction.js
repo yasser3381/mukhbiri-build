@@ -30,7 +30,9 @@ function createMigrationTransaction(options) {
   const commitAtomic = opts.commitAtomic;
   const makeOperationId = opts.createOperationId || createOperationId;
   const digest = opts.sha256 || sha256;
-  const pending = new WeakMap();
+  const pending = new Map();
+  const MAX_PENDING_PREVIEWS = 16;
+  const PREVIEW_TTL_MS = 10 * 60 * 1000;
 
   if (typeof readSnapshot !== 'function' || typeof adaptLegacyState !== 'function'
       || !backup || typeof backup.ensureVerified !== 'function'
@@ -76,16 +78,23 @@ function createMigrationTransaction(options) {
       ok: true,
       ready: true,
       readOnly: true,
+      previewId: operationId,
       operationId,
       sourceGeneration: source.generation,
       sourceSha256: source.digest,
+      expiresAt: Date.now() + PREVIEW_TTL_MS,
       counts: cloneJson(adapted.counts || {})
     });
-    pending.set(token, {
+    if (pending.size >= MAX_PENDING_PREVIEWS) {
+      const oldest = pending.keys().next();
+      if (!oldest.done) pending.delete(oldest.value);
+    }
+    pending.set(token.previewId, {
       sourceText: source.text,
       sourceGeneration: source.generation,
       sourceSha256: source.digest,
       operationId,
+      expiresAt: token.expiresAt,
       nextText: JSON.stringify(Object.assign({}, state, { dailyReportLedger: cloneJson(adapted.state) }))
     });
     return token;
@@ -95,8 +104,14 @@ function createMigrationTransaction(options) {
     if (explicitlyConfirmed !== true) {
       fail('MIGRATION_CONFIRMATION_REQUIRED', 'Explicit user confirmation is required before migration commit.');
     }
-    const proposal = token && pending.get(token);
-    if (!proposal) fail('MIGRATION_PREVIEW_INVALID', 'The preview is unknown, expired, or already consumed.');
+    const proposal = token && typeof token.previewId === 'string' ? pending.get(token.previewId) : null;
+    if (!proposal || token.operationId !== proposal.operationId
+        || token.sourceGeneration !== proposal.sourceGeneration
+        || token.sourceSha256 !== proposal.sourceSha256
+        || token.expiresAt !== proposal.expiresAt
+        || Date.now() > proposal.expiresAt) {
+      fail('MIGRATION_PREVIEW_INVALID', 'The preview is unknown, expired, or already consumed.');
+    }
 
     const lock = await lockProvider.acquire();
     if (!lock || typeof lock.assertCurrent !== 'function'
@@ -105,7 +120,7 @@ function createMigrationTransaction(options) {
     }
 
     // Consume the preview before any operation that could have an uncertain durable outcome.
-    pending.delete(token);
+    pending.delete(token.previewId);
     let primary = null;
     let committed = false;
     try {
@@ -147,7 +162,9 @@ function createMigrationTransaction(options) {
         fence,
         operationId: proposal.operationId,
         sourceSha256: proposal.sourceSha256,
+        sourceText: proposal.sourceText,
         backupSha256: verified.envelopeSha256,
+        lockContext: lock,
         nextText: proposal.nextText
       });
       if (result && ['STALE_GENERATION', 'STALE_FENCE'].includes(result.status)) {
@@ -173,6 +190,7 @@ function createMigrationTransaction(options) {
       };
     } catch (error) {
       primary = error;
+      if (error && error.migrationCommitted === true) committed = true;
       if (committed) error.migrationCommitted = true;
       throw error;
     } finally {

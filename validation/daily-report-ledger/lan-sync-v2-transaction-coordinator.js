@@ -199,24 +199,6 @@ function createTransactionCoordinator(options) {
     return status();
   }
 
-  
-  async function refreshJournalInternal() {
-    if (typeof journal.reload !== 'function') {
-      fail('JOURNAL_RELOAD_UNSUPPORTED', 'The journal adapter cannot reload durable state under the transaction lock.');
-    }
-    opened = false;
-    state = null;
-    generation = 0;
-    projectionDigest = null;
-    operationCount = 0;
-    return journal.reload();
-  }
-
-  async function refreshInternal() {
-    await refreshJournalInternal();
-    return openInternal();
-  }
-
   async function loadInternal() {
     await openInternal();
     return JSON.stringify(state);
@@ -422,6 +404,50 @@ function createTransactionCoordinator(options) {
     };
   }
 
+  async function commitMigrationInternal(input) {
+    if (!input || !Number.isSafeInteger(input.expectedGeneration) || input.expectedGeneration < 0
+        || !Number.isSafeInteger(input.fence) || input.fence < 1
+        || typeof input.operationId !== 'string' || !/^[a-f0-9]{32}$/.test(input.operationId)
+        || typeof input.sourceText !== 'string' || typeof input.nextText !== 'string'
+        || typeof input.sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(input.sourceSha256)
+        || !input.lockContext || typeof input.lockContext.assertCurrent !== 'function') {
+      fail('MIGRATION_COMMIT_INPUT_INVALID', 'A fenced migration commit requires the exact source, generation, operation, and held lock.');
+    }
+    await openInternal();
+    await input.lockContext.assertCurrent();
+    if (generation !== input.expectedGeneration) {
+      return { status: 'STALE_GENERATION', generation };
+    }
+    if (JSON.stringify(state) !== input.sourceText) {
+      return { status: 'STALE_GENERATION', generation };
+    }
+    if (core.digest(input.sourceText) !== input.sourceSha256) {
+      fail('MIGRATION_SOURCE_DIGEST_MISMATCH', 'The migration source digest does not match the exact current snapshot.');
+    }
+    const saved = await saveInternal(input.nextText);
+    try {
+      await input.lockContext.assertCurrent();
+    } catch (error) {
+      // The durable snapshot read-back has already confirmed the commit. Preserve
+      // that fact so callers reconcile instead of treating it as a safe retry.
+      error.migrationCommitted = true;
+      error.generation = saved.generation;
+      throw error;
+    }
+    return {
+      status: 'COMMITTED',
+      operationId: input.operationId,
+      sourceSha256: input.sourceSha256,
+      backupSha256: input.backupSha256,
+      fence: input.fence,
+      generation: saved.generation
+    };
+  }
+
+  function commitMigration(input) {
+    return enqueue(function () { return commitMigrationInternal(input); });
+  }
+
   function status() {
     return {
       opened,
@@ -434,14 +460,13 @@ function createTransactionCoordinator(options) {
 
   return Object.freeze({
     open: function () { return enqueue(openInternal); },
-    refresh: function () { return enqueue(refreshInternal); },
-    refreshJournal: function () { return enqueue(refreshJournalInternal); },
     load: function () { return enqueue(loadInternal); },
     save: function (text) { return enqueue(function () { return saveInternal(text); }); },
     exportEnvelope: function () { return enqueue(exportEnvelopeInternal); },
     resolveConflict: function (change) { return enqueue(function () { return resolveConflictInternal(change); }); },
     resolveConflicts: function (changes) { return enqueue(function () { return resolveConflictsInternal(changes); }); },
     importEnvelope: function (envelope) { return enqueue(function () { return importEnvelopeInternal(envelope); }); },
+    commitMigration: commitMigration,
     status
   });
 }

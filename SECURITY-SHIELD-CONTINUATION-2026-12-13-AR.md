@@ -4708,3 +4708,13 @@
 - سجل التشخيص يثبت أن hard-link عبر `Os.link` ما زال يفشل بـ`EACCES` في بيئة المحاكي. في المقابل، مسار `renameat2` نجح على API 35، وحالة API 24 غير المدعومة أغلقت بأمان دون fallback، كما نجحت مقارنة exclusive-create. لا نخلط نجاح المرشح البديل بإصلاح مسار hard-link القديم.
 - هذا التشغيل يثبت المرشح المعزول والـbridge الخاص بالاختبارات فقط؛ لا يثبت أن التطبيق الخاص يملك lock plugin أو يمرر lock token إلى جميع OwnerData operations أو يطبق preview/confirm/commit. لم تتغير ملفات private source، وما زال `integrationEnabled=false`، ولا يوجد تفعيل migration أو merge أو release.
 - بعد نتيجة Android وWindows، لا مبرر لإعادة تشغيل مجموعات الاختبارات نفسها على هذين الـcommits. الخطوة التالية ذات القيمة هي سد فجوة المصدر الفعلي: تنفيذ وتوصيل عقد القفل/المعاينة/التأكيد/الالتزام في فرع التطوير الخاص بعد مراجعة توافق التخزين والاستعادة، ثم إجراء قبول مستهدف واحد لكل نظام.
+
+
+## Section 316 — تدقيق فجوة توصيل معاملة الترحيل بالواجهات الفعلية (18 ديسمبر 2026)
+
+- بعد نجاح مرشح Android [50320316036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320316036) ومرشح Windows/Ubuntu [50320315970](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320315970)، أُجري تدقيق ساكن للملفات الحالية في فرع التحقق بدلاً من إعادة تشغيل الاختبارات نفسها.
+- تأكد وجود ربط قفل Android في مرشح android-bridge.js: تمرير lock token إلى عمليات OwnerData وMigrationBackup، مع assertCurrent قبل/بعد عمليات الجسر. لكن لا توجد في الجسر واجهة preview أو confirm/commit للترحيل، ولا استدعاء لـmigrateDailyReportLedger؛ لذلك نجاح lock bridge لا يعني أن عملية الترحيل أصبحت متاحة من التطبيق.
+- lan-sync-v2-persistence.js ما زال يحتوي migrateDailyReportLedger() أحادية المرحلة التي تنفذ التكييف ثم الحفظ تحت قفل persistence، بينما daily-report-migration-transaction.js يقدم عقد preview/confirmation/fencing/backup/revalidation/atomic commit كملف مستقل. لم يثبت التدقيق توصيل هذا العقد المستقل بواجهة Android أو Windows الفعلية.
+- مرشح Windows يملك اختبار تكامل في harness يجمع OS lock + fencing + backup + atomic snapshot replacement، لكن هذا لا يثبت أن desktop-windows/main.js وpreload.js وIPC في مصدر التطبيق تعرض مسار preview/confirm/commit نفسه.
+- لا تغيير على private source؛ بقيت بوابة التفعيل مغلقة، ولم يحدث merge أو release أو ترحيل بيانات.
+- النتيجة العملية: انتهت اختبارات المرشحين الحالية دون فشل حرج يستدعي إعادة تشغيلها. العائق المتبقي ليس مجموعة اختبارات أخرى، بل تنفيذ/توصيل معاملة الترحيل المرحلية في واجهات التطبيق الفعلية على Android وWindows، ثم اختبار قبول تكاملي واحد لكل منصة. لا تُضف اختبارات harness متكررة قبل وجود هذا الربط الفعلي.

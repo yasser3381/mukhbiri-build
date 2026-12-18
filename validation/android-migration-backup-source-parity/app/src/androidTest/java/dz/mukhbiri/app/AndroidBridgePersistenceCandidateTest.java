@@ -125,7 +125,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "throw new Error('migration lock remained held after fail-closed requests');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token:lockProbe.token});"
                 + "window.__bridgePersistenceResult='ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS';"
-                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' ERROR:'+(e&&e.stack||e);}})();'started';");
+                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' CODE:'+(e&&e.code||e&&e.errorCode||'none')+' ERROR:'+(e&&e.stack||e);}})();'started';");
 
             assertEquals("ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS",
                 awaitString(instrumentation, webView, "window.__bridgePersistenceResult || ''", 60));

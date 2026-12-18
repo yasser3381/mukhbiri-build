@@ -4770,3 +4770,27 @@
 - تشغيل Android source integration [50360725608](https://github.com/yasser3381/mukhbiri-build/actions/runs/50360725608) ما زال قيد التنفيذ بعد نجاح تجهيز ملفات المصدر والتحقق من اللقطات؛ لم تظهر بعد نتيجة البناء والاختبارات على المحاكي.
 
 **القرار الحالي:** Windows source adapters وعقد التغليف اجتازت CI. لا يزال قبول Android التكاملي هو البوابة المفتوحة، كما أن نجاح اختبارات المصدر لا يساوي إصدار Windows installer فعلياً. لا merge ولا نشر ولا تفعيل للترحيل.
+
+
+## Section 320 — قبول Windows على المرآة العامة وتثبيت مطابقة مصادر Android/Windows (18 ديسمبر 2026)
+
+**Windows وطبقة JavaScript المشتركة:**
+- نجح التشغيل [50361988735](https://github.com/yasser3381/mukhbiri-build/actions/runs/50361988735) على HEAD العام `4ee89174b57378774cc043436fda697c8c6f4518`.
+- Windows: ‏230/230 اختباراً ناجحاً، دون فشل أو تخطٍّ.
+- Ubuntu: ‏214 اختباراً ناجحاً، 0 فشل، و16 تخطّياً متوقعاً لاختبارات Windows-only.
+- ضمن الاختبارات: وحدات Android lock-aware storage والـbridge contract، واختبارات المعاملة والمحوّلات، وعقد تضمين `index.html` وملفات الهجرة المشتركة ومحول النسخ وقفل Windows ضمن الحزمة.
+
+**مطابقة المصدر الخاص مع نسخ التحقق:**
+- تطابقت بصمات blobs ومحتويات `android-bridge.js` و`lan-sync-v2-persistence.js` و`lan-sync-v2-transaction-coordinator.js` و`daily-report-migration-transaction.js` و`extras-ui.js` مع النسخ المعزولة المقابلة.
+- تطابقت أيضاً ملفات `desktop-windows/package.json` و`sync-ui-assets.js`، وملفات Java الخاصة بـ`MukhbiriMigrationBackupPlugin` و`MukhbiriOwnerDataPlugin`، ومحولات Android للتخزين والقفل والنسخ الاحتياطي.
+- تم تأكيد تطابق المصدر والمرآة على ملفات التغليف ومصدر الجسر، وليس مجرد اختبار نسخة قديمة من هذه الملفات.
+
+**Android native integration:**
+- التشغيل [50361988669](https://github.com/yasser3381/mukhbiri-build/actions/runs/50361988669) اجتاز حتى الآن تجميع Debug وRelease للمرشح المعزول، والتحقق من حصر fault injection في Debug، وتجهيز KVM.
+- ما زال اختبار Capacitor instrumentation لهوية المالك والجهاز قيد التنفيذ؛ لم يُعلن نجاح Android بعد.
+
+**محاولة بناء التطبيق الكامل من المستودع الخاص:**
+- أُضيف فرع الميزة إلى workflow التطوير المخصص لاختبارات Windows وبناء المثبّت وAndroid Debug APK.
+- التشغيل [50362688693](https://github.com/yasser3381/mukhbiri/actions/runs/50362688693) انتهى قبل بدء أي خطوة: GitHub سجّل `runner_id=0` واسم runner فارغاً، وقائمة الخطوات والسجلات فارغة. هذا لا يثبت فشل كود التطبيق؛ بل يعني أن تشغيل runner لم يبدأ، ولا توجد نتيجة اختبار أو بناء يمكن اعتمادها. لم أعد تشغيله عشوائياً.
+
+**بوابة الأمان والحالة:** بقي `integrationEnabled=false`، ولذلك تظل واجهة المعاينة والترحيل معطلة للمستخدم. لا تفعيل ولا ترحيل تلقائي ولا دمج أو نشر. اجتياز Windows في المرآة لا يساوي بناء Windows installer النهائي، واكتمال Android يتطلب نتيجة instrumentation الجارية ثم قبول APK الفعلي. نسختا المشروع في ملفات المصدر ما زالتا على `2.0.39`.

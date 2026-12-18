@@ -4538,3 +4538,18 @@
 - آخر private source تمت مراجعته بقي عند `26f05499fe51442a06b8baf4178504dadbd80792`؛ لم يتم تعديله.
 - `integrationEnabled=false` باقٍ، ولم يتم ربط المرشح بمسار التطبيق، ولم يحدث migration أو merge أو إصدار.
 - لا تعتبر نتائج هذا الـ harness دليلاً على جاهزية تحديث Android أو Windows. ما زال مطلوباً إثبات تكامل OwnerData الفعلي، واختبارات fault/recovery والتنافس، ثم اختبارات قبول مستقلة للنظامين.
+
+
+## Section 304 — اختبار كتابة OwnerData من عملية Android مستقلة
+
+- أضيف إلى خدمة الاختبار MigrationBackupLockContenderService الأمر ACQUIRE_AND_WRITE، بحيث تستحوذ عملية Android المنفصلة على parent-directory flock، ثم تفتح PinnedOwnerDataDirectoryCandidate وتنفذ كتابة فعلية عبر DescriptorRelativeRenameAtomicFileCandidate.
+- أضيف اختبار separateProcessWritesOwnerDataOnlyAfterSharedParentFlockIsReleased:
+  - العملية الأولى تنشئ الجيل الأول تحت القفل.
+  - العملية الثانية تطلب القفل من خدمة تعمل في process مستقل وتحاول كتابة الجيل الثاني.
+  - الاختبار يتحقق من أن الكتابة لا تكتمل قبل تحرير القفل الأول، ثم يتحقق من اكتمال الكتابة بعد تحريره ومن تطابق البايتات النهائية.
+- هذا اختبار تكامل مرشح OwnerData مع قفل النظام بين عمليتين، وليس دليلاً على تكامل Capacitor الإنتاجي أو على fencing ضد كاتب لا يتعاون مع القفل.
+- Commits: خدمة IPC f07b3165a6f2c2b135833229c4c366175417c632؛ اختبار التنافس c8632d9abdd82b12123d0d35eaabf7e11362f0c9؛ إصلاح import للاختبار 440a3a8df8d5e0de70e7a728db6cb48504c0b260.
+- Run 193 على commit الاختبار الوسيط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50289166557
+- Run 194 على commit النهائي بعد إصلاح import: https://github.com/yasser3381/mukhbiri-build/actions/runs/50289179124
+- عند كتابة هذا القسم، التشغيل النهائي ما زال قيد التنفيذ؛ لا تسجل نتيجة نجاح قبل اكتماله وفحص سجلات الاختبار.
+- مستودع التطبيق الخاص لم يتغير؛ التكامل والترحيل لا يزالان معطلين.

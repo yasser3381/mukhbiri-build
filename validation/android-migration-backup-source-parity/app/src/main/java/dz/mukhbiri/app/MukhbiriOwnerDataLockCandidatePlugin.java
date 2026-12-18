@@ -222,8 +222,17 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
         DirectoryFlockLockCandidate lock =
             MukhbiriMigrationBackupLockPlugin.requireLock(lockToken);
         if (lock == null) {
-            String reason = (lockToken == null || lockToken.isEmpty())
-                ? "LOCK_TOKEN_MISSING" : "LOCK_TOKEN_NOT_ACTIVE";
+            Object rawLockToken = call.getData().opt("lockToken");
+            String reason;
+            if (lockToken == null) {
+                reason = rawLockToken == null
+                    ? (call.getData().has("lockToken") ? "LOCK_TOKEN_NULL_FIELD_PRESENT" : "LOCK_TOKEN_FIELD_ABSENT")
+                    : "LOCK_TOKEN_PRESENT_NON_STRING";
+            } else if (lockToken.isEmpty()) {
+                reason = "LOCK_TOKEN_EMPTY";
+            } else {
+                reason = "LOCK_TOKEN_NOT_ACTIVE";
+            }
             call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", reason);
             return;
         }

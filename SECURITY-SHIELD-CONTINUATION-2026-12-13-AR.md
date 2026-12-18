@@ -4654,3 +4654,14 @@
   - \`daily-report-migration.js\` يحتوي preview pure، لكن لا يوجد ربط له بـsource fingerprint/generation أو confirm/commit في واجهة التطبيق.
 - أضيفت هذه الخريطة وترتيب التنفيذ والبوابة الحالية إلى [مواصفة القفل والترحيل](https://github.com/yasser3381/mukhbiri-build/blob/validation/daily-report-ledger-2026-12-11/DAILY-REPORT-MIGRATION-LOCK-AND-COMMIT-DESIGN-2026-12-18-AR.md)، commit: \`0928d21e6bb99fa87135e4cb404291372a2f7ca6\`.
 - القرار: لا يوجد Android أو Windows مؤهل لتفعيل الترحيل الآن. الأولوية ليست اختبارات أخرى؛ بل تنفيذ lock provider على كل نظام وربطه بجميع مسارات OwnerData/load/save/conflict/restore، ثم فصل preview عن commit وإعادة التحقق من generation. لم تُجرَ تغييرات مصدرية أو اختبارات جديدة في هذه الخطوة.
+
+
+## Section 312 — تدقيق تغطية Windows على فرع الترحيل (18 ديسمبر 2026)
+
+- فُحصت workflows الفعلية في private source عند HEAD \`26f05499fe51442a06b8baf4178504dadbd80792\`.
+- \`.github/workflows/test-pr.yml\` يعمل على \`windows-latest\` ويشغّل \`desktop-windows/npm test\` ويبني development installer، لكنه مقيد بفرع \`security/sync-token-storage-test-coverage-2026-11-26\` وليس فرع migration الحالي.
+- \`.github/workflows/build-windows.yml\` مقيد بـ\`main\` ويمتلك خطوات نشر release؛ لذلك لم أستخدمه ولم أشغله على فرع feature.
+- اختبار Windows store يستخدم MoveFileExW الحقيقي فقط على Windows runner؛ في POSIX يستخدم test stand-in عبر hard-link. لا نعد نجاح POSIX دليلاً على Windows native behavior.
+- أضيفت هذه الفجوة إلى مواصفة التنفيذ، commit \`dc1b0cfbe074e52a301e5a0fe9e05649caddde00\`.
+- المطلوب قبل اعتماد Windows: workflow مستقل على Windows runner لفرع migration، لا ينشر ولا يرفع إصداراً، ويشغل الاختبارات والبناء التطويري بعد اكتمال عقد القفل والترحيل.
+- لا تغييرات source أو اختبارات جديدة في هذه الخطوة؛ لا تشغيل workflow main ولا نشر. private HEAD بقي دون تغيير.

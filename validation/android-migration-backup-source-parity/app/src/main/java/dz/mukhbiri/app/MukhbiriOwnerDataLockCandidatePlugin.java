@@ -3,11 +3,7 @@ package dz.mukhbiri.app;
 import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
-import android.util.AtomicFile;
 import android.util.Base64;
-import android.system.ErrnoException;
-import android.system.Os;
-import android.system.OsConstants;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -17,10 +13,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -38,7 +30,6 @@ import javax.crypto.spec.GCMParameterSpec;
 @CapacitorPlugin(name = "MukhbiriOwnerData")
 public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     private static final String KEY_ALIAS = "mukhbiri.owner.data.wrap.v1";
-    private static final String ROOT = "mukhbiri-owner-secure-stage";
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
     private static final int MAX_PLAIN_BYTES = 20 * 1024 * 1024;
@@ -53,8 +44,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     }
 
     private void statusLocked(PluginCall call) {
-        File root = new File(getContext().getFilesDir(), ROOT);
-        boolean hasFiles = containsEncryptedFile(root);
+        boolean hasFiles = hasEncryptedFiles();
         try {
             KeyStore ks = keyStore();
             boolean hasKey = ks.containsAlias(KEY_ALIAS);
@@ -91,14 +81,10 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
         }
         byte[] dek = null;
         try {
-            File root = new File(getContext().getFilesDir(), ROOT);
-            File dir = new File(root, type);
-            if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("stage directory unavailable");
-            File target = new File(dir, id + ".mke");
-            if (isSymbolicLink(target) || isSymbolicLink(new File(target.getPath() + ".bak"))) throw new IllegalStateException("encrypted file path must not be a symbolic link");
+            String storageName = storageName(type, id);
             dek = new byte[32];
             new SecureRandom().nextBytes(dek);
-            SecretKey wrappingKey = getOrCreateWrappingKey(root);
+            SecretKey wrappingKey = getOrCreateWrappingKey();
             String aad = aad(type, id);
             Cipher dataCipher = Cipher.getInstance("AES/GCM/NoPadding");
             dataCipher.init(Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(dek, "AES"));
@@ -122,16 +108,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             envelope.put("wrapIv", b64(wrapIv));
             envelope.put("wrappedDek", b64(wrappedDek));
             byte[] serialized = envelope.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            writeAtomic(target, serialized);
-            if (!"journal".equals(type)) {
-                byte[] readBack = readAtomicBounded(target);
-                boolean verified = MessageDigest.isEqual(serialized, readBack);
-                java.util.Arrays.fill(readBack, (byte) 0);
-                if (!verified) {
-                    java.util.Arrays.fill(serialized, (byte) 0);
-                    throw new IllegalStateException("encrypted stage read-back verification failed");
-                }
-            }
+            activeStore().write(storageName, serialized);
             java.util.Arrays.fill(serialized, (byte) 0);
             JSObject out = new JSObject();
             out.put("ok", true);
@@ -164,16 +141,13 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             return;
         }
         try {
-            File target = new File(new File(new File(getContext().getFilesDir(), ROOT), type), id + ".mke");
-            File backup = new File(target.getPath() + ".bak");
-            boolean symbolicLink = isSymbolicLink(target) || isSymbolicLink(backup);
-            boolean baseExists = target.exists();
-            boolean backupExists = backup.exists();
-            boolean exists = baseExists || backupExists;
-            long storedLength = backupExists ? backup.length() : target.length();
-            if (symbolicLink || (exists && ((baseExists && !target.isFile())
-                || (backupExists && !backup.isFile()) || storedLength <= 0 || storedLength > MAX_ENVELOPE_BYTES))) {
-                throw new IllegalStateException("encrypted journal file identity or size is invalid");
+            String storageName = storageName(type, id);
+            boolean exists = activeStore().exists(storageName);
+            if (exists) {
+                byte[] stored = activeStore().read(storageName);
+                try {
+                    if (stored.length <= 0 || stored.length > MAX_ENVELOPE_BYTES) throw new IllegalStateException("encrypted file size is invalid");
+                } finally { java.util.Arrays.fill(stored, (byte) 0); }
             }
             JSObject out = new JSObject();
             out.put("exists", exists);
@@ -200,18 +174,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             return;
         }
         try {
-            File target = new File(new File(new File(getContext().getFilesDir(), ROOT), type), id + ".mke");
-            File backup = new File(target.getPath() + ".bak");
-            boolean baseExists = target.exists();
-            boolean backupExists = backup.exists();
-            long storedLength = backupExists ? backup.length() : target.length();
-            if (isSymbolicLink(target) || isSymbolicLink(backup)
-                || (baseExists && !target.isFile()) || (backupExists && !backup.isFile())
-                || (!baseExists && !backupExists) || storedLength <= 0 || storedLength > MAX_ENVELOPE_BYTES) {
-                call.reject("الملف المشفر غير موجود أو حجمه غير صالح.");
-                return;
-            }
-            byte[] encoded = readAtomicBounded(target);
+            byte[] encoded = activeStore().read(storageName(type, id));
             JSONObject envelope = new JSONObject(new String(encoded, java.nio.charset.StandardCharsets.UTF_8));
             if (!"MUKHBIRI-SECURE".equals(envelope.optString("magic"))
                 || envelope.optInt("formatVersion", -1) != 1
@@ -248,6 +211,8 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
 
     private interface LockedOperation { void run(); }
     private static final ThreadLocal<DirectoryFlockLockCandidate> ACTIVE_LOCK = new ThreadLocal<>();
+    private static final ThreadLocal<PinnedOwnerDataDirectoryCandidate> ACTIVE_DIRECTORY = new ThreadLocal<>();
+    private static final ThreadLocal<DescriptorRelativeRenameAtomicFileCandidate> ACTIVE_STORE = new ThreadLocal<>();
 
     private void runWithSharedLock(PluginCall call, LockedOperation operation) {
         if (!requireSession(call)) return;
@@ -258,18 +223,47 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             return;
         }
         synchronized (lock) {
+            PinnedOwnerDataDirectoryCandidate pinned = null;
             ACTIVE_LOCK.set(lock);
             try {
                 lock.assertCurrent();
+                pinned = PinnedOwnerDataDirectoryCandidate.acquire(lock, true);
+                ACTIVE_DIRECTORY.set(pinned);
+                ACTIVE_STORE.set(new DescriptorRelativeRenameAtomicFileCandidate(pinned));
                 operation.run();
                 lock.assertCurrent();
+                pinned.assertCurrent();
             } catch (Exception error) {
                 call.reject("تعذّر إكمال عملية التخزين تحت القفل المشترك.", "LOCK_LOST");
             } finally {
+                ACTIVE_STORE.remove();
+                ACTIVE_DIRECTORY.remove();
+                if (pinned != null) {
+                    try { pinned.close(); }
+                    catch (Exception closeError) { android.util.Log.e("OwnerDataCandidate", "Failed to close pinned OwnerData directory", closeError); }
+                }
                 ACTIVE_LOCK.remove();
             }
         }
     }
+
+    private static DescriptorRelativeRenameAtomicFileCandidate activeStore() {
+        DescriptorRelativeRenameAtomicFileCandidate store = ACTIVE_STORE.get();
+        if (store == null) throw new IllegalStateException("descriptor-relative OwnerData store is unavailable");
+        return store;
+    }
+
+    private static boolean hasEncryptedFiles() throws Exception {
+        PinnedOwnerDataDirectoryCandidate directory = ACTIVE_DIRECTORY.get();
+        if (directory == null) throw new IllegalStateException("pinned OwnerData directory is unavailable");
+        directory.assertCurrent();
+        String[] names = NativeRenameNoReplace.listDirectory(directory.directoryFd());
+        if (names == null) throw new IllegalStateException("unable to list pinned OwnerData directory");
+        for (String name : names) if (name.endsWith(".mke") || name.endsWith(".mke.bak")) return true;
+        return false;
+    }
+
+    private static String storageName(String type, String id) { return type + "--" + id + ".mke"; }
 
     private static void assertActiveLock() throws Exception {
         DirectoryFlockLockCandidate lock = ACTIVE_LOCK.get();
@@ -305,14 +299,14 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
         return (SecretKey) key;
     }
 
-    private SecretKey getOrCreateWrappingKey(File root) throws Exception {
+    private SecretKey getOrCreateWrappingKey() throws Exception {
         KeyStore ks = keyStore();
         if (ks.containsAlias(KEY_ALIAS)) {
             Key key = ks.getKey(KEY_ALIAS, null);
             if (key instanceof SecretKey) return (SecretKey) key;
             throw new IllegalStateException("RECOVERY_REQUIRED: invalid wrapping key");
         }
-        if (containsEncryptedFile(root)) {
+        if (hasEncryptedFiles()) {
             throw new IllegalStateException("RECOVERY_REQUIRED: encrypted files exist without wrapping key");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
@@ -347,57 +341,4 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
         return Base64.decode(value, Base64.NO_WRAP);
     }
 
-    private static boolean isSymbolicLink(File target) throws Exception {
-        try {
-            android.system.StructStat stat = Os.lstat(target.getAbsolutePath());
-            return (stat.st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK;
-        } catch (ErrnoException error) {
-            if (error.errno == OsConstants.ENOENT) return false;
-            throw error;
-        }
-    }
-
-    private static void writeAtomic(File target, byte[] bytes) throws Exception {
-        AtomicFile atomic = new AtomicFile(target);
-        FileOutputStream stream = null;
-        try {
-            stream = atomic.startWrite();
-            stream.write(bytes);
-            stream.getFD().sync();
-            atomic.finishWrite(stream);
-        } catch (Exception error) {
-            if (stream != null) atomic.failWrite(stream);
-            throw error;
-        }
-    }
-
-    private static byte[] readAtomicBounded(File file) throws Exception {
-        // AtomicFile.openRead() restores a completed .bak after a process/power interruption.
-        java.io.InputStream input = new AtomicFile(file).openRead();
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int total = 0;
-        try {
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_ENVELOPE_BYTES) throw new IllegalArgumentException("file too large");
-                output.write(buffer, 0, count);
-            }
-        } finally {
-            input.close();
-        }
-        return output.toByteArray();
-    }
-
-    private static boolean containsEncryptedFile(File directory) {
-        if (directory == null || !directory.exists()) return false;
-        File[] entries = directory.listFiles();
-        if (entries == null) return false;
-        for (File entry : entries) {
-            if (entry.isDirectory() && containsEncryptedFile(entry)) return true;
-            if (entry.isFile() && (entry.getName().endsWith(".mke") || entry.getName().endsWith(".mke.bak"))) return true;
-        }
-        return false;
-    }
 }

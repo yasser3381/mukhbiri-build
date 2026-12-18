@@ -263,4 +263,96 @@ public final class MigrationBackupDirectoryFlockTest {
     }
 
 
+    @Test
+    public void separateProcessWritesOwnerDataOnlyAfterSharedParentFlockIsReleased() throws Exception {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File sandbox = new File(context.getFilesDir(),
+                "owner-data-cross-process-" + UUID.randomUUID().toString().replace("-", ""));
+        assertTrue(sandbox.mkdir());
+        File lockDirectory = new File(sandbox, "backup-lock");
+        assertTrue(lockDirectory.mkdir());
+        byte[] initial = "generation-from-process-one".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] contenderBytes = "generation-from-process-two".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        DirectoryFlockLockCandidate first = DirectoryFlockLockCandidate.acquire(lockDirectory);
+        PinnedOwnerDataDirectoryCandidate firstPinned =
+                PinnedOwnerDataDirectoryCandidate.acquire(first, true);
+        new DescriptorRelativeRenameAtomicFileCandidate(firstPinned).write("ledger.bin", initial);
+
+        CountDownLatch writeComplete = new CountDownLatch(1);
+        CountDownLatch released = new CountDownLatch(1);
+        AtomicReference<Integer> contenderPid = new AtomicReference<>();
+        AtomicReference<String> remoteError = new AtomicReference<>();
+        android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        android.os.Messenger reply = new android.os.Messenger(new android.os.Handler(mainHandler.getLooper(), message -> {
+            if (message.getData().containsKey(MigrationBackupLockContenderService.ERROR)) {
+                remoteError.set(message.getData().getString(MigrationBackupLockContenderService.ERROR));
+            }
+            contenderPid.set(message.getData().getInt(MigrationBackupLockContenderService.PID));
+            if (message.what == MigrationBackupLockContenderService.WRITE_COMPLETE) writeComplete.countDown();
+            if (message.what == MigrationBackupLockContenderService.RELEASED) released.countDown();
+            return true;
+        }));
+        CountDownLatch connected = new CountDownLatch(1);
+        AtomicReference<android.os.Messenger> remote = new AtomicReference<>();
+        android.content.ServiceConnection connection = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
+                remote.set(new android.os.Messenger(binder));
+                connected.countDown();
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) {
+                remote.set(null);
+            }
+        };
+        boolean bound = false;
+        try {
+            bound = context.bindService(new android.content.Intent(context,
+                    MigrationBackupLockContenderService.class), connection, android.content.Context.BIND_AUTO_CREATE);
+            assertTrue("candidate writer service bind accepted", bound);
+            assertTrue("candidate writer service connected", connected.await(5, TimeUnit.SECONDS));
+            android.os.Message write = android.os.Message.obtain(
+                    null, MigrationBackupLockContenderService.ACQUIRE_AND_WRITE);
+            android.os.Bundle args = new android.os.Bundle();
+            args.putString(MigrationBackupLockContenderService.DIRECTORY, lockDirectory.getAbsolutePath());
+            args.putByteArray(MigrationBackupLockContenderService.PAYLOAD, contenderBytes);
+            write.setData(args);
+            write.replyTo = reply;
+            remote.get().send(write);
+
+            assertFalse("second process must not enter OwnerData protocol while first holds flock",
+                    writeComplete.await(300, TimeUnit.MILLISECONDS));
+            firstPinned.close();
+            first.close();
+            assertTrue("second process completes candidate write after flock release",
+                    writeComplete.await(10, TimeUnit.SECONDS));
+            assertTrue("candidate writer is a distinct process",
+                    contenderPid.get() != null && contenderPid.get() != android.os.Process.myPid());
+            assertTrue("remote candidate write reports no error: " + remoteError.get(), remoteError.get() == null);
+
+            android.os.Message release = android.os.Message.obtain(null, MigrationBackupLockContenderService.RELEASE);
+            release.replyTo = reply;
+            remote.get().send(release);
+            assertTrue("second process releases flock", released.await(5, TimeUnit.SECONDS));
+
+            try (DirectoryFlockLockCandidate verifyLock = DirectoryFlockLockCandidate.acquire(lockDirectory);
+                 PinnedOwnerDataDirectoryCandidate verifyPinned =
+                         PinnedOwnerDataDirectoryCandidate.acquire(verifyLock, false)) {
+                assertArrayEquals(contenderBytes,
+                        new DescriptorRelativeRenameAtomicFileCandidate(verifyPinned).read("ledger.bin"));
+            }
+        } finally {
+            try { firstPinned.close(); } catch (Exception ignored) {}
+            try { first.close(); } catch (Exception ignored) {}
+            if (bound) {
+                try { context.unbindService(connection); } catch (IllegalArgumentException ignored) {}
+            }
+            File ownerData = new File(sandbox, PinnedOwnerDataDirectoryCandidate.DIRECTORY_NAME);
+            new File(ownerData, "ledger.bin").delete();
+            ownerData.delete();
+            lockDirectory.delete();
+            sandbox.delete();
+        }
+    }
+
+
+
 }

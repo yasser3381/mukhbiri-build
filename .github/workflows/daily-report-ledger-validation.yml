@@ -63,6 +63,14 @@ jobs:
         run: node --check validation/daily-report-ledger/android-migration-backup-adapter-source.js
       - name: Check Android bridge syntax
         run: node --check validation/daily-report-ledger/android-bridge.js
+      - name: Check exact Windows migration backup and lock source syntax
+        shell: bash
+        working-directory: validation/daily-report-ledger
+        run: |
+          node --check desktop-windows/migration-atomic-text-storage-source.js
+          node --check desktop-windows/migration-exclusive-file-lock-source.js
+          node --check desktop-windows/daily-report-migration-backup-store-source.js
+          node --check desktop-windows/daily-report-migration-backup-adapter-source.js
       - name: Check Windows atomic text storage candidate syntax
         run: node --check validation/daily-report-ledger/desktop-windows/windows-atomic-text-storage-candidate.js
       - name: Check transaction modules and browser WebCrypto runtime

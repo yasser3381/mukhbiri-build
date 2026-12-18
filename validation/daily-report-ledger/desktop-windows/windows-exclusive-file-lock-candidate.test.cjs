@@ -132,14 +132,14 @@ test('Windows lock helper exits and releases its handle when the owning Node pro
   const directory = makeDirectory();
   const lockPath = path.join(directory, 'migration.lock');
   const modulePath = require.resolve('./windows-exclusive-file-lock-candidate');
-  const parentScript = [
-    "const { acquireWindowsExclusiveFileLock } = require(process.argv[1]);",
-    "(async () => {",
-    "  const lock = await acquireWindowsExclusiveFileLock({ lockPath: process.argv[2] });",
-    "  process.stdout.write('HELPER_PID=' + lock.ownerPid + '\\\\n');",
-    "  setInterval(() => {}, 1000);",
-    "})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });"
-  ].join('\\n');
+  const parentScript = String.raw\`
+const { acquireWindowsExclusiveFileLock } = require(process.argv[1]);
+(async () => {
+  const lock = await acquireWindowsExclusiveFileLock({ lockPath: process.argv[2] });
+  process.stdout.write('HELPER_PID=' + lock.ownerPid + String.fromCharCode(10));
+  setInterval(() => {}, 1000);
+})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });
+\`;
   let owner;
   let helperPid = null;
   let successor;
@@ -153,7 +153,7 @@ test('Windows lock helper exits and releases its handle when the owning Node pro
       const timer = setTimeout(() => reject(new Error('Windows lock-owning Node process did not acquire the lock.')), 20000);
       owner.stdout.on('data', chunk => {
         stdout += chunk.toString('utf8');
-        const match = stdout.match(/HELPER_PID=(\\d+)/);
+        const match = stdout.match(/HELPER_PID=(\d+)/);
         if (match) {
           helperPid = Number(match[1]);
           clearTimeout(timer);

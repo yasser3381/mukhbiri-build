@@ -128,7 +128,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         try {
             String token = call.getString("token");
             requireMigrationLock(token);
-            File fenceFile = new File(backupDirectory(), FENCE_FILE);
+            File dir = backupDirectory();
+            File fenceFile = new File(dir, FENCE_FILE);
             if (isSymbolicLink(fenceFile)) throw new IllegalStateException("unsafe fence path");
             AtomicFile atomic = new AtomicFile(fenceFile);
             long current = 0;

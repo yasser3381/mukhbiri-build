@@ -121,3 +121,46 @@
 - public validation branch: validation/daily-report-ledger-2026-12-11
 - OwnerData Capacitor recovery validation: https://github.com/yasser3381/mukhbiri-build/actions/runs/50308804733
 - نجاح هذا التشغيل يثبت المرشح المعزول فقط، ولا يثبت أن المصدر الخاص يطبق العقد أعلاه.
+
+
+## 10. خريطة التنفيذ المستخرجة من المصدر الفعلي عند HEAD الخاص 26f05499
+
+هذه الخريطة مبنية على قراءة الملفات الفعلية، وليست اقتراحاً عاماً. لا تعني أن التنفيذ قد بدأ في المستودع الخاص.
+
+### Android — نقاط الربط الحالية والفجوات
+
+| الملف | الموجود حالياً | المطلوب قبل أي ربط |
+|---|---|---|
+| \`MukhbiriOwnerDataPlugin.java\` | \`status/writeEncrypted/readEncrypted/existsEncrypted\`؛ الجلسة عبر \`MukhbiriOwnerSession.touch()\`؛ تخزين \`File\` و\`AtomicFile\` | إدخال lock token موثّق إلى جميع العمليات، وتوحيد الوصول عبر pinned directory FD، مع توافق/استعادة من ملفات AtomicFile القديمة |
+| \`MukhbiriMigrationBackupPlugin.java\` | مخزن backup منفصل، AES-GCM وKeystore، نشر عبر \`Os.link\` ثم directory fsync وread-back؛ status يرجع integrationEnabled=false | استبدال النشر pathname-based بعملية native descriptor-relative مناسبة للأجهزة المدعومة؛ معالجة EACCES المثبتة على بيئة الاختبار؛ تمرير lock/fencing والتحقق من المجلد المثبت |
+| \`MukhbiriOwnerSession.java\` | صلاحية جلسة process-local | ربط الجلسة بقفل OS وبـfencing token؛ لا تعتبر touch() قفلاً |
+| \`android-bridge.js\` | wrappers لـOwnerData وMigrationBackup؛ \`createPersistence()\` ثم \`ensureReady()\` | لا تعرض commit حالياً؛ أضف preview/confirm عبر واجهة واضحة بعد اكتمال native lock؛ اجعل كل عمليات البيانات ذات الصلة تستخدم token نفسه |
+| \`lan-sync-v2-persistence.js\` | \`migrateDailyReportLedger()\` عملية واحدة: load → adapt → ensureVerified backup → coordinator.save؛ Promise queue محلية لكل instance | فصل preview وcommit؛ قبول preview fingerprint/generation؛ قفل خارجي يغطي القراءة والنسخ والكتابة؛ إعادة القراءة بعد backup وقبل commit؛ التحقق النهائي من generation |
+
+**ملاحظة دقيقة:** \`android-bridge.js\` يعرّف حالياً \`ownerDataWrite/Read/Exists\` من دون lockToken، ويستخدمها محول journal. لذلك لا يمكن إضافة القفل لمسار الترحيل وحده؛ يجب تحديث عقد محول OwnerData وكل المستهلكين كي لا تبقى كتابة موازية تتجاوز القفل.
+
+### Windows — نقاط الربط الحالية والفجوات
+
+| الملف | الموجود حالياً | المطلوب قبل أي ربط |
+|---|---|---|
+| \`desktop-windows/daily-report-migration-backup-store.js\` | ملف مؤقت حصري، fsync، وMoveFileExW مع MOVEFILE_WRITE_THROUGH على Windows، ثم read-back | لا يوفر قفلاً لمخزن البيانات الأساسي ولا fencing؛ يجب تحديد ضمان الاستبدال والاستعادة للـOwnerData/الجورنال نفسه |
+| \`desktop-windows/daily-report-migration-backup-adapter.js\` | \`ensureVerified()\` للنسخة الاحتياطية فقط | الاحتفاظ به كطبقة backup؛ لا يعتبر transaction coordinator ولا lock |
+| \`desktop-windows/main.js\` | يمرر backup adapter إلى createPersistence؛ IPC الحالي لـdata:save/load فقط | إضافة خدمة قفل داخل Main Process/OS، وIPC محمي للمعاينة والتأكيد والالتزام، مع التحقق من جلسة OWNER |
+| \`desktop-windows/preload.js\` | يعرض save/load وبقية IPC؛ لا يعرض migration preview/confirm/commit | إضافة واجهة محدودة لا تسمح للrenderer بتمرير token أو مسارات ملفات أو بيانات تنفيذ غير موثوقة |
+| \`lan-sync-v2-persistence.js\` | نفس one-phase migration والـPromise queue المحلية | فصل preview/commit وتوصيل lock provider مشترك بجميع عمليات load/save/migration |
+
+### ترتيب التنفيذ الذي يمنع تجاوز القفل
+
+1. **تثبيت عقد التخزين أولاً:** تحديد جميع عمليات read/write/conflict/restore/import التي تصل إلى الجورنال والـsnapshot وOwnerData. يجب ألا توجد قناة كتابة تتجاوز lock provider.
+2. **تنفيذ lock provider لكل نظام:** Android native OS lock + pinned directory + fencing؛ Windows OS lock/transaction primitive داخل main process + fencing. لا نعيد استخدام flock على Windows ولا نفترض تكافؤ MoveFileExW مع قفل.
+3. **تعديل persistence facade:** تمرير lock provider إلزامياً في وضع migration؛ جعل preview pure/read-only؛ حفظ fingerprint/generation؛ commit يعيد القراءة ويطابق المعاينة تحت القفل قبل وبعد backup.
+4. **توصيل الواجهة:** Android bridge وWindows IPC/preload يعرضان preview ثم confirm؛ لا expose لعملية commit مباشرة أو تلقائية عند ensureReady/startup.
+5. **ترحيل توافق البيانات:** اختبار قراءة الملفات الحالية التي أنشأها AtomicFile ومخازن الجورنال الحالية دون إعادة كتابة أو حذف؛ يجب أن تكون مرحلة التوافق read-only أولاً.
+6. **اختبارات قبول مستهدفة مرة واحدة:** عملية ثانية تحاول الكتابة أثناء القفل، موت العملية في كل حد نشر، stale fencing، restore، ثم قبول شامل لكل نظام. لا يعاد الاختبار على نفس commit بعد النجاح.
+
+### بوابة القرار الحالية
+
+- Android: لا يوجد lock plugin في المصدر الخاص؛ OwnerData والنسخ الاحتياطية لا تستخدم token مشتركاً؛ migration غير موصول.
+- Windows: backup adapter موصول كاعتماد فقط؛ لا lock provider، ولا IPC/preload للترحيل، ولا preview/confirm/commit.
+- Persistence: migration الحالية one-phase ومحمية بصف Promise محلي فقط، ولا تعيد قراءة live source بعد backup.
+- النتيجة: **لا يوجد نظام تشغيل مؤهل حالياً لتفعيل الترحيل**. يجب إكمال العقد في source الفعلي ثم التحقق على Android وWindows. لا تغييرات source أو migration أو release في هذه المراجعة.

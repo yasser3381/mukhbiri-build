@@ -44,8 +44,8 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     }
 
     private void statusLocked(PluginCall call) {
-        boolean hasFiles = hasEncryptedFiles();
         try {
+            boolean hasFiles = hasEncryptedFiles();
             KeyStore ks = keyStore();
             boolean hasKey = ks.containsAlias(KEY_ALIAS);
             JSObject out = new JSObject();

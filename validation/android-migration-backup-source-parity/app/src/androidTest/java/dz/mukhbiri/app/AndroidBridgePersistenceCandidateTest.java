@@ -99,6 +99,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "const lockToken=sharedLock.token;stage='assert-shared-lock';const lockAssert=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:lockToken});if(!lockAssert||lockAssert.ok!==true)throw new Error('shared lock assertion failed');"
                 + "stage='serialize-owner-data';const original=JSON.stringify(state);"
                 + "stage='owner-data-write';await window.Capacitor.Plugins.MukhbiriOwnerData.writeEncrypted({fileType:'snapshot',fileId:'app-state-v2',data:original,lockToken});"
+                + "stage='assert-lock-after-write';const postWriteLockAssert=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:lockToken});if(!postWriteLockAssert||postWriteLockAssert.ok!==true)throw new Error('shared lock was lost after OwnerData write');"
                 + "stage='owner-data-read';const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2',lockToken});"
                 + "if(!initial||initial.data!==original)throw new Error('encrypted OwnerData seed/read-back failed');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token:lockToken});"

@@ -245,6 +245,9 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             } else {
                 reason = "LOCK_TOKEN_NOT_ACTIVE";
             }
+            if ("LOCK_TOKEN_FIELD_ABSENT".equals(reason)) {
+                reason = reason + "_KEYS:" + call.getData().names();
+            }
             call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", reason);
             return;
         }

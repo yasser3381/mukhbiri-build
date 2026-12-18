@@ -4816,3 +4816,24 @@
 - تشغيل Windows الخاص [50362688693](https://github.com/yasser3381/mukhbiri/actions/runs/50362688693) فشل قبل بدء أي خطوة ظاهرة، ولم تُسترجع سجلات job (لا يمكن الجزم بسبب فشل runner). أُعيدت محاولة الوظيفة الفاشلة وحدها، وهي في قائمة الانتظار عند تدوين هذا القسم.
 
 **الحالة والحدود:** لا تزال `integrationEnabled=false` في Android وWindows. لا merge ولا نشر ولا تشغيل ترحيل على بيانات فعلية. القبول المفتوح الآن هو نتيجة Android بعد تصحيح الاختبار، وعقد Windows الجديد، ثم نجاح workflow المصدر الخاص وبناء/اختبار التطبيق الفعلي على النظامين.
+
+
+## Section 321 — إغلاق تجاوز بوابة الترحيل من واجهات API المباشرة (18 ديسمبر 2026)
+
+أثناء مراجعة أمنية ثانية تبيّن أن إبقاء زر الواجهة معطلاً لا يكفي: كانت واجهتا Android bridge وWindows IPC تسمحان نظرياً باستدعاء preview/commit مباشرة بعد جلسة المالك، رغم أن `integrationEnabled=false`. هذا كان تجاوزاً لبوابة الواجهة، وليس مجرد نقص عرض.
+
+**الإصلاح في فرع المصدر الخاص `feature/daily-report-backup-gate-contract-2026-12-13`:**
+- Android `android-bridge.js`: كل من `previewDailyReportLedgerMigration()` و`commitDailyReportLedgerMigration()` يقرآن حالة الإضافة الأصلية أولاً، ويرفضان الطلب برمز `MIGRATION_INTEGRATION_DISABLED` إذا لم تكن `integrationEnabled === true`. الفحص يأتي قبل إنشاء persistence أو الوصول إلى معاملة الترحيل.
+- Windows `desktop-windows/main.js`: أضيف الفحص نفسه داخل Main Process IPC لطلب المعاينة والالتزام، بعد التحقق من جلسة المالك وقبل فتح persistence. لا يعتمد الأمان على JavaScript الواجهة أو preload وحدهما.
+- Windows preload/status API السابق يتيح للواجهة قراءة حالة مغلقة صريحة، مع استمرار التحقق من جلسة المالك في Main Process.
+
+**اختبارات التحقق:**
+- أُحدّث اختبار Android التكاملي ليتأكد من أن طلب المعاينة المباشر والالتزام المباشر (حتى مع `confirmed=true` وpreviewId شكلي) يُرفضان، وأن سجل OwnerData الأصلي يبقى دون تغيير. كما يحاول الاختبار الحصول على قفل الإضافة الأصلية وتحريره بعد الطلبات، لإثبات عدم ترك القفل محجوزاً.
+- عُكس ملف Android bridge الفعلي إلى `android-bridge-source.js` في harness العام، وأضيف اختبار عقد يراجع شرط البوابة في المصدر نفسه.
+- عُكس Windows Main Process بعد إصلاحه، ووسع اختبار العقد ليتأكد أن IPC الخاص بالمعاينة والالتزام يرفض الطلب قبل فتح persistence.
+- التشغيل [50364782460](https://github.com/yasser3381/mukhbiri-build/actions/runs/50364782460) نجح على Windows ‏235/235، وعلى Ubuntu ‏219 ناجحاً و16 تخطّياً متوقعاً. ويتضمن اختبار عقد Main/Preload الخاص بـWindows.
+- التشغيل [50364719555](https://github.com/yasser3381/mukhbiri-build/actions/runs/50364719555) نجح على Windows ‏234/234، وعلى Ubuntu ‏218 ناجحاً و16 تخطّياً متوقعاً، ويتضمن اختبار عقد Android bridge الفعلي.
+- تشغيل Android النهائي بعد تحديث اختبار تحرير القفل [50364904940](https://github.com/yasser3381/mukhbiri-build/actions/runs/50364904940) قيد التنفيذ. وهناك تشغيلات أقدم متزامنة على commits سابقة؛ لا تُعد نتائجها بديلاً عن هذا التشغيل الأحدث.
+- تشغيل CI الخاص على commit `f596e8ba30f684c17b69ab76fb4546befd2997bb` [50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595) فشل قبل بدء أي خطوة؛ GitHub أعاد `steps=null` و`logs_url=null`، لذلك لم تُنفذ اختبارات Windows أو بناء APK الخاص ولم يظهر سبب runner. لا أنسب هذا الفشل إلى الكود دون سجل.
+
+**الحالة:** البوابة مغلقة فعلياً الآن في طبقة API على Android وMain Process في Windows، وليس في الواجهة فقط. قيمة `integrationEnabled` لا تزال false. لا merge ولا إصدار ولا ترحيل بيانات. يبقى إثبات Android instrumentation على أحدث commit، ثم تشغيل Windows installer/Android APK من بيئة بناء تعمل، واختبارات القبول الفعلية لكل منصة.

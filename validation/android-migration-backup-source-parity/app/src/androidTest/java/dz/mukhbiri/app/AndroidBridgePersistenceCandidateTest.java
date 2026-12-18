@@ -100,7 +100,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "stage='serialize-owner-data';const original=JSON.stringify(state);"
                 + "stage='owner-data-write';await window.Capacitor.Plugins.MukhbiriOwnerData.writeEncrypted({fileType:'snapshot',fileId:'app-state-v2',data:original,lockToken});"
                 + "stage='assert-lock-after-write';const postWriteLockAssert=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:lockToken});if(!postWriteLockAssert||postWriteLockAssert.ok!==true)throw new Error('shared lock was lost after OwnerData write');"
-                + "stage='owner-data-read';const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2',lockToken});"
+                + "stage='owner-data-read';const readArgs={fileType:'snapshot',fileId:'app-state-v2',lockToken};window.__readArgsDiagnostic='keys:'+Object.keys(readArgs).join(',')+' tokenType:'+typeof readArgs.lockToken+' tokenPresent:'+Boolean(readArgs.lockToken);const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted(readArgs);"
                 + "if(!initial||initial.data!==original)throw new Error('encrypted OwnerData seed/read-back failed');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token:lockToken});"
                 + "const preview=await window.mukhbiriAPI.previewDailyReportLedgerMigration();"
@@ -125,7 +125,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "throw new Error('migration lock remained held after fail-closed requests');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token:lockProbe.token});"
                 + "window.__bridgePersistenceResult='ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS';"
-                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' CODE:'+(e&&e.code||e&&e.errorCode||'none')+' ERROR:'+(e&&e.stack||e);}})();'started';");
+                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' CODE:'+(e&&e.code||e&&e.errorCode||'none')+' JS_ARGS:'+(window.__readArgsDiagnostic||'not-set')+' ERROR:'+(e&&e.stack||e);}})();'started';");
 
             assertEquals("ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS",
                 awaitString(instrumentation, webView, "window.__bridgePersistenceResult || ''", 60));

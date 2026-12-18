@@ -4794,3 +4794,25 @@
 - التشغيل [50362688693](https://github.com/yasser3381/mukhbiri/actions/runs/50362688693) انتهى قبل بدء أي خطوة: GitHub سجّل `runner_id=0` واسم runner فارغاً، وقائمة الخطوات والسجلات فارغة. هذا لا يثبت فشل كود التطبيق؛ بل يعني أن تشغيل runner لم يبدأ، ولا توجد نتيجة اختبار أو بناء يمكن اعتمادها. لم أعد تشغيله عشوائياً.
 
 **بوابة الأمان والحالة:** بقي `integrationEnabled=false`، ولذلك تظل واجهة المعاينة والترحيل معطلة للمستخدم. لا تفعيل ولا ترحيل تلقائي ولا دمج أو نشر. اجتياز Windows في المرآة لا يساوي بناء Windows installer النهائي، واكتمال Android يتطلب نتيجة instrumentation الجارية ثم قبول APK الفعلي. نسختا المشروع في ملفات المصدر ما زالتا على `2.0.39`.
+
+
+## Section 320 — تصحيح فشل اختبار جسر Android وإكمال واجهة حالة البوابة في Windows (18 ديسمبر 2026)
+
+**نتيجة فحص Android السابقة وتحليل سبب الفشل:**
+- فشل التشغيل [50361988669](https://github.com/yasser3381/mukhbiri-build/actions/runs/50361988669) في اختبار واحد محدد: `AndroidBridgePersistenceCandidateTest.bridgeStartupAndSaveLoadUseEncryptedOwnerDataUnderNativeSharedLock`.
+- لم يكن الفشل في بناء APK أو تسجيل Capacitor plugins؛ اكتمل Debug/Release compile واختبار Owner Auth/Identity بنجاح.
+- السبب الفعلي في ملف الاختبار: تكررت كتلة معاينة/التزام الترحيل داخل JavaScript async function مرتين، مع إعادة تعريف `const preview` و`const migration` في النطاق نفسه. أدى ذلك إلى خطأ تحليل JavaScript قبل تنفيذ الاختبار، فبقيت `window.__bridgePersistenceResult` فارغة وانتهى الانتظار بمهلة.
+- حُذفت الكتلة المكررة وحدها في commit عام `29be1c1345ad1ffd115c469ebd7cc36c741d5e92`. بدأ تشغيل Android جديد [50363436186](https://github.com/yasser3381/mukhbiri-build/actions/runs/50363436186) على هذا الإصلاح؛ حالته كانت قيد التنفيذ عند تدوين هذا القسم، فلا يُسجل نجاح حتى اكتماله.
+
+**فجوة Windows الفعلية التي ظهرت أثناء مراجعة واجهة الحساب:**
+- واجهة الترحيل المشتركة تستدعي `mukhbiriAPI.migrationBackupStatus()` قبل السماح بالمعاينة. كان Windows preload لا يصدّر هذه الدالة، ولم يكن Main Process يسجل IPC باسم `migration:backup-status`. لذلك كانت الواجهة تتلقى استثناءً وتبقي البوابة مغلقة، حتى قبل أن تصل إلى فحص حالة النسخة الاحتياطية.
+- أُضيف في `desktop-windows/main.js` handler باسم `migration:backup-status` يتحقق من جلسة المالك ويعيد `state: INTEGRATION_DISABLED` و`integrationEnabled: false`.
+- أُضيف في `desktop-windows/preload.js` تصدير `migrationBackupStatus()` إلى IPC الجديد. هذا إصلاح لعقد الواجهة فقط؛ البوابة ما زالت مغلقة عمداً، ولم يُفعّل الترحيل.
+- عُكست نسختا Main/Preload الفعليتان إلى harness العام في commit `e494977022c80d3704b2701dbca4c646b3f12b54`، وأضيف اختبار عقد يتحقق من owner authorization، وحالة البوابة المغلقة، ووجود API في preload، مع فحص syntax للملفين.
+
+**التحقق العام السابق:**
+- التشغيل [50361988735](https://github.com/yasser3381/mukhbiri-build/actions/runs/50361988735) نجح: Windows ‏230/230، Ubuntu ‏214 ناجحاً و16 تخطّياً متوقعاً. هذا يثبت الاختبارات على ملفات المصدر التي كانت منعكسة في ذلك الـcommit، لكنه لا يثبت بعد اجتياز اختبار عقد Windows الجديد أو بناء المثبّت الخاص النهائي.
+- تشغيل Android السابق [50361988669](https://github.com/yasser3381/mukhbiri-build/actions/runs/50361988669) فشل بسبب تكرار JavaScript أعلاه؛ لا نعيده كما هو.
+- تشغيل Windows الخاص [50362688693](https://github.com/yasser3381/mukhbiri/actions/runs/50362688693) فشل قبل بدء أي خطوة ظاهرة، ولم تُسترجع سجلات job (لا يمكن الجزم بسبب فشل runner). أُعيدت محاولة الوظيفة الفاشلة وحدها، وهي في قائمة الانتظار عند تدوين هذا القسم.
+
+**الحالة والحدود:** لا تزال `integrationEnabled=false` في Android وWindows. لا merge ولا نشر ولا تشغيل ترحيل على بيانات فعلية. القبول المفتوح الآن هو نتيجة Android بعد تصحيح الاختبار، وعقد Windows الجديد، ثم نجاح workflow المصدر الخاص وبناء/اختبار التطبيق الفعلي على النظامين.

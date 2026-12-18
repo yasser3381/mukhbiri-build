@@ -164,3 +164,12 @@
 - Windows: backup adapter موصول كاعتماد فقط؛ لا lock provider، ولا IPC/preload للترحيل، ولا preview/confirm/commit.
 - Persistence: migration الحالية one-phase ومحمية بصف Promise محلي فقط، ولا تعيد قراءة live source بعد backup.
 - النتيجة: **لا يوجد نظام تشغيل مؤهل حالياً لتفعيل الترحيل**. يجب إكمال العقد في source الفعلي ثم التحقق على Android وWindows. لا تغييرات source أو migration أو release في هذه المراجعة.
+
+
+## 11. فجوة إثبات Windows CI
+
+- في private source، \`.github/workflows/test-pr.yml\` يشغّل \`windows-latest\` ويفحص \`desktop-windows/npm test\` ويبني development installer، لكنه مقيد بفرع واحد فقط: \`security/sync-token-storage-test-coverage-2026-11-26\`. لذلك لا يثبت تشغيله على فرع migration الحالي \`feature/daily-report-backup-gate-contract-2026-12-13\`.
+- \`.github/workflows/build-windows.yml\` يعمل على \`main\` فقط، وبشرط أن يكون actor هو مالك المستودع؛ كما أن خطواته تشمل بناء/نشر إصدار Windows، ولذلك لا ينبغي استعماله كاختبار تجريبي على فرع feature.
+- اختبارات \`desktop-windows/daily-report-migration-backup-store.test.js\` فيها مسار حقيقي لـMoveFileExW فقط عندما تكون \`process.platform === 'win32'\`; المسار الذي يعمل على POSIX يستعمل hard-link test stand-in، وليس دليلاً على سلوك Windows.
+- النتيجة: توجد اختبارات وحدات لمحاكي عقد Windows، لكن لا يوجد ضمن مسار feature الحالي إثبات موثق أن native MoveFileExW ومسار Electron IPC/installer اجتازا قبولاً على Windows. لا نعلن Windows migration readiness.
+- الإغلاق الصحيح لاحقاً: workflow تحقق مستقل على Windows runner لفرع migration، بلا نشر أو release، يشغل desktop tests والبناء التطويري فقط بعد اكتمال lock/preview/commit؛ لا نشغّل workflow main release على فرع feature.

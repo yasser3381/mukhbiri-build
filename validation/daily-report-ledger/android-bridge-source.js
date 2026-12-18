@@ -1187,11 +1187,19 @@
 
   async function previewDailyReportLedgerMigration() {
     await requireOwnerIdentitySession();
+    var gate = await migrationBackupStatus();
+    if (!gate || gate.integrationEnabled !== true) {
+      return { ok: false, ready: false, readOnly: true, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
     var persistence = await ensureLanSyncPersistence();
     return persistence.previewDailyReportLedgerMigration();
   }
   async function commitDailyReportLedgerMigration(preview, confirmed) {
     await requireOwnerIdentitySession();
+    var gate = await migrationBackupStatus();
+    if (!gate || gate.integrationEnabled !== true) {
+      return { ok: false, committed: false, migrated: false, backupVerified: false, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
     if (confirmed !== true) return { ok: false, committed: false, code: 'MIGRATION_CONFIRMATION_REQUIRED' };
     if (!preview || typeof preview.previewId !== 'string') return { ok: false, committed: false, code: 'MIGRATION_PREVIEW_INVALID' };
     var persistence = await ensureLanSyncPersistence();

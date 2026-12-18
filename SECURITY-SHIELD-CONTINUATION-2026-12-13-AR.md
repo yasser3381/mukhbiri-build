@@ -4625,3 +4625,14 @@
 - يلزم تحديد Windows lock/transaction equivalent مستقلاً؛ نجاح adapter الحالي أو Android harness لا يثبت Windows crash safety.
 - هذه مراجعة source/static فقط، لا تغييرات إنتاجية ولا اختبارات تشغيل جديدة. private source ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`، و`integrationEnabled=false`. لا migration أو merge أو release.
 - الأولوية التالية: كتابة مواصفات تنفيذ قصيرة ودقيقة لعقد lock + preview/confirm/commit، ثم مراجعتها مقابل Android وWindows قبل أي تعديل source. لا تُضف المزيد من اختبارات harness التي تعيد إثبات السلوك نفسه.
+
+
+## Section 310 — تثبيت مواصفة القفل وpreview/confirm/commit (18 ديسمبر 2026)
+
+- أنشئت مواصفة تصميم مستقلة في مستودع التحقق العام: [DAILY-REPORT-MIGRATION-LOCK-AND-COMMIT-DESIGN-2026-12-18-AR.md](https://github.com/yasser3381/mukhbiri-build/blob/validation/daily-report-ledger-2026-12-11/DAILY-REPORT-MIGRATION-LOCK-AND-COMMIT-DESIGN-2026-12-18-AR.md).
+- المواصفة تفصل preview read-only عن confirm الصريح وcommit المحمي، وتحدد إعادة قراءة المصدر والتحقق من fingerprint/generation قبل وبعد backup، وقواعد تصنيف النشر غير المؤكد.
+- وضعت متطلبات مستقلة لـ Android OS lock/fencing/pinned directory operations، ولـ Windows lock/atomic replacement/durability؛ ولم تفترض أن primitive واحداً يعمل على النظامين.
+- أضيفت بوابات قبول وحالات فشل process-death والتنافس والاستعادة. هذه مواصفة تصميم وليست implementation أو إثبات تشغيل.
+- commit المواصفة: 2303b049706850944f996807131da37f8cf75f83.
+- لا تغييرات على private source، ولا اختبارات جديدة أو مكررة، ولا migration أو تفعيل integrationEnabled أو merge أو release.
+- الخطوة التالية هي مراجعة المواصفة بنداً بنداً مقابل واجهات المصدر الحالي وتحديد قائمة تغييرات صغيرة مرتبة بحسب الاعتماديات؛ لا يبدأ نقل كود إلى private source ضمن هذه المرحلة دون موافقة صريحة منفصلة.

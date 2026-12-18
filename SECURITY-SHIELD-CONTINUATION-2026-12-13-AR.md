@@ -4366,3 +4366,21 @@
 - هذا يثبت pinning وهوية مجلد OwnerData على مستوى directory FD فقط إذا اجتازت اختبارات CI؛ ولا ينقل بعد `AtomicFile` أو عمليات قراءة/كتابة OwnerData إلى descriptor-relative IO.
 - لا تزال فجوة TOCTOU داخل عمليات `File` و`AtomicFile` قائمة، ولا يزال عقد الاستبدال الذري والاستعادة `.bak` غير منفذ.
 - لم يتم تعديل plugin الخاص أو بيانات الإنتاج، ولم تتغير صيغة النسخ الاحتياطي، وما زال `integrationEnabled=false` ولم يُفعّل migration أو الدمج أو الإصدار.
+
+
+## Section 297 — نتيجة تشغيل اختبارات تثبيت مجلد OwnerData الشقيق (18 ديسمبر 2026)
+
+### 297.1 نتيجة CI المؤكدة
+- أُعيد فحص التشغيل [Android Run 181](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185785942) على commit `9eb418902a3788290555f97558878a66ee233f96`، وتبين أن حالة workflow هي `completed / success`، وأن job `private-source-parity` انتهى `success`.
+- خطوات التحقق أكملت staging لوحدات persistence داخل WebView، والتحقق من source snapshots، وتجميع المرشح في Debug وRelease، واختبارات Android bridge والقفل والنسخ الاحتياطي.
+- سجل Android instrumentation في نهاية job أظهر `Finished 109 tests` و`BUILD SUCCESSFUL`، مع 3 اختبارات توافق API24 متخطاة عمداً على محاكي API35. لم تظهر إخفاقات اختبارية.
+- ملف `PinnedOwnerDataDirectoryCandidateTest.java` موجود ضمن مسارات workflow التي تشغّل suite Android، ويحتوي أربع حالات: الإنشاء الأول تحت القفل، رفض المفقود دون السماح بالإنشاء، رفض استبدال inode، ورفض symbolic link. نجاح suite يؤكد اجتياز البناء والاختبارات المجمعة على commit الذي أضاف هذا الملف؛ سجل Gradle النهائي لا يعرض أسماء الحالات الأربع منفصلة في المخرجات النصية المتاحة.
+- تشغيلات التحقق السابقة على accessor وحده نجحت أيضاً: [Run 180](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185734930)، [API35 classifier](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185735050)، و[API24 classifier](https://github.com/yasser3381/mukhbiri-build/actions/runs/50185735167). لا حاجة لإعادتها.
+
+### 297.2 ما لم يثبت بعد
+- الاختبارات الحالية تثبت إنشاء/pinning والتحقق من هوية directory FD، لكنها لا تثبت أن عمليات OwnerData الفعلية `status/read/write/exists` تستخدم هذا FD بدلاً من `File` و`AtomicFile`.
+- لا تزال فجوة pathname TOCTOU وعقد atomic replace مع استعادة `.bak` مفتوحة. لا يجوز اعتبار هذا المرشح جاهزاً للنقل إلى المصدر الخاص أو تشغيل migration.
+- لم يتغير private source؛ branch `feature/daily-report-backup-gate-contract-2026-12-13` ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`. بقي `integrationEnabled=false`، ولم يحدث دمج أو إصدار أو ترحيل.
+
+### 297.3 الخطوة التالية
+- تصميم وتنفيذ طبقة descriptor-relative لملفات OwnerData على directory FD المثبت، مع بروتوكول atomic replace واستعادة محدد يحافظ على ضمانات `.bak` أو يقدم تنسيقاً ذا إصدار واضح. يلزم اختبار crash points وfsync/close failures والاستبدال المتزامن من عمليتين قبل أي ربط مع plugin.

@@ -4718,3 +4718,23 @@
 - مرشح Windows يملك اختبار تكامل في harness يجمع OS lock + fencing + backup + atomic snapshot replacement، لكن هذا لا يثبت أن desktop-windows/main.js وpreload.js وIPC في مصدر التطبيق تعرض مسار preview/confirm/commit نفسه.
 - لا تغيير على private source؛ بقيت بوابة التفعيل مغلقة، ولم يحدث merge أو release أو ترحيل بيانات.
 - النتيجة العملية: انتهت اختبارات المرشحين الحالية دون فشل حرج يستدعي إعادة تشغيلها. العائق المتبقي ليس مجموعة اختبارات أخرى، بل تنفيذ/توصيل معاملة الترحيل المرحلية في واجهات التطبيق الفعلية على Android وWindows، ثم اختبار قبول تكاملي واحد لكل منصة. لا تُضف اختبارات harness متكررة قبل وجود هذا الربط الفعلي.
+
+
+## Section 317 — تدقيق توصيل المصدر الفعلي: Android وWindows (18 ديسمبر 2026)
+
+أُعيد فحص ملفات فرع المصدر الخاص `feature/daily-report-backup-gate-contract-2026-12-13` مباشرة، مع تسجيل SHA لكل ملف لتجنب الاعتماد على وصف قديم:
+
+- `android-bridge.js` — blob `2988b19f13ffb71cf501c056ccf96785d93864ee`: يحتوي wrappers لـOwnerData وMigrationBackup، لكنه لا يمرر lock token ولا ينشئ lock scope. والأهم أن `createPersistence()` يمرر journal وsnapshotStorage وemptyState فقط؛ لا يمرر `migrationBackup`. لا يوجد استدعاء لـ`migrateDailyReportLedger()` ولا API للمعاينة أو التأكيد.
+- `lan-sync-v2-persistence.js` — blob `52ae7eb66bdc27a1357beb96926098e849e2745f`: يعرّف `migrateDailyReportLedger()`، لكنه ينفذ load/adapt/backup/save داخل Promise queue محلية. لا يوجد OS lock أو fencing أو إعادة قراءة المصدر/generation بعد النسخ وقبل الحفظ.
+- `daily-report-migration.js` — blob `5d3c6ce44fe8b192ea7fcd46b1dd3d6ee01f871a`: يحتوي `previewDailyReportLedger()` النقي، لكن لا يوجد confirm/commit مربوط ببصمة مصدر أو generation.
+- `desktop-windows/main.js` — blob `423239bedfac6a4e33326d5a25a76c2fe7965cb6`: ينشئ persistence مع Windows migration backup، لكن لا توجد نقطة IPC تستدعي الترحيل أو preview/confirm/commit، ولا يوجد lock provider موصول بالـpersistence.
+- `desktop-windows/preload.js` — blob `b0ed7bb4a5028ca5d00b7261d4fdb4111ca0166c`: لا يصدّر واجهات migration preview/confirm/commit.
+- `desktop-windows/daily-report-migration-backup-store.js` — blob `a24a29c7e4bec84f40850ee100b35c20a2bd6b1b`: يوفّر تخزين النسخة الاحتياطية والتحقق منها، لكنه ليس قفل معاملات ولا يربط commit بالنسخة.
+
+**تحديد النطاق التنفيذي بدقة:**
+1. Android: إضافة native lock provider مع fencing إلى الجسر؛ تمرير lock context إلى OwnerData read/write/exists وsnapshot/journal؛ تمرير migration backup adapter إلى persistence؛ إضافة preview ثم confirm/commit محميين داخل الجسر. لا يكفي مجرد كشف الدالة الحالية.
+2. Windows: إضافة lock provider أصلي في Main Process، ثم تمرير سياق القفل إلى جميع مسارات persistence ذات الصلة؛ إضافة IPC محمي بجلسة OWNER وpreload API للمعاينة والتأكيد والالتزام، مع revalidation للبصمة/generation قبل commit.
+3. المنصتان: منع الترحيل التلقائي، الاحتفاظ بالنسخة الاحتياطية، وإرجاع حالات واضحة عند stale source أو lock loss أو backup unconfirmed أو commit ambiguity.
+4. بعد تنفيذ الربط فقط: اختبار مستهدف لرفض stale generation والتنافس/موت العملية واستعادة ما بعد النشر، ثم قبول تكاملي واحد لكل منصة. لا تعاد مجموعات الاختبارات السابقة لمجرد أن ملفات التوصيل تغيرت.
+
+هذه الجولة تدقيق قراءة فقط: لا تغييرات على private source، ولا تغييرات harness أو اختبارات أو workflows. `integrationEnabled` يبقى مغلقاً؛ لا merge ولا release ولا migration.

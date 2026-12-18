@@ -38,23 +38,32 @@ test('Windows atomic text storage verifies the replacement bytes after publicati
   }
 });
 
-test('Windows atomic text storage rejects symbolic-link targets before replacement', async () => {
+test('Windows atomic text storage rejects symbolic-link targets before replacement', async t => {
   const directory = tempDirectory();
   const target = path.join(directory, 'snapshot.dat');
   const link = path.join(directory, 'snapshot-link.dat');
   fs.writeFileSync(target, 'preserve');
   try {
-    fs.symlinkSync(target, link, 'file');
-    assert.throws(() => createWindowsAtomicTextStorage(link, {
+    try { fs.symlinkSync(target, link, 'file'); }
+    catch (error) {
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes(error.code)) {
+        t.skip('The Windows runner does not permit creating a symbolic link for this test.');
+        return;
+      }
+      throw error;
+    }
+    let publishCalls = 0;
+    const storage = createWindowsAtomicTextStorage(link, {
       platform: 'win32',
-      publish() { throw new Error('must not publish'); }
-    }), { code: 'UNSAFE_TEXT_STORAGE_TARGET' });
+      publish() { publishCalls += 1; throw new Error('must not publish'); }
+    });
+    await assert.rejects(storage.writeAtomic('must not replace'), { code: 'UNSAFE_TEXT_STORAGE_TARGET' });
+    assert.equal(publishCalls, 0);
     assert.equal(fs.readFileSync(target, 'utf8'), 'preserve');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
-
 test('Windows native publication refuses to impersonate MoveFileExW on non-Windows hosts', async () => {
   if (process.platform === 'win32') return;
   const directory = tempDirectory();

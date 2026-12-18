@@ -9,3 +9,5 @@ Mirrored source components:
 - Android native lock-provider adapter and tests for opaque lock tokens and durable fencing.
 
 This mirror does not enable migration, modify production state, or replace platform-source acceptance. Android native plugin/CMake publication integration and Windows Main Process/IPC wiring remain separately verified against the private feature branch.
+
+Coordinator mirror correction: retained the harness-specific refresh and refreshJournal methods while adding the fenced commit API, so the existing lock-context persistence adapter contract remains intact.

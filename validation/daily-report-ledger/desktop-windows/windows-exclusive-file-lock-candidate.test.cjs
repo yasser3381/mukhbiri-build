@@ -139,7 +139,7 @@ test('Windows lock helper exits and releases its handle when the owning Node pro
     "  process.stdout.write('HELPER_PID=' + lock.ownerPid + String.fromCharCode(10));",
     "  setInterval(() => {}, 1000);",
     "})().catch(error => { process.stderr.write(String(error && error.stack || error)); process.exitCode = 1; });"
-  ].join('\\n');
+  ].join(String.fromCharCode(10));
   let owner;
   let helperPid = null;
   let successor;

@@ -4601,3 +4601,27 @@
 - هذا لا يثبت أن التطبيق الخاص يستخدم هذا المرشح؛ المصدر الخاص ما زال يستخدم `AtomicFile` وعمليات pathname في `MukhbiriOwnerDataPlugin.java`. كما أن bridge الفعلي لا يستدعي `migrateDailyReportLedger()`؛ تهيئة persistence تستدعي `ensureReady()` فقط.
 - لم يتم تعديل private source: branch `feature/daily-report-backup-gate-contract-2026-12-13` ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`. لا يزال `integrationEnabled=false`.
 - لا تضاف اختبارات harness متكررة لهذه المسارات على commits نفسها. الأولوية التالية هي إعداد خطة نقل محددة ومراجعة مصدرية لربط lock/session مع owner data في التطبيق الحقيقي، ثم عقد preview/confirm/commit للترحيل وإعادة التحقق من generation قبل commit. لا تفعيل ولا migration ولا merge ولا release قبل إغلاق هذه الشروط وموافقة المستخدم.
+
+
+## Section 309 — تدقيق فجوة التكامل في المصدر الخاص بعد نجاح Capacitor .bak recovery (18 ديسمبر 2026)
+
+### 309.1 ما أثبته فحص المصدر عند HEAD الخاص
+- تمت إعادة قراءة الملفات من private branch `feature/daily-report-backup-gate-contract-2026-12-13` عند HEAD `26f05499fe51442a06b8baf4178504dadbd80792`، دون أي كتابة إلى المستودع الخاص.
+- لا توجد في شجرة المصدر الحالية ملفات أو classes باسم MigrationBackupLock أو DirectoryFlockLock؛ لا يوجد native lock plugin مماثل لمرشح harness.
+- `MukhbiriOwnerSession.java` يعرّف بوابة جلسة process-local فقط عبر static fields وSystemClock؛ هذا لا يحقق قفلاً بين العمليات ولا يثبت هوية مجلد البيانات أثناء عملية الترحيل.
+- `MukhbiriOwnerDataPlugin.java`:
+  - `writeEncrypted/readEncrypted/existsEncrypted` تتحقق من جلسة المالك عبر `MukhbiriOwnerSession.touch()`، لكن لا تستخدم lock token مشتركاً.
+  - التخزين يتم عبر `File` ومسارات متداخلة تحت `filesDir/mukhbiri-owner-secure-stage`، وكتابة `AtomicFile` مع `startWrite/finishWrite/failWrite`.
+  - القراءة تستخدم `AtomicFile.openRead()`، وهو يعالج `.bak` وفق سلوك AtomicFile؛ هذا مختلف عن المرشح descriptor-relative الذي اختبرناه.
+  - `status()` لا يطلب جلسة المالك ولا lock token، ويعيد `integrationEnabled=false`.
+- `MukhbiriMigrationBackupPlugin.java` ما زال يعيد `integrationEnabled=false`، ولا يوجد native migration lock plugin في المصدر الحالي.
+- `android-bridge.js` يمرر owner data calls مباشرة إلى Capacitor OwnerData، وينشئ persistence مع journal وsnapshotStorage وemptyState؛ ثم ينفذ `persistence.ensureReady()` فقط. لا يوجد استدعاء لـ `migrateDailyReportLedger()` في مسار التهيئة، ولا تظهر الدالة ضمن `window.mukhbiriAPI`.
+- `lan-sync-v2-persistence.js` يحتوي migration method فعلاً، لكن هذا method يستخدم Promise queue محلية، ويأخذ snapshot ثم ينشئ backup ويتحقق منه قبل `coordinator.save()`. لا يوجد في المصدر الحالي OS lock أو revalidation لنسخة live state/generation بعد backup، ولا مرحلة confirm/commit منفصلة من المستخدم. لذلك لا يجوز كشف هذا method للواجهة أو استدعاؤه مباشرة.
+- في Windows، `desktop-windows/main.js` يمرر `migrationBackup` عند إنشاء persistence، لكن مراجعة الاستدعاءات لم تظهر call site لـ `migrateDailyReportLedger()` في مسار التطبيق. هذا يعني أن وجود adapter وحده لا يثبت أن الترحيل مربوط أو مفعّل.
+
+### 309.2 قرار هندسي
+- لا تنقل `DirectoryFlockLockCandidate` أو `DescriptorRelativeRenameAtomicFileCandidate` إلى private source كنسخ مباشرة. يلزم تصميم Native Lock Plugin فعلي يملك دورة حياة القفل، token/fencing، وتثبيت directory FD؛ ويجب أن تمر جميع عمليات OwnerData التي قد تتنافس على الملفات عبر القفل نفسه.
+- يجب إعادة تصميم migration API إلى مرحلتين على الأقل: preview read-only يعيد source fingerprint/generation وملخص التغييرات، ثم confirm/commit يتحقق مجدداً من fingerprint/generation تحت القفل قبل backup والكتابة النهائية. لا يُسمح بالـauto-migration عند startup أو فتح الحساب.
+- يلزم تحديد Windows lock/transaction equivalent مستقلاً؛ نجاح adapter الحالي أو Android harness لا يثبت Windows crash safety.
+- هذه مراجعة source/static فقط، لا تغييرات إنتاجية ولا اختبارات تشغيل جديدة. private source ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`، و`integrationEnabled=false`. لا migration أو merge أو release.
+- الأولوية التالية: كتابة مواصفات تنفيذ قصيرة ودقيقة لعقد lock + preview/confirm/commit، ثم مراجعتها مقابل Android وWindows قبل أي تعديل source. لا تُضف المزيد من اختبارات harness التي تعيد إثبات السلوك نفسه.

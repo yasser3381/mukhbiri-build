@@ -109,7 +109,7 @@ jobs:
             cp "$SOURCE/$file" "$TARGET/$file"
           done
           declare -A source_map=(
-            [android-bridge.js]=android-bridge-source.js
+            # android-bridge.js is the lock-aware validation candidate staged above.
             [lan-sync-v2-core.js]=lan-sync-v2-core-source.js
             [lan-sync-v2-journal.js]=lan-sync-v2-journal-source.js
             [lan-sync-v2-transaction-coordinator.js]=lan-sync-v2-transaction-coordinator-source.js

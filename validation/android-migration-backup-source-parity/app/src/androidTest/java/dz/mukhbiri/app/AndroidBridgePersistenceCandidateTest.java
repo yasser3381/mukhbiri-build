@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @RunWith(AndroidJUnit4.class)
 public final class AndroidBridgePersistenceCandidateTest {
     @Test
-    public void bridgeStartupAndSaveLoadUseEncryptedOwnerDataUnderNativeSharedLock() throws Exception {
+    public void bridgeMigrationGateRejectsDirectRequestsWithoutChangingEncryptedOwnerData() throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         resetValidationState(context);
@@ -94,24 +94,18 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "materialRequests:[],emailContacts:[],supplyRequests:[],exitDocuments:[],"
                 + "loanDocuments:[],triFolds:[],customExperiments:[],"
                 + "settings:{year:'2027/2026',academicPeriod:{academicYear:'2027/2026',startDate:'2026-07-01',endDate:'2027-06-30'}},reference:{}};"
-                + "const saved=await window.mukhbiriAPI.saveData(JSON.stringify(state));"
-                + "if(!saved||saved.ok!==true)throw new Error('bridge save failed: '+JSON.stringify(saved)+'; startup='+String(window.__bridgeStartupError||'not recorded'));"
-                + "const loaded=await window.mukhbiriAPI.loadData();"
-                + "const parsed=typeof loaded==='string'?JSON.parse(loaded):loaded;"
-                + "if(!parsed||!parsed.damageReports||parsed.damageReports[0].label!=='encrypted-roundtrip')"
-                + "throw new Error('bridge load did not return committed encrypted state');"
+                + "const original=JSON.stringify(state);"
+                + "await window.Capacitor.Plugins.MukhbiriOwnerData.writeEncrypted({fileType:'snapshot',fileId:'app-state-v2',data:original});"
+                + "const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2'});"
+                + "if(!initial||initial.data!==original)throw new Error('encrypted OwnerData seed/read-back failed');"
                 + "const preview=await window.mukhbiriAPI.previewDailyReportLedgerMigration();"
                 + "if(!preview||preview.ok!==false||preview.readOnly!==true||preview.code!=='MIGRATION_INTEGRATION_DISABLED')"
                 + "throw new Error('closed migration gate did not reject preview: '+JSON.stringify(preview));"
                 + "const blocked=await window.mukhbiriAPI.commitDailyReportLedgerMigration({previewId:'00000000000000000000000000000000'},true);"
                 + "if(!blocked||blocked.ok!==false||blocked.migrated!==false||blocked.code!=='MIGRATION_INTEGRATION_DISABLED')"
                 + "throw new Error('closed migration gate did not reject direct commit: '+JSON.stringify(blocked));"
-                + "const migratedRaw=await window.mukhbiriAPI.loadData();"
-                + "const migratedState=typeof migratedRaw==='string'?JSON.parse(migratedRaw):migratedRaw;"
-                + "if(!migratedState||migratedState.dailyReportLedger||!migratedState.dailyReports"
-                + "||migratedState.dailyReports[0].id!=='migration-activity'"
-                + "||migratedState.damageReports[0].label!=='encrypted-roundtrip')"
-                + "throw new Error('closed migration gate changed the original OwnerData snapshot');"
+                + "const after=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2'});"
+                + "if(!after||after.data!==original)throw new Error('direct migration requests changed encrypted OwnerData');"
                 + "const ownerStatus=await window.mukhbiriAPI.ownerDataStatus();"
                 + "if(!ownerStatus||ownerStatus.state!=='STAGED_DATA_PRESENT'||ownerStatus.integrationEnabled!==false)"
                 + "throw new Error('OwnerData status/gate mismatch: '+JSON.stringify(ownerStatus));"

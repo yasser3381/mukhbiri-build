@@ -65,23 +65,99 @@ public final class MigrationLockCapacitorBridgeTest {
                 + "try{await fn();}catch(e){if(e.code==='LOCK_REQUIRED')rejected++;else throw e;}}"
                 + "if(rejected!==4)throw new Error('OwnerData status/read/write/exists did not all reject missing lock token');"
                 + "const lock=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
-                + "const held=await lock.acquireLock();const token=held.token;"
-                + "try{const status=await p.status({lockToken:token});"
+                + "const held=await lock.acquireLock();window.__ownerDataLockToken=held.token;"
+                + "const status=await p.status({lockToken:held.token});"
                 + "if(status.integrationEnabled!==false)throw new Error('OwnerData status unexpectedly enabled integration');"
-                + "const w=await p.writeEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "',data:" + JSONObject.quote(payload) + "});"
+                + "const w=await p.writeEncrypted({lockToken:held.token,fileType:'journal',fileId:'" + fileId + "',data:" + JSONObject.quote(payload) + "});"
                 + "if(!w.ok)throw new Error('encrypted OwnerData write failed');"
-                + "const e=await p.existsEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
+                + "const e=await p.existsEncrypted({lockToken:held.token,fileType:'journal',fileId:'" + fileId + "'});"
                 + "if(!e.exists)throw new Error('encrypted OwnerData file not found');"
+                + "window.__migrationLockResult='OWNER_DATA_WRITTEN_LOCK_RETAINED';"
+                + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
+            assertEquals("OWNER_DATA_WRITTEN_LOCK_RETAINED",
+                awaitResult(instrumentation, webView, 45));
+
+            String token = (String) evaluate(instrumentation, webView, "window.__ownerDataLockToken");
+            java.lang.reflect.Field heldField =
+                MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+            heldField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, DirectoryFlockLockCandidate> held =
+                (java.util.Map<String, DirectoryFlockLockCandidate>) heldField.get(null);
+            DirectoryFlockLockCandidate lock = held.get(token);
+            assertNotNull("native shared lock remains held during simulated interruption", lock);
+
+            String storageName = "journal--" + fileId + ".mke";
+            String backupName = storageName + ".bak";
+            synchronized (lock) {
+                try (PinnedOwnerDataDirectoryCandidate directory =
+                        PinnedOwnerDataDirectoryCandidate.acquire(lock, false)) {
+                    byte[] original = NativeRenameNoReplace.readFileAt(
+                        directory.directoryFd(), storageName, 28 * 1024 * 1024);
+                    String corruptTemp = storageName + ".interrupted-" + UUID.randomUUID().toString().replace("-", "");
+                    try {
+                        int[] backupStatus = NativeRenameNoReplace.createAndSyncTracked(
+                            directory.directoryFd(), backupName, original);
+                        assertNotNull("durable backup creation returned status", backupStatus);
+                        assertEquals("backup file fsync succeeded", 0, backupStatus[0]);
+                        assertEquals("backup file close succeeded", 0, backupStatus[1]);
+                        assertEquals("backup file was created", 1, backupStatus[2]);
+                        assertEquals("backup directory fsync succeeded", 0,
+                            NativeRenameNoReplace.syncDirectory(directory.directoryFd()));
+
+                        byte[] corrupt = "{\"interrupted\":true}".getBytes(StandardCharsets.UTF_8);
+                        int[] corruptStatus = NativeRenameNoReplace.createAndSyncTracked(
+                            directory.directoryFd(), corruptTemp, corrupt);
+                        assertNotNull("interrupted replacement temp returned status", corruptStatus);
+                        assertEquals("replacement temp fsync succeeded", 0, corruptStatus[0]);
+                        assertEquals("replacement temp close succeeded", 0, corruptStatus[1]);
+                        assertEquals("replacement temp was created", 1, corruptStatus[2]);
+                        assertEquals("simulated interrupted replacement rename succeeded", 0,
+                            NativeRenameNoReplace.renameAtReplace(directory.directoryFd(), corruptTemp, storageName));
+                        assertEquals("interrupted replacement directory fsync succeeded", 0,
+                            NativeRenameNoReplace.syncDirectory(directory.directoryFd()));
+                        java.util.Arrays.fill(corrupt, (byte) 0);
+                    } finally {
+                        java.util.Arrays.fill(original, (byte) 0);
+                    }
+                }
+            }
+
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            evaluate(instrumentation, webView,
+                "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriOwnerData;"
+                + "const token=window.__ownerDataLockToken;"
                 + "const r=await p.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
-                + "if(r.data!==" + JSONObject.quote(payload) + ")throw new Error('encrypted OwnerData read-back mismatch');"
-                + "}finally{await lock.releaseLock({token});}"
+                + "if(r.data!==" + JSONObject.quote(payload) + ")throw new Error('Capacitor read did not recover and decrypt the previous generation');"
+                + "const e=await p.existsEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
+                + "if(!e.exists)throw new Error('recovered OwnerData file is not present');"
+                + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token});"
                 + "let staleRejected=false;try{await p.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});}"
                 + "catch(e){staleRejected=e.code==='LOCK_REQUIRED';}"
                 + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
-                + "window.__migrationLockResult='OWNER_DATA_STATUS_READ_WRITE_EXISTS_REQUIRE_SHARED_FLOCK_PASS';"
+                + "window.__migrationLockResult='OWNER_DATA_CAPACITOR_BAK_RECOVERY_PASS';"
                 + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
-            assertEquals("OWNER_DATA_STATUS_READ_WRITE_EXISTS_REQUIRE_SHARED_FLOCK_PASS",
+            assertEquals("OWNER_DATA_CAPACITOR_BAK_RECOVERY_PASS",
                 awaitResult(instrumentation, webView, 45));
+
+            synchronized (lock) {
+                try (PinnedOwnerDataDirectoryCandidate directory =
+                        PinnedOwnerDataDirectoryCandidate.acquire(lock, false)) {
+                    String[] names = NativeRenameNoReplace.listDirectory(directory.directoryFd());
+                    assertNotNull("OwnerData directory listing is available after recovery", names);
+                    assertTrue("recovery removed the consumed .bak file",
+                        !java.util.Arrays.asList(names).contains(backupName));
+                    byte[] recovered = NativeRenameNoReplace.readFileAt(
+                        directory.directoryFd(), storageName, 28 * 1024 * 1024);
+                    try {
+                        // The plugin's successful decrypt/read above proves the recovered envelope
+                        // is authentic; this check confirms the stored file is non-empty.
+                        assertTrue("recovered encrypted envelope is non-empty", recovered.length > 0);
+                    } finally {
+                        java.util.Arrays.fill(recovered, (byte) 0);
+                    }
+                }
+            }
         } finally {
             MukhbiriOwnerSession.lock();
             instrumentation.runOnMainSync(launched::finish);

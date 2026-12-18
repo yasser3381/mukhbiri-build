@@ -178,6 +178,33 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeRenameNoReplace(
 
 
 JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeRenameAtReplace(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring source_value, jstring target_value) {
+    (void) clazz;
+    if (source_value == NULL || target_value == NULL) return EINVAL;
+    const char *source = (*env)->GetStringUTFChars(env, source_value, NULL);
+    if (source == NULL) return ENOMEM;
+    const char *target = (*env)->GetStringUTFChars(env, target_value, NULL);
+    if (target == NULL) {
+        (*env)->ReleaseStringUTFChars(env, source_value, source);
+        return ENOMEM;
+    }
+    int error_number = 0;
+    if (!valid_component(source) || !valid_component(target)) {
+        error_number = EINVAL;
+    } else {
+        int result;
+        do { result = renameat(dirfd, source, dirfd, target); }
+        while (result < 0 && errno == EINTR);
+        if (result < 0) error_number = errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, target_value, target);
+    (*env)->ReleaseStringUTFChars(env, source_value, source);
+    return error_number;
+}
+
+
+JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeLinkAt(
         JNIEnv *env, jclass clazz, jint dirfd, jstring source_value, jstring target_value) {
     (void) clazz;

@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import android.system.Os;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Test;
@@ -78,7 +77,7 @@ public final class MigrationBackupStorageTest {
             assertTrue("lstat must still identify the dangling symlink",
                 MukhbiriMigrationBackupPlugin.isSymbolicLink(target));
         } finally {
-            Os.unlink(target.getAbsolutePath());
+            target.delete();
             removeTree(dir);
         }
     }

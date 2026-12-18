@@ -4636,3 +4636,21 @@
 - commit المواصفة: 2303b049706850944f996807131da37f8cf75f83.
 - لا تغييرات على private source، ولا اختبارات جديدة أو مكررة، ولا migration أو تفعيل integrationEnabled أو merge أو release.
 - الخطوة التالية هي مراجعة المواصفة بنداً بنداً مقابل واجهات المصدر الحالي وتحديد قائمة تغييرات صغيرة مرتبة بحسب الاعتماديات؛ لا يبدأ نقل كود إلى private source ضمن هذه المرحلة دون موافقة صريحة منفصلة.
+
+
+## Section 311 — خريطة تنفيذ مستخرجة من المصدر الفعلي (18 ديسمبر 2026)
+
+- أُعيد فحص Android وWindows وطبقة persistence عند private HEAD \`26f05499fe51442a06b8baf4178504dadbd80792\`، قراءة فقط. لم يتغير private source.
+- Android:
+  - \`MukhbiriOwnerDataPlugin.java\` ما زال يستخدم \`File/AtomicFile\`، وOwnerData methods تعتمد \`MukhbiriOwnerSession.touch()\` ولا تقبل lock token.
+  - \`MukhbiriMigrationBackupPlugin.java\` مستقل ومشفّر، لكن النشر ما زال \`Os.link(path,path)\` مع pathname operations، وstatus يعيد \`integrationEnabled=false\`.
+  - \`android-bridge.js\` يمرر OwnerData read/write/exists دون lock token، ويهيئ persistence عبر \`ensureReady()\` فقط. إضافة lock للترحيل وحده لا تكفي لأن journal adapter نفسه يستخدم هذه العمليات.
+- Windows:
+  - \`desktop-windows/main.js\` يمرر backup adapter إلى persistence، وIPC الحالي يعرّض data save/load فقط.
+  - \`desktop-windows/preload.js\` لا يعرّف migration preview/confirm/commit.
+  - \`daily-report-migration-backup-store.js\` يملك مسار نشر backup منفصلاً عبر MoveFileExW write-through وread-back، لكنه ليس OS lock ولا transaction لبيانات الجورنال.
+- Persistence:
+  - \`lan-sync-v2-persistence.js\` يملك migration method واحدة one-phase (load → adapt → ensureVerified backup → coordinator.save)، ويعتمد Promise queue محلية لكل instance؛ لا يوجد lock مشترك أو إعادة قراءة live source بعد backup وقبل commit.
+  - \`daily-report-migration.js\` يحتوي preview pure، لكن لا يوجد ربط له بـsource fingerprint/generation أو confirm/commit في واجهة التطبيق.
+- أضيفت هذه الخريطة وترتيب التنفيذ والبوابة الحالية إلى [مواصفة القفل والترحيل](https://github.com/yasser3381/mukhbiri-build/blob/validation/daily-report-ledger-2026-12-11/DAILY-REPORT-MIGRATION-LOCK-AND-COMMIT-DESIGN-2026-12-18-AR.md)، commit: \`0928d21e6bb99fa87135e4cb404291372a2f7ca6\`.
+- القرار: لا يوجد Android أو Windows مؤهل لتفعيل الترحيل الآن. الأولوية ليست اختبارات أخرى؛ بل تنفيذ lock provider على كل نظام وربطه بجميع مسارات OwnerData/load/save/conflict/restore، ثم فصل preview عن commit وإعادة التحقق من generation. لم تُجرَ تغييرات مصدرية أو اختبارات جديدة في هذه الخطوة.

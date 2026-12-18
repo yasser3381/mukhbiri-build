@@ -216,10 +216,13 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
 
     private void runWithSharedLock(PluginCall call, LockedOperation operation) {
         if (!requireSession(call)) return;
+        String lockToken = call.getString("lockToken");
         DirectoryFlockLockCandidate lock =
-            MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
+            MukhbiriMigrationBackupLockPlugin.requireLock(lockToken);
         if (lock == null) {
-            call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", "LOCK_REQUIRED");
+            String reason = (lockToken == null || lockToken.isEmpty())
+                ? "LOCK_TOKEN_MISSING" : "LOCK_TOKEN_NOT_ACTIVE";
+            call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", reason);
             return;
         }
         synchronized (lock) {

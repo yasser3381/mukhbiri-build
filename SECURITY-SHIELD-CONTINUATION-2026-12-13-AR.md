@@ -4413,3 +4413,26 @@
 - يلزم استكمال اختبارات حقن فشل fsync/close، crash points بين كل عمليتين، وعمليتين مستقلتين متنافستين، ثم تدقيق حالات الملف الهدف/النسخة الاحتياطية عند الفشل قبل اعتبار البروتوكول صالحاً للنقل.
 - لا تغيير للمصدر الخاص: branch الخاص ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`. المراجعة تؤكد أن plugin الخاص ما زال `integrationEnabled=false`، ويستخدم `AtomicFile`/مسارات `File`، ولا يحتوي bridge على lockProvider/lockToken.
 - لا تفعيل للتكامل أو migration، ولا دمج أو إصدار. كل التغييرات في harness العام فقط.
+
+
+## Section 299 — فشل hard-link على Android API 24 وقرار إيقاف المرشح (18 ديسمبر 2026)
+
+### 299.1 نتيجة التشغيل الفعلية
+- اكتمل [Android Run 50189274041](https://github.com/yasser3381/mukhbiri-build/actions/runs/50189274041) بحالة `failure` في job `private-source-parity`.
+- خطوات staging لوحدات persistence والتحقق من snapshots وتجميع Debug/Release وفحوص عزل native fault hooks واختبارات bridge والقفل وكتابة حزم النسخ الاحتياطي السابقة انتهت بنجاح.
+- فشلت خطوة `Verify descriptor-relative OwnerData replacement and rollback on Android API 24`: بدأ 3 اختبارات، وفشل اختبارا `readRollsBackInterruptedReplacementWhenBackupRemains` و`createsAndReplacesFileWithVerifiedBytes` بسبب `linkat` الذي أعاد `errno=13` عند نشر الملف. الاختبار الثالث لم يظهر فشله في السجل.
+- خطوة API35 وما بعدها تخطتها GitHub Actions بسبب فشل خطوة API24 السابقة؛ لذلك لا توجد نتيجة API35 لهذا المرشح في هذا التشغيل.
+- لا يصح وصف هذا بأنه فشل عام في Android build أو في اختبارات bridge السابقة؛ نقطة الفشل المحددة هي اعتماد بروتوكول OwnerData على hard links في API24.
+
+### 299.2 القرار الفني
+- أوقف اعتماد `linkAt`/hard-link في هذا المرشح، ولا تعاود تشغيل commit نفسه أو تعتبره قابلاً للنقل.
+- لا نستنتج من محاكي API24 وحده أن كل أجهزة Android أو كل أنظمة الملفات سترفض hard links؛ لكن فشل العملية المطلوبة في الحد الأدنى المدعوم يكفي لرفض هذا البروتوكول بصيغته الحالية.
+- البديل الذي يستحق التصميم هو بروتوكول backup قائم على نسخ المحتوى إلى ملف مرحلي حصري، ثم fsync للملف، ونشر/تثبيت حالة النسخة الاحتياطية بعقد crash-recovery واضح قبل نقل الاسم الحالي. يجب ألا يصبح ملف backup جزئي مرجعاً للاستعادة بعد انقطاع الكتابة.
+- يجب تحديد سياسة التزامن صراحة: أي استخدام لـ `renameat` أو فحص الاسم ثم إعادة تسميته يعتمد على تعاون كل الكتّاب الذين يملكون الوصول إلى المجلد؛ لا يجوز ادعاء no-replace أو fencing ضد كاتب غير متعاون دون primitive مثبتة.
+- قبل كتابة المرشح البديل، صمم جدول حالات crash لكل خطوة، بما فيها ملف backup غير مكتمل، وفشل fsync/close، ووجود الهدف والنسخة معاً، واستعادة الجيل القديم، ثم أضف fault-injection tests. لا تستخدم hard-link fallback صامتاً.
+
+### 299.3 حالة المستودعات وحدود العمل
+- private source بقي دون تغيير عند `26f05499fe51442a06b8baf4178504dadbd80792`.
+- public validation branch بقي عند `e287e2e0fde75cb25e24e4ede28e1b850918fbf1` أثناء توثيق هذه النتيجة.
+- لم يتغير `integrationEnabled=false`، ولم يُوصل مرشح OwnerData إلى plugin، ولم يحدث migration أو دمج أو إصدار.
+- هذا التشغيل لا يثبت جاهزية التحديث؛ إنه يكشف عائقاً حقيقياً في مرشح الاستبدال ويمنع نقله قبل تصميم واختبار بديل.

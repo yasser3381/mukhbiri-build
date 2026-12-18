@@ -35,6 +35,7 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupDirectoryFlockTest.java"
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupStorageTest.java"
       - "validation/android-migration-backup-source-parity/verify-source-parity.sh"
       - "validation/android-migration-backup-source-parity/app/build.gradle"
       - "validation/android-migration-backup-source-parity/build.gradle"
@@ -349,3 +350,13 @@ jobs:
           emulator-boot-timeout: 1800
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && { set +e; gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:connectedDebugAndroidTest; test_status=$?; adb logcat -d -s MigrationBackupParity:I; exit "$test_status"; }
+
+      - name: Run exact private backup publisher storage tests on Android API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupStorageTest' :app:connectedDebugAndroidTest

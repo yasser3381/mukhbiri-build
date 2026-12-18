@@ -7,11 +7,13 @@ auth="source-snapshots/MukhbiriOwnerAuthPlugin.java.snapshot"
 identity="source-snapshots/MukhbiriOwnerIdentityPlugin.java.snapshot"
 
 actual_plugin="$(git hash-object "$plugin")"
+app_plugin="app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
+actual_app_plugin="$(git hash-object "$app_plugin")"
 actual_session="$(git hash-object "$session")"
 actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
-expected_plugin="bec2ff14de2f1e9b45d3ba1e60b174f94743c683"
+expected_plugin="566e27a2920c82e01b627f33b176be5f343e1603"
 expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
@@ -27,6 +29,10 @@ actual_bootstrap="$(git hash-object "$bootstrap")"
 
 if [[ "$actual_plugin" != "$expected_plugin" ]]; then
   echo "Private plugin source snapshot mismatch: $actual_plugin" >&2
+  exit 1
+fi
+if [[ "$actual_app_plugin" != "$expected_plugin" ]]; then
+  echo "Compiled Android plugin source differs from the pinned private source snapshot: $actual_app_plugin" >&2
   exit 1
 fi
 if [[ "$actual_session" != "$expected_session" ]]; then
@@ -58,4 +64,4 @@ if [[ "$actual_bootstrap" != "$expected_bootstrap" ]]; then
   exit 1
 fi
 
-echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap bridge=$actual_bridge recovery=$actual_recovery owner_auth=$actual_auth owner_identity=$actual_identity
+echo "SOURCE_SNAPSHOT_PASS plugin=$actual_plugin app_plugin=$actual_app_plugin owner_session=$actual_session" bootstrap=$actual_bootstrap bridge=$actual_bridge recovery=$actual_recovery owner_auth=$actual_auth owner_identity=$actual_identity

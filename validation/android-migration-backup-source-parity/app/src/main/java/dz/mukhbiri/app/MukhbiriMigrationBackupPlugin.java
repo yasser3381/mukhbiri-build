@@ -5,6 +5,14 @@ import android.security.keystore.KeyProperties;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.util.AtomicFile;
+import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.util.HashMap;
+import java.util.Map;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -16,6 +24,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyStore;
@@ -26,6 +35,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.UUID;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -48,174 +58,262 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private static final int MAX_PLAIN_BYTES = 27 * 1024 * 1024;
     private static final int MAX_STORED_BYTES = MAX_PLAIN_BYTES + 1024;
     private static final byte[] MAGIC = "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
+    private static final String LOCK_FILE = "daily-report-migration.lock";
+    private static final String FENCE_FILE = "daily-report-migration.fence";
+    private final Map<String, MigrationLockHandle> migrationLocks = new HashMap<>();
+    private static final class MigrationLockHandle {
+        final RandomAccessFile file; final FileChannel channel; final FileLock lock;
+        MigrationLockHandle(RandomAccessFile f, FileChannel c, FileLock l) { file=f; channel=c; lock=l; }
+        void close() throws Exception {
+            Exception failure = null;
+            try { if (lock.isValid()) lock.release(); } catch (Exception e) { failure=e; }
+            try { channel.close(); } catch (Exception e) { if (failure==null) failure=e; else failure.addSuppressed(e); }
+            try { file.close(); } catch (Exception e) { if (failure==null) failure=e; else failure.addSuppressed(e); }
+            if (failure != null) throw failure;
+        }
+    }
+
+    @PluginMethod
+    public synchronized void acquireLock(PluginCall call) {
+        if (!requireOwner(call)) return;
+        RandomAccessFile file = null;
+        try {
+            File dir = backupDirectory();
+            File lockFile = new File(dir, LOCK_FILE);
+            if (isSymbolicLink(lockFile)) throw new IllegalStateException("unsafe lock path");
+            file = new RandomAccessFile(lockFile, "rw");
+            FileChannel channel = file.getChannel();
+            FileLock lock;
+            try { lock = channel.tryLock(); } catch (OverlappingFileLockException busy) { lock = null; }
+            if (lock == null) {
+                channel.close(); file.close();
+                call.reject("هناك عملية ترحيل أخرى قيد التنفيذ؛ لم تتغير البيانات.");
+                return;
+            }
+            String token = UUID.randomUUID().toString().replace("-", "");
+            migrationLocks.put(token, new MigrationLockHandle(file, channel, lock));
+            JSObject out = new JSObject(); out.put("ok", true); out.put("token", token); call.resolve(out);
+        } catch (Exception error) {
+            if (file != null) try { file.close(); } catch (Exception ignored) {}
+            call.reject("تعذّر الحصول على قفل ترحيل حصري؛ لم تتغير البيانات.");
+        }
+    }
+
+    @PluginMethod
+    public synchronized void assertLock(PluginCall call) {
+        if (!requireOwner(call)) return;
+        try { requireMigrationLock(call.getString("token")); JSObject out = new JSObject(); out.put("ok", true); call.resolve(out); }
+        catch (Exception error) { call.reject("فُقد قفل الترحيل أو انتهت صلاحيته؛ أُوقفت العملية."); }
+    }
+
+    @PluginMethod
+    public synchronized void releaseLock(PluginCall call) {
+        // Releasing a process-owned lock is cleanup, not data access. Permit it
+        // after OWNER session expiry so an aborted migration cannot strand the lock.
+        String token = call.getString("token");
+        MigrationLockHandle handle = migrationLocks.get(token);
+        if (handle == null) { call.reject("قفل الترحيل غير معروف أو أُغلق مسبقاً."); return; }
+        try {
+            handle.close();
+            migrationLocks.remove(token, handle);
+            JSObject out = new JSObject(); out.put("ok", true); call.resolve(out);
+        } catch (Exception error) {
+            call.reject("تعذّر تأكيد تحرير قفل الترحيل.");
+        }
+    }
+
+    @PluginMethod
+    public synchronized void reserveFence(PluginCall call) {
+        if (!requireOwner(call)) return;
+        try {
+            String token = call.getString("token");
+            requireMigrationLock(token);
+            File fenceFile = new File(backupDirectory(), FENCE_FILE);
+            if (isSymbolicLink(fenceFile)) throw new IllegalStateException("unsafe fence path");
+            AtomicFile atomic = new AtomicFile(fenceFile);
+            long current = 0;
+            try (FileInputStream input = atomic.openRead(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[64]; int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (bytes.size() + count > 32) throw new IllegalStateException("fence too large");
+                    bytes.write(buffer, 0, count);
+                }
+                String value = new String(bytes.toByteArray(), StandardCharsets.US_ASCII);
+                if (!value.matches("0|[1-9][0-9]*")) throw new IllegalStateException("fence corrupt");
+                current = Long.parseLong(value);
+            } catch (java.io.FileNotFoundException missing) { current = 0; }
+            if (current >= 9007199254740991L) throw new IllegalStateException("fence exhausted");
+            long next = current + 1;
+            FileOutputStream output = null;
+            try {
+                output = atomic.startWrite();
+                output.write(Long.toString(next).getBytes(StandardCharsets.US_ASCII));
+                atomic.finishWrite(output); output = null;
+            } catch (Exception error) { if (output != null) atomic.failWrite(output); throw error; }
+            int directoryFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+            if (directoryFd < 0) throw new IllegalStateException("open migration fence directory errno=" + (-directoryFd));
+            int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
+            int directoryCloseError = NoReplacePublicationProbe.closeDirectory(directoryFd);
+            Exception directoryFailure = null;
+            if (directorySyncError != 0) directoryFailure = new IllegalStateException("migration fence directory fsync errno=" + directorySyncError);
+            if (directoryCloseError != 0) {
+                Exception closeFailure = new IllegalStateException("migration fence directory close errno=" + directoryCloseError);
+                if (directoryFailure == null) directoryFailure = closeFailure;
+                else directoryFailure.addSuppressed(closeFailure);
+            }
+            if (directoryFailure != null) throw directoryFailure;
+            requireMigrationLock(token);
+            byte[] checkBytes = readAll(atomic.openRead());
+            String check = new String(checkBytes, StandardCharsets.US_ASCII);
+            if (!Long.toString(next).equals(check)) throw new IllegalStateException("fence readback mismatch");
+            JSObject out = new JSObject(); out.put("ok", true); out.put("fence", next); call.resolve(out);
+        } catch (Exception error) { call.reject("تعذّر حجز رقم fencing دائم؛ أُوقفت عملية الترحيل."); }
+    }
+
+    private MigrationLockHandle requireMigrationLock(String token) throws Exception {
+        if (token == null || !token.matches("[a-f0-9]{32}")) throw new IllegalStateException("invalid lock token");
+        MigrationLockHandle handle = migrationLocks.get(token);
+        if (handle == null || !handle.lock.isValid() || !handle.channel.isOpen()) throw new IllegalStateException("lock stale");
+        return handle;
+    }
+
+    private static byte[] readAll(FileInputStream input) throws Exception {
+        try (FileInputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[64]; int count;
+            while ((count = in.read(buffer)) != -1) {
+                if (out.size() + count > 32) throw new IllegalStateException("fence too large");
+                out.write(buffer, 0, count);
+            }
+            return out.toByteArray();
+        }
+    }
 
     @PluginMethod
     public synchronized void status(PluginCall call) {
         if (!requireOwner(call)) return;
-        DirectoryFlockLockCandidate operationLock =
-                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
-        if (operationLock == null) {
-            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
-            return;
-        }
-        synchronized (operationLock) {
-            try {
-                operationLock.assertCurrent();
-                File dir = backupDirectory();
-                KeyStore store = keyStore();
-                boolean hasKey = store.containsAlias(KEY_ALIAS);
-                SecretKey key = null;
-                boolean keyUsable = false;
-                if (hasKey) {
-                    try { key = getExistingKey(); keyUsable = true; }
-                    catch (Exception ignored) { keyUsable = false; }
-                }
-                BackupArtifactStatusClassifier.State state =
-                    BackupArtifactStatusClassifier.classifyPinnedDirectoryFd(
-                        operationLock.directoryFd(), keyUsable, key);
-                operationLock.assertCurrent();
-                JSObject out = new JSObject();
-                out.put("state", state.name());
-                out.put("hasKey", hasKey);
-                out.put("keyUsable", keyUsable);
-                out.put("integrationEnabled", false);
-                call.resolve(out);
-            } catch (Exception error) {
-                call.reject("تعذّر التحقق من حالة نسخة الترحيل الاحتياطية؛ تتطلب الحالة فحص الاستعادة.");
+        try {
+            File dir = backupDirectory();
+            boolean files = containsBackupFiles(dir);
+            KeyStore store = keyStore();
+            boolean hasKey = store.containsAlias(KEY_ALIAS);
+            boolean keyUsable = false;
+            if (hasKey) {
+                try { getExistingKey(); keyUsable = true; } catch (Exception ignored) { keyUsable = false; }
             }
+            JSObject out = new JSObject();
+            out.put("state", files && !keyUsable ? "RECOVERY_REQUIRED" : (files ? "BACKUPS_PRESENT" : "EMPTY"));
+            out.put("hasKey", hasKey);
+            out.put("keyUsable", keyUsable);
+            out.put("integrationEnabled", false);
+            call.resolve(out);
+        } catch (Exception error) {
+            call.reject("تعذّر التحقق من حالة نسخة الترحيل الاحتياطية.");
         }
     }
+
     @PluginMethod
     public synchronized void write(PluginCall call) {
         if (!requireOwner(call)) return;
-        DirectoryFlockLockCandidate operationLock =
-                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
-        if (operationLock == null) {
-            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
+        try { requireMigrationLock(call.getString("lockToken")); } catch (Exception error) { call.reject("قفل الترحيل غير صالح؛ لم تُكتب النسخة الاحتياطية."); return; }
+        String text = call.getString("data");
+        if (text == null) {
+            call.reject("محتوى النسخة الاحتياطية غير صالح.");
             return;
         }
-        synchronized (operationLock) {
-            String text = call.getString("data");
-            if (text == null) {
-                call.reject("محتوى النسخة الاحتياطية غير صالح.");
-                return;
-            }
-            byte[] plain = text.getBytes(StandardCharsets.UTF_8);
-            byte[] stored = null;
-            byte[] expectedSourceSnapshot = null;
+        byte[] plain = text.getBytes(StandardCharsets.UTF_8);
+        byte[] stored = null;
+        byte[] readBack = null;
+        byte[] verifiedPlain = null;
+        try {
+            JSONObject envelope = validateEnvelope(text, null);
+            String operationId = envelope.getString("operationId");
+            if (plain.length > MAX_PLAIN_BYTES) throw new IllegalArgumentException("backup too large");
+            File dir = backupDirectory();
+            SecretKey key = getOrCreateKey(dir);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] iv = cipher.getIV();
+            if (iv == null || iv.length != IV_BYTES) throw new IllegalStateException("invalid AES-GCM IV");
+            cipher.updateAAD(aad(operationId));
+            byte[] ciphertext = cipher.doFinal(plain);
             try {
-                operationLock.assertCurrent();
-                JSONObject envelope = validateEnvelope(text, null);
-                String operationId = envelope.getString("operationId");
-                if (plain.length > MAX_PLAIN_BYTES) throw new IllegalArgumentException("backup too large");
-                File dir = backupDirectory();
-                SecretKey key = getOrCreateKey(dir, operationLock);
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.ENCRYPT_MODE, key);
-                byte[] iv = cipher.getIV();
-                if (iv == null || iv.length != IV_BYTES) throw new IllegalStateException("invalid AES-GCM IV");
-                cipher.updateAAD(aad(operationId));
-                byte[] ciphertext = cipher.doFinal(plain);
-                try {
-                    stored = encodeStored(operationId, iv, ciphertext);
-                } finally {
-                    Arrays.fill(ciphertext, (byte) 0);
-                }
-                expectedSourceSnapshot = envelope.getString("sourceText").getBytes(StandardCharsets.UTF_8);
-                String bundleName = ExclusiveDirectoryBundleWriterCandidate.writeVerified(
-                    operationLock, operationId, stored, expectedSourceSnapshot, key);
-                operationLock.assertCurrent();
-                JSObject out = new JSObject();
-                out.put("ok", true);
-                out.put("operationId", operationId);
-                out.put("bytes", stored.length);
-                out.put("verified", true);
-                out.put("publication", "exclusive-bundle-mkdirat+payload-fsync+complete-marker+directory-fsync+authenticated-read-back");
-                out.put("artifact", bundleName);
-                call.resolve(out);
-            } catch (Exception error) {
-                call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة.");
+                stored = encodeStored(operationId, iv, ciphertext);
             } finally {
-                Arrays.fill(plain, (byte) 0);
-                if (stored != null) Arrays.fill(stored, (byte) 0);
-                if (expectedSourceSnapshot != null) Arrays.fill(expectedSourceSnapshot, (byte) 0);
+                Arrays.fill(ciphertext, (byte) 0);
             }
+            File target = writeExclusiveDurable(dir, operationId, stored);
+            readBack = readStoredFile(target);
+            if (!MessageDigest.isEqual(stored, readBack)) throw new IllegalStateException("stored bytes differ");
+            verifiedPlain = decryptStored(readBack, operationId, key);
+            if (!MessageDigest.isEqual(plain, verifiedPlain)) throw new IllegalStateException("read-back plaintext differs");
+            validateEnvelope(new String(verifiedPlain, StandardCharsets.UTF_8), operationId);
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("operationId", operationId);
+            out.put("bytes", stored.length);
+            out.put("verified", true);
+            out.put("publication", "renameat2-noreplace+file-fsync+directory-fsync+read-back");
+            call.resolve(out);
+        } catch (Exception error) {
+            call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة.");
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+            if (stored != null) Arrays.fill(stored, (byte) 0);
+            if (readBack != null) Arrays.fill(readBack, (byte) 0);
+            if (verifiedPlain != null) Arrays.fill(verifiedPlain, (byte) 0);
         }
     }
+
     @PluginMethod
     public synchronized void read(PluginCall call) {
         if (!requireOwner(call)) return;
-        DirectoryFlockLockCandidate operationLock =
-                MukhbiriMigrationBackupLockPlugin.requireLock(call.getString("lockToken"));
-        if (operationLock == null) {
-            call.reject("يلزم قفل عمليات النسخ والترحيل قبل الوصول إلى النسخة الاحتياطية.", "LOCK_REQUIRED");
+        try { requireMigrationLock(call.getString("lockToken")); } catch (Exception error) { call.reject("قفل الترحيل غير صالح؛ لم تُقرأ النسخة الاحتياطية."); return; }
+        String operationId = call.getString("operationId");
+        if (!validOperationId(operationId)) {
+            call.reject("معرّف عملية النسخ الاحتياطي غير صالح.");
             return;
         }
-        synchronized (operationLock) {
-            String operationId = call.getString("operationId");
-            if (!validOperationId(operationId)) {
-                call.reject("معرّف عملية النسخ الاحتياطي غير صالح.");
+        byte[] stored = null;
+        byte[] plain = null;
+        try {
+            File dir = backupDirectory();
+            File target = new File(dir, fileName(operationId));
+            // lstat before exists(): a dangling symlink must never be mistaken for an absent backup.
+            if (isSymbolicLink(target)) {
+                throw new IllegalStateException("unsafe migration backup symbolic link");
+            }
+            if (!target.exists()) {
+                JSObject missing = new JSObject();
+                missing.put("state", "NOT_FOUND");
+                missing.put("errorCode", "BACKUP_NOT_FOUND");
+                call.reject("لا توجد نسخة ترحيل محفوظة لهذا المعرّف.", "BACKUP_NOT_FOUND", missing);
                 return;
             }
-            byte[] stored = null;
-            byte[] plain = null;
-            try {
-                operationLock.assertCurrent();
-                File dir = backupDirectory();
-                String bundleName = bundleName(operationId);
-                File bundlePath = new File(dir, bundleName);
-                if (isSymbolicLink(bundlePath)) {
-                    throw new IllegalStateException("unsafe migration backup bundle symbolic link");
-                }
-                SecretKey key = getExistingKey();
-                if (bundlePath.exists()) {
-                    // A present bundle is authoritative: corruption must not trigger
-                    // downgrade to a legacy file with the same operation ID.
-                    stored = BackupArtifactBundleReader.readStoredArtifact(
-                        operationLock, bundleName, key);
-                } else {
-                    // Preserve read compatibility for valid pre-bundle .mgbak files.
-                    // Read them relative to the pinned directory descriptor with no-follow
-                    // semantics; never use a pathname-based FileInputStream here.
-                    String legacyName = fileName(operationId);
-                    File legacyPath = new File(dir, legacyName);
-                    if (isSymbolicLink(legacyPath)) {
-                        throw new IllegalStateException("unsafe legacy migration backup symbolic link");
-                    }
-                    if (!legacyPath.exists()) {
-                        JSObject missing = new JSObject();
-                        missing.put("state", "NOT_FOUND");
-                        missing.put("errorCode", "BACKUP_NOT_FOUND");
-                        call.reject("لا توجد نسخة ترحيل محفوظة لهذا المعرّف.", "BACKUP_NOT_FOUND", missing);
-                        return;
-                    }
-                    stored = NativeRenameNoReplace.readFileAt(
-                        operationLock.directoryFd(), legacyName, MAX_STORED_BYTES);
-                    if (!BackupArtifactVerifier.isRestorable(stored, legacyName, key)) {
-                        throw new IllegalStateException("legacy migration backup is not restorable");
-                    }
-                }
-                plain = decryptStored(stored, operationId, key);
-                String text = new String(plain, StandardCharsets.UTF_8);
-                validateEnvelope(text, operationId);
-                operationLock.assertCurrent();
-                JSObject out = new JSObject();
-                out.put("ok", true);
-                out.put("operationId", operationId);
-                out.put("data", text);
-                call.resolve(out);
-            } catch (Exception error) {
-                JSObject out = new JSObject();
-                out.put("state", "RECOVERY_REQUIRED");
-                out.put("errorCode", "BACKUP_READ_OR_KEY_FAILURE");
-                call.reject("تعذّر فك تشفير نسخة الترحيل أو التحقق منها؛ احتُفظ بالحزمة دون تعديل.",
-                    "RECOVERY_REQUIRED", out);
-            } finally {
-                if (stored != null) Arrays.fill(stored, (byte) 0);
-                if (plain != null) Arrays.fill(plain, (byte) 0);
+            if (!target.isFile()) {
+                throw new IllegalStateException("unsafe migration backup target");
             }
+            stored = readStoredFile(target);
+            SecretKey key = getExistingKey();
+            plain = decryptStored(stored, operationId, key);
+            String text = new String(plain, StandardCharsets.UTF_8);
+            validateEnvelope(text, operationId);
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("operationId", operationId);
+            out.put("data", text);
+            call.resolve(out);
+        } catch (Exception error) {
+            JSObject out = new JSObject();
+            out.put("state", "RECOVERY_REQUIRED");
+            out.put("errorCode", "BACKUP_READ_OR_KEY_FAILURE");
+            call.reject("تعذّر فك تشفير نسخة الترحيل أو التحقق منها؛ احتُفظ بالملف دون تعديل.",
+                "RECOVERY_REQUIRED", out);
+        } finally {
+            if (stored != null) Arrays.fill(stored, (byte) 0);
+            if (plain != null) Arrays.fill(plain, (byte) 0);
         }
     }
+
     private boolean requireOwner(PluginCall call) {
         if (!MukhbiriOwnerSession.touch()) {
             call.reject("يلزم تسجيل دخول المالك المحلي قبل استخدام نسخة الترحيل الاحتياطية.");
@@ -237,14 +335,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return store;
     }
 
-    private synchronized SecretKey getOrCreateKey(File dir, DirectoryFlockLockCandidate operationLock) throws Exception {
+    private synchronized SecretKey getOrCreateKey(File dir) throws Exception {
         KeyStore store = keyStore();
         if (store.containsAlias(KEY_ALIAS)) {
             Key key = store.getKey(KEY_ALIAS, null);
             if (!(key instanceof SecretKey)) throw new IllegalStateException("invalid migration backup key");
             return (SecretKey) key;
         }
-        if (containsBackupFiles(operationLock)) {
+        if (containsBackupFiles(dir)) {
             throw new IllegalStateException("RECOVERY_REQUIRED: backup files exist but the Keystore key is missing");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
@@ -348,18 +446,124 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
-    private static boolean containsBackupFiles(DirectoryFlockLockCandidate operationLock) throws Exception {
-        if (operationLock == null) throw new IllegalArgumentException("backup directory lock is required");
-        operationLock.assertCurrent();
-        String[] names = NativeRenameNoReplace.listDirectory(operationLock.directoryFd());
-        if (names == null) throw new IllegalStateException("backup directory enumeration unavailable");
-        for (String name : names) {
-            if (name.endsWith(".bundle") || name.endsWith(".tmp") || name.endsWith(".mgbak")) {
-                operationLock.assertCurrent();
-                return true;
+    static File writeExclusiveDurable(File dir, String operationId, byte[] bytes) throws Exception {
+        if (!validOperationId(operationId) || bytes == null || bytes.length < 1 || bytes.length > MAX_STORED_BYTES) {
+            throw new IllegalArgumentException("invalid exclusive backup write");
+        }
+        if (isSymbolicLink(dir) || !dir.isDirectory()) throw new IllegalStateException("unsafe backup directory");
+
+        String targetName = fileName(operationId);
+        String temporaryName = "." + targetName + "." + UUID.randomUUID() + ".tmp";
+        File target = new File(dir, targetName);
+        int directoryFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
+        if (directoryFd < 0) throw new java.io.IOException("open backup directory errno=" + (-directoryFd));
+
+        boolean temporaryMayExist = false;
+        boolean published = false;
+        boolean readBackVerified = false;
+        Exception primaryError = null;
+        try {
+            int createResult = NoReplacePublicationProbe.createAndSyncTracked(directoryFd, temporaryName, bytes);
+            if (createResult != 0) {
+                temporaryMayExist = createResult > 0;
+                throw new java.io.IOException("create/write/fsync backup temp errno=" + Math.abs(createResult));
+            }
+            temporaryMayExist = true;
+
+            int publishError = NoReplacePublicationProbe.renameNoReplace(directoryFd, temporaryName, targetName);
+            if (publishError != 0) {
+                throw new java.io.IOException("renameat2(RENAME_NOREPLACE) failed errno=" + publishError);
+            }
+            published = true;
+            temporaryMayExist = false;
+
+            int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
+            if (directorySyncError != 0) {
+                throw new java.io.IOException("directory fsync after backup publish errno=" + directorySyncError);
+            }
+
+            byte[] readBack = NoReplacePublicationProbe.readFileAt(directoryFd, targetName, MAX_STORED_BYTES);
+            try {
+                if (!MessageDigest.isEqual(bytes, readBack)) {
+                    throw new java.io.IOException("native backup read-back mismatch");
+                }
+                readBackVerified = true;
+            } finally {
+                Arrays.fill(readBack, (byte) 0);
+            }
+            return target;
+        } catch (Exception error) {
+            primaryError = error;
+            if (published) {
+                throw new PublishedButUnconfirmedException(target, error);
+            }
+            if (temporaryMayExist) {
+                int unlinkError = NoReplacePublicationProbe.unlinkAt(directoryFd, temporaryName);
+                if (unlinkError != 0 && unlinkError != OsConstants.ENOENT) {
+                    error.addSuppressed(new java.io.IOException("temporary backup cleanup errno=" + unlinkError));
+                } else {
+                    int cleanupSyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
+                    if (cleanupSyncError != 0) {
+                        error.addSuppressed(new java.io.IOException("directory fsync after temp cleanup errno=" + cleanupSyncError));
+                    }
+                }
+            }
+            throw error;
+        } finally {
+            int closeError = NoReplacePublicationProbe.closeDirectory(directoryFd);
+            if (closeError != 0) {
+                java.io.IOException closeFailure = new java.io.IOException("close backup directory descriptor errno=" + closeError);
+                if (primaryError != null) primaryError.addSuppressed(closeFailure);
+                else if (published && readBackVerified) {
+                    throw new PublishedAndVerifiedCloseFailureException(target, closeFailure);
+                } else {
+                    throw closeFailure;
+                }
             }
         }
-        operationLock.assertCurrent();
+    }
+
+    private static final class PublishedButUnconfirmedException extends java.io.IOException {
+        PublishedButUnconfirmedException(File target, Exception cause) {
+            super("backup was published but durable verification was not confirmed: " + cause.getMessage());
+            initCause(cause);
+        }
+    }
+
+    private static final class PublishedAndVerifiedCloseFailureException extends java.io.IOException {
+        PublishedAndVerifiedCloseFailureException(File target, Exception cause) {
+            super("backup was published and read-back verified, but directory close failed: " + cause.getMessage());
+            initCause(cause);
+        }
+    }
+
+    private static byte[] readStoredFile(File file) throws Exception {
+        if (isSymbolicLink(file) || !file.isFile() || file.length() < MAGIC.length + 1 + 16 + IV_BYTES + 16
+            || file.length() > MAX_STORED_BYTES) throw new IllegalArgumentException("invalid migration backup file");
+        FileInputStream input = new FileInputStream(file);
+        ByteArrayOutputStream output = new ByteArrayOutputStream((int) file.length());
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        try {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_STORED_BYTES) throw new IllegalArgumentException("migration backup too large");
+                output.write(buffer, 0, count);
+            }
+        } finally {
+            input.close();
+            Arrays.fill(buffer, (byte) 0);
+        }
+        return output.toByteArray();
+    }
+
+    private static boolean containsBackupFiles(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File file : files) {
+            if (file.isFile() && (file.getName().endsWith(".mgbak") || file.getName().endsWith(".tmp"))) return true;
+        }
         return false;
     }
 
@@ -389,10 +593,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
     private static String fileName(String operationId) {
         return "daily-report-migration-" + operationId + ".mgbak";
-    }
-
-    private static String bundleName(String operationId) {
-        return "daily-report-migration-" + operationId + ".bundle";
     }
 
     private static byte[] aad(String operationId) {

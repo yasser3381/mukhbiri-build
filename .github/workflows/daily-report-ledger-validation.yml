@@ -63,7 +63,7 @@ jobs:
         run: node --check validation/daily-report-ledger/android-bridge.js
       - name: Check Windows atomic text storage candidate syntax
         run: node --check validation/daily-report-ledger/desktop-windows/windows-atomic-text-storage-candidate.js
-      - name: Check transaction modules
+      - name: Check transaction modules and browser WebCrypto runtime
         shell: bash
         working-directory: validation/daily-report-ledger
         run: |

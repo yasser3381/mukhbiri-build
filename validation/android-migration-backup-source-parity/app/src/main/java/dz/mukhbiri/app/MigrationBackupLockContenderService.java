@@ -19,9 +19,12 @@ public final class MigrationBackupLockContenderService extends Service {
     static final int ACQUIRE = 1;
     static final int RELEASE = 2;
     static final int ACQUIRE_AND_DIE = 3;
+    static final int ACQUIRE_AND_WRITE = 4;
     static final int ACQUIRED_BEFORE_PROCESS_DEATH = 103;
     static final int ACQUIRED = 101;
     static final int RELEASED = 102;
+    static final int WRITE_COMPLETE = 104;
+    static final String PAYLOAD = "payload";
     static final String DIRECTORY = "directory";
     static final String PID = "pid";
     static final String ERROR = "error";
@@ -48,6 +51,17 @@ public final class MigrationBackupLockContenderService extends Service {
                 if (path == null) throw new IOException("directory path missing");
                 held = DirectoryFlockLockCandidate.acquire(new File(path));
                 send(reply, ACQUIRED, null);
+            } else if (message.what == ACQUIRE_AND_WRITE) {
+                if (held != null) throw new IOException("lock already held in contender process");
+                String path = message.getData().getString(DIRECTORY);
+                byte[] payload = message.getData().getByteArray(PAYLOAD);
+                if (path == null || payload == null) throw new IOException("directory or payload missing");
+                held = DirectoryFlockLockCandidate.acquire(new File(path));
+                try (PinnedOwnerDataDirectoryCandidate pinned =
+                             PinnedOwnerDataDirectoryCandidate.acquire(held, true)) {
+                    new DescriptorRelativeRenameAtomicFileCandidate(pinned).write("ledger.bin", payload);
+                }
+                send(reply, WRITE_COMPLETE, null);
             } else if (message.what == ACQUIRE_AND_DIE) {
                 if (held != null) throw new IOException("lock already held in contender process");
                 String path = message.getData().getString(DIRECTORY);

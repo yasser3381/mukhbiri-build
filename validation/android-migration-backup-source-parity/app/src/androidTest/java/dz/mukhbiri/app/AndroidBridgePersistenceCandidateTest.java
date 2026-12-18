@@ -83,7 +83,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "&& typeof window.mukhbiriAPI.migrationBackupStatus==='function')", 20);
 
             evaluate(instrumentation, webView,
-                "(async()=>{try{"
+                "(async()=>{let stage='create-state';try{"
                 + "const state={damageReports:[{id:'bridge-candidate-record',label:'encrypted-roundtrip'}],"
                 + "dailyReports:[{id:'migration-activity',date:'2026-12-10',no:'2027/2026-057',title:'migration test'}],"
                 + "dailyReportNumbers:{'2026-12-10':'2027/2026-057'},"
@@ -94,12 +94,12 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "materialRequests:[],emailContacts:[],supplyRequests:[],exitDocuments:[],"
                 + "loanDocuments:[],triFolds:[],customExperiments:[],"
                 + "settings:{year:'2027/2026',academicPeriod:{academicYear:'2027/2026',startDate:'2026-07-01',endDate:'2027-06-30'}},reference:{}};"
-                + "const sharedLock=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.acquireLock();"
+                + "stage='acquire-shared-lock';const sharedLock=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.acquireLock();"
                 + "if(!sharedLock||!sharedLock.token)throw new Error('could not acquire shared persistence lock for OwnerData seed');"
-                + "const lockToken=sharedLock.token;"
-                + "const original=JSON.stringify(state);"
-                + "await window.Capacitor.Plugins.MukhbiriOwnerData.writeEncrypted({fileType:'snapshot',fileId:'app-state-v2',data:original,lockToken});"
-                + "const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2',lockToken});"
+                + "const lockToken=sharedLock.token;stage='assert-shared-lock';const lockAssert=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:lockToken});if(!lockAssert||lockAssert.ok!==true)throw new Error('shared lock assertion failed');"
+                + "stage='serialize-owner-data';const original=JSON.stringify(state);"
+                + "stage='owner-data-write';await window.Capacitor.Plugins.MukhbiriOwnerData.writeEncrypted({fileType:'snapshot',fileId:'app-state-v2',data:original,lockToken});"
+                + "stage='owner-data-read';const initial=await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({fileType:'snapshot',fileId:'app-state-v2',lockToken});"
                 + "if(!initial||initial.data!==original)throw new Error('encrypted OwnerData seed/read-back failed');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token:lockToken});"
                 + "const preview=await window.mukhbiriAPI.previewDailyReportLedgerMigration();"
@@ -124,7 +124,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "throw new Error('migration lock remained held after fail-closed requests');"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token:lockProbe.token});"
                 + "window.__bridgePersistenceResult='ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS';"
-                + "}catch(e){window.__bridgePersistenceResult='ERROR:'+(e&&e.stack||e);}})();'started';");
+                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' ERROR:'+(e&&e.stack||e);}})();'started';");
 
             assertEquals("ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS",
                 awaitString(instrumentation, webView, "window.__bridgePersistenceResult || ''", 60));

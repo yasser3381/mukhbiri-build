@@ -14,11 +14,24 @@ import java.util.UUID;
  */
 final class DescriptorRelativeRenameAtomicFileCandidate {
     private static final int MAX_BYTES = 28 * 1024 * 1024;
+
+    interface DurableTempCreator {
+        int[] create(int directoryFd, String name, byte[] bytes);
+    }
+
     private final PinnedOwnerDataDirectoryCandidate directory;
+    private final DurableTempCreator tempCreator;
 
     DescriptorRelativeRenameAtomicFileCandidate(PinnedOwnerDataDirectoryCandidate directory) {
+        this(directory, NativeRenameNoReplace::createAndSyncTracked);
+    }
+
+    DescriptorRelativeRenameAtomicFileCandidate(PinnedOwnerDataDirectoryCandidate directory,
+            DurableTempCreator tempCreator) {
         if (directory == null) throw new IllegalArgumentException("pinned directory is required");
+        if (tempCreator == null) throw new IllegalArgumentException("durable temp creator is required");
         this.directory = directory;
+        this.tempCreator = tempCreator;
     }
 
     synchronized void write(String name, byte[] bytes) throws IOException {
@@ -126,7 +139,7 @@ final class DescriptorRelativeRenameAtomicFileCandidate {
     }
 
     private void createDurable(String name, byte[] bytes) throws IOException {
-        int[] status = NativeRenameNoReplace.createAndSyncTracked(directory.directoryFd(), name, bytes);
+        int[] status = tempCreator.create(directory.directoryFd(), name, bytes);
         IOException failure = null;
         if (status == null || status.length != 3) {
             failure = new IOException("invalid native create status");

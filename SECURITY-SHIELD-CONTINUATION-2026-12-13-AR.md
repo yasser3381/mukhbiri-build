@@ -4572,3 +4572,32 @@
 - CI بدأ على commit التغيير: [Android Run 50294841030](https://github.com/yasser3381/mukhbiri-build/actions/runs/50294841030). كان لا يزال قيد التنفيذ عند التوثيق؛ لا تسجل نجاحاً قبل فحص كل الخطوات والسجلات، خصوصاً اختبار `MigrationLockCapacitorBridgeTest.ownerDataEncryptedReadWriteAndExistsRequireTheSharedNativeFlock` الذي يختبر status/write/exists/read عبر Capacitor.
 - إذا نجح الاختبار، تكون الخطوة التالية إضافة اختبار استعادة OwnerData من `.bak` عبر Capacitor bridge وتغطية تصنيف أخطاء النشر/التنظيف، ثم إيقاف توسيع المرشح والانتقال إلى خطة دمج آمنة في المصدر الفعلي بعد مراجعة مستقلة. إذا فشل، أصلح سبب الفشل مرة واحدة ولا تعِد اختبارات ناجحة على commit نفسه.
 - آخر private source معروف بقي `26f05499fe51442a06b8baf4178504dadbd80792`; `integrationEnabled=false`، ولا migration أو merge أو release.
+
+
+## Section 307 — إغلاق فشل listing في مرشح OwnerData (18 ديسمبر 2026)
+
+- أثناء مراجعة مسار الاستعادة، ظهر أن `DescriptorRelativeRenameAtomicFileCandidate.names()` كان يمكن أن يتعامل مع نتيجة `listDirectory()` بقيمة `null` كما لو أن المجلد فارغ. هذا غير آمن لأنه قد يخفي وجود ملف `.bak` أو حالة تخزين غير قابلة للفحص.
+- أضيف `checkedNames()` لرفض `null` برسالة IOException صريحة، مع اختبار `nullDirectoryListingFailsClosedInsteadOfTreatingStoreAsEmpty`.
+- commits: إصلاح المرشح `421903a5ea2d61fb1641b3738330ed942a68d1c1`، واختباره `5beca774e89aeaf05daa227f01f37193a646851a`.
+- Run 197: https://github.com/yasser3381/mukhbiri-build/actions/runs/50302474245 — success.
+- Run 198: https://github.com/yasser3381/mukhbiri-build/actions/runs/50302480841 — success؛ سجل المجموعة الشاملة أظهر 121 اختباراً، 4 skipped، دون فشل، وBUILD SUCCESSFUL.
+- لم يتغير private source، ولم يتغير وضع integration أو migration.
+
+## Section 308 — إثبات استعادة OwnerData .bak عبر Capacitor bridge (18 ديسمبر 2026)
+
+### 308.1 الاختبار المضاف
+- أضيف سيناريو إلى `MigrationLockCapacitorBridgeTest.ownerDataEncryptedReadWriteAndExistsRequireTheSharedNativeFlock` على harness العام.
+- السيناريو يكتب سجل OwnerData مشفراً عبر Capacitor بعد الحصول على native lock token، ثم ينشئ نسخة `.bak` durable descriptor-relative من الملف الأصلي، ويحاكي انقطاعاً بعد استبدال الملف الأساسي ببيانات تالفة باستخدام `renameat`.
+- بعد ذلك يطلب الاختبار `readEncrypted` من Capacitor مع نفس token، ويتحقق من أن القراءة أعادت الجيل السابق الصحيح وفكّت تشفيره، وأن الملف الاحتياطي المستهلك أزيل، وأن الملف المستعاد ما زال موجوداً.
+- أبقى الاختبار native flock ممسوكاً أثناء محاكاة الانقطاع وفحص الاستعادة، ثم حرره وتحقق من رفض token القديم. هذا اختبار تكامل للمرشح المعزول عبر Capacitor، وليس دليلاً على نقل التغيير إلى التطبيق الخاص.
+- commits: إضافة الاختبار `5dee920938fa8eb606c901336b952c8eb437fae2`؛ إصلاح ترتيب تحرير القفل وفحص حالة المجلد `312ff069f74953c88a039e67860cb2c98891f88b`.
+
+### 308.2 نتيجة CI
+- التشغيل الوسيط [Run 50308772726](https://github.com/yasser3381/mukhbiri-build/actions/runs/50308772726) فشل على API35 لأن الاختبار حرر القفل قبل فحص directory FD المثبت، فظهر `directory parent flock candidate is closed`. لم يُعد تشغيل نفس commit؛ عُدّل ترتيب الاختبار في commit النهائي.
+- التشغيل النهائي [Run 50308804733](https://github.com/yasser3381/mukhbiri-build/actions/runs/50308804733) على commit `312ff069f74953c88a039e67860cb2c98891f88b` انتهى success. نجح اختبار Capacitor bridge على API35 وAPI24، ونجحت مراحل Debug/Release، واكتملت المجموعة الشاملة: `Finished 121 tests` و`BUILD SUCCESSFUL`. لا حاجة لإعادة هذا التشغيل على commit نفسه.
+
+### 308.3 الحدود والقرار
+- أصبح لدينا الآن إثبات harness لمسارات OwnerData عبر Capacitor (status/write/exists/read) واستعادة `.bak` مع القفل المشترك، إضافة إلى اختبارات المرشح descriptor-relative واستعادة الجيل السابق.
+- هذا لا يثبت أن التطبيق الخاص يستخدم هذا المرشح؛ المصدر الخاص ما زال يستخدم `AtomicFile` وعمليات pathname في `MukhbiriOwnerDataPlugin.java`. كما أن bridge الفعلي لا يستدعي `migrateDailyReportLedger()`؛ تهيئة persistence تستدعي `ensureReady()` فقط.
+- لم يتم تعديل private source: branch `feature/daily-report-backup-gate-contract-2026-12-13` ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`. لا يزال `integrationEnabled=false`.
+- لا تضاف اختبارات harness متكررة لهذه المسارات على commits نفسها. الأولوية التالية هي إعداد خطة نقل محددة ومراجعة مصدرية لربط lock/session مع owner data في التطبيق الحقيقي، ثم عقد preview/confirm/commit للترحيل وإعادة التحقق من generation قبل commit. لا تفعيل ولا migration ولا merge ولا release قبل إغلاق هذه الشروط وموافقة المستخدم.

@@ -108,6 +108,25 @@ jobs:
             test -s "$SOURCE/$file"
             cp "$SOURCE/$file" "$TARGET/$file"
           done
+          declare -A source_map=(
+            [android-bridge.js]=android-bridge-source.js
+            [lan-sync-v2-core.js]=lan-sync-v2-core-source.js
+            [lan-sync-v2-journal.js]=lan-sync-v2-journal-source.js
+            [lan-sync-v2-transaction-coordinator.js]=lan-sync-v2-transaction-coordinator-source.js
+            [lan-sync-v2-android-storage.js]=lan-sync-v2-android-storage-source.js
+            [lan-sync-v2-android-snapshot-storage.js]=lan-sync-v2-android-snapshot-storage-source.js
+            [lan-sync-v2-persistence.js]=lan-sync-v2-persistence-source.js
+            [daily-report-migration-transaction.js]=daily-report-migration-transaction.js
+            [daily-report-migration-backup.js]=daily-report-migration-backup-source.js
+            [lan-sync-v2-android-migration-backup-adapter.js]=lan-sync-v2-android-migration-backup-adapter-source.js
+            [lan-sync-v2-android-migration-lock-provider.js]=lan-sync-v2-android-migration-lock-provider-source.js
+          )
+          for target_file in "${!source_map[@]}"; do
+            source_file="${source_map[$target_file]}"
+            test -s "$SOURCE/$source_file"
+            cp "$SOURCE/$source_file" "$TARGET/$target_file"
+          done
+          echo "ANDROID_WEBVIEW_EXACT_PRIVATE_MIGRATION_ASSETS_STAGED=PASS"
           echo "ANDROID_WEBVIEW_REAL_PERSISTENCE_ASSETS_STAGED=PASS"
       - name: Verify preserved private source snapshots
         working-directory: validation/android-migration-backup-source-parity

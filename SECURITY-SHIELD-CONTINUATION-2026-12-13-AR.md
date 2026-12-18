@@ -4384,3 +4384,32 @@
 
 ### 297.3 الخطوة التالية
 - تصميم وتنفيذ طبقة descriptor-relative لملفات OwnerData على directory FD المثبت، مع بروتوكول atomic replace واستعادة محدد يحافظ على ضمانات `.bak` أو يقدم تنسيقاً ذا إصدار واضح. يلزم اختبار crash points وfsync/close failures والاستبدال المتزامن من عمليتين قبل أي ربط مع plugin.
+
+
+## Section 298 — مرشح استبدال ملفات OwnerData بعمليات descriptor-relative (18 ديسمبر 2026)
+
+### 298.1 التنفيذ المعزول في harness العام
+- أضيفت JNI primitive باسم `linkAt` إلى `native_rename_no_replace.c`: تتحقق من أن المصدر ملف عادي باستخدام `fstatat(AT_SYMLINK_NOFOLLOW)`، ثم تنشئ hard link إلى الهدف دون استبدال هدف موجود. تعيد errno عند الفشل ولا تتبع المصدر إذا كان symbolic link.
+- أضيف wrapper Java في `NativeRenameNoReplace`.
+- أضيف `DescriptorRelativeAtomicFileCandidate` كمرشح تجريبي يعمل حصراً على directory FD من `PinnedOwnerDataDirectoryCandidate`، ويتحقق من هوية المجلد قبل/بعد عمليات الملفات.
+- بروتوكول الاستبدال: إنشاء temp حصري وكتابة كاملة مع fsync، ثم hard-link للجيل الحالي إلى `.bak` دون استبدال، fsync للمجلد، إزالة الاسم القديم، fsync، ربط temp باسم الهدف دون استبدال، fsync، حذف temp، قراءة ومقارنة البايتات، ثم حذف `.bak` ومزامنة المجلد.
+- سياسة الاسترجاع rollback-oriented: إذا وجد `.bak` عند القراءة أو الكتابة، يصبح هو الجيل المعتمد؛ يزال الهدف الحالي إن وجد، يعاد ربط `.bak` باسم الهدف، ثم تزال نسخة `.bak` بعد مزامنة كل مرحلة. هذا يمنع اعتبار الجيل الجديد ملتزماً إذا انقطع التنفيذ قبل اكتمال تنظيف النسخة الاحتياطية.
+- أضيفت اختبارات Android: الإنشاء والاستبدال والتحقق من البايتات؛ محاكاة انقطاع بعد نشر الجيل الجديد مع بقاء `.bak` وإثبات استعادة الجيل القديم؛ ورفض symbolic link كمصدر hard-link.
+- أضيفت مسارات الملفات وخطوتا CI منفصلتان لاختبار المرشح على API24 وAPI35.
+
+### 298.2 commits وتشغيل التحقق
+- JNI primitive: `ed8b38fe5b03a57ceb4b5067ece90b118e48e0a9`.
+- Java wrapper: `5c4303f27d29e14bbc7ce8dbb90e746648ee5cca`.
+- مرشح البروتوكول: `79ce59d02cf81fa20ddc3862a227fcc34d09ba2b`.
+- اختبارات Android: `9839515b9f745c6dbc612ad6e97902a74f3e4560`.
+- workflow API24/API35: `cb2cc4dc53600479baee7a79334c1c2580e7a77b`.
+- إصلاح تتبع حالة النشر قبل fsync للمجلد: `f42396cc565722e2b801565470b9eb3470e91235`.
+- تشغيل Android source parity على HEAD الأخير: [Run 50189274041](https://github.com/yasser3381/mukhbiri-build/actions/runs/50189274041)، وكان `in_progress` عند كتابة هذا القسم. تم التحقق أن خطوات API24 وAPI35 الجديدة مدرجة في job، لكن لم تصدر نتيجة نجاح أو فشل بعد.
+- توجد تشغيلات آلية على commits وسيطة من نفس سلسلة التغييرات؛ لا تعتبر دليلاً على HEAD الأخير ولا حاجة لإعادة تشغيلها يدوياً.
+
+### 298.3 حدود المرشح ومخاطره المتبقية
+- المرشح لا يستعمل `renameat2`؛ بل يستعمل hard-link no-replace ثم unlink، وهي عمليات descriptor-relative. إذا كان filesystem لا يدعم hard links فسيفشل مغلقاً.
+- المرشح ليس بديلاً جاهزاً عن Android `AtomicFile`، ولم يتم توصيله إلى `MukhbiriOwnerDataLockCandidatePlugin`. كما أن قفل flock يفترض تعاون جميع الكتّاب؛ primitive الحالية لا تقدم fencing ضد كاتب غير متعاون يغير أسماء الملفات بالتزامن.
+- يلزم استكمال اختبارات حقن فشل fsync/close، crash points بين كل عمليتين، وعمليتين مستقلتين متنافستين، ثم تدقيق حالات الملف الهدف/النسخة الاحتياطية عند الفشل قبل اعتبار البروتوكول صالحاً للنقل.
+- لا تغيير للمصدر الخاص: branch الخاص ما زال عند `26f05499fe51442a06b8baf4178504dadbd80792`. المراجعة تؤكد أن plugin الخاص ما زال `integrationEnabled=false`، ويستخدم `AtomicFile`/مسارات `File`، ولا يحتوي bridge على lockProvider/lockToken.
+- لا تفعيل للتكامل أو migration، ولا دمج أو إصدار. كل التغييرات في harness العام فقط.

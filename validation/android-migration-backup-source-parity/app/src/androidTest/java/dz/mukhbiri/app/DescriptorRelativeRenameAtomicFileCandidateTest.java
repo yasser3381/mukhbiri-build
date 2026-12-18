@@ -52,6 +52,49 @@ public final class DescriptorRelativeRenameAtomicFileCandidateTest {
         }
     }
 
+    @Test
+    public void partialWriteFailureAfterTempCreationRemovesIncompleteTemp() throws Exception {
+        assertFailedTempCreationIsCleaned(5, 0, "partial-write");
+    }
+
+    @Test
+    public void fileSyncFailureAfterTempCreationRemovesIncompleteTemp() throws Exception {
+        assertFailedTempCreationIsCleaned(0, 5, "file-sync");
+    }
+
+    @Test
+    public void closeFailureAfterTempCreationRemovesIncompleteTemp() throws Exception {
+        assertFailedTempCreationIsCleaned(0, 0, "close");
+    }
+
+    private void assertFailedTempCreationIsCleaned(int writeError, int syncError, String scenario)
+            throws Exception {
+        try (Fixture f = new Fixture()) {
+            byte[] partial = ("partial-" + scenario).getBytes(StandardCharsets.UTF_8);
+            byte[] replacement = "replacement-generation".getBytes(StandardCharsets.UTF_8);
+            DescriptorRelativeRenameAtomicFileCandidate.DurableTempCreator failingCreator =
+                    (directoryFd, name, ignored) -> {
+                        int[] created = NativeRenameNoReplace.createAndSyncTracked(
+                                directoryFd, name, partial);
+                        assertTrue(created != null && created.length == 3
+                                && created[0] == 0 && created[1] == 0 && created[2] == 1);
+                        return new int[] { writeError != 0 ? writeError : syncError,
+                                scenario.equals("close") ? 5 : 0, 1 };
+                    };
+            DescriptorRelativeRenameAtomicFileCandidate candidate =
+                    new DescriptorRelativeRenameAtomicFileCandidate(f.pinned, failingCreator);
+            try {
+                candidate.write("ledger.bin", replacement);
+                throw new AssertionError("expected injected durable-create failure");
+            } catch (java.io.IOException expected) {
+                assertTrue(expected.getMessage().contains("durable temp creation failed"));
+            }
+            assertFalse(f.hasTempFiles());
+            assertFalse(f.contains("ledger.bin.bak"));
+            assertFalse(f.contains("ledger.bin"));
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         final File parent;
         final DirectoryFlockLockCandidate lock;

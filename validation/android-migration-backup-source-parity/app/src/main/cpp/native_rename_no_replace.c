@@ -176,6 +176,41 @@ Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeRenameNoReplace(
     return saved;
 }
 
+
+JNIEXPORT jint JNICALL
+Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeLinkAt(
+        JNIEnv *env, jclass clazz, jint dirfd, jstring source_value, jstring target_value) {
+    (void) clazz;
+    if (source_value == NULL || target_value == NULL) return EINVAL;
+    const char *source = (*env)->GetStringUTFChars(env, source_value, NULL);
+    if (source == NULL) return ENOMEM;
+    const char *target = (*env)->GetStringUTFChars(env, target_value, NULL);
+    if (target == NULL) {
+        (*env)->ReleaseStringUTFChars(env, source_value, source);
+        return ENOMEM;
+    }
+    int error_number = 0;
+    struct stat metadata;
+    if (!valid_component(source) || !valid_component(target)) {
+        error_number = EINVAL;
+    } else {
+        int stat_result;
+        do { stat_result = fstatat(dirfd, source, &metadata, AT_SYMLINK_NOFOLLOW); }
+        while (stat_result < 0 && errno == EINTR);
+        if (stat_result < 0) error_number = errno;
+        else if (!S_ISREG(metadata.st_mode)) error_number = EINVAL;
+        else {
+            int result;
+            do { result = linkat(dirfd, source, dirfd, target, 0); }
+            while (result < 0 && errno == EINTR);
+            if (result < 0) error_number = errno;
+        }
+    }
+    (*env)->ReleaseStringUTFChars(env, target_value, target);
+    (*env)->ReleaseStringUTFChars(env, source_value, source);
+    return error_number;
+}
+
 JNIEXPORT jint JNICALL
 Java_dz_mukhbiri_app_NativeRenameNoReplace_nativeSyncDirectory(
         JNIEnv *env, jclass clazz, jint dirfd) {

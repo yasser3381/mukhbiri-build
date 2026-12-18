@@ -58,8 +58,8 @@ final class DescriptorRelativeAtomicFileCandidate {
             }
 
             link(temp, name);
+            published = true; // Namespace publication occurred even if the following fsync fails.
             syncDirectory();
-            published = true;
             unlink(temp);
             tempCreated = false;
             syncDirectory();

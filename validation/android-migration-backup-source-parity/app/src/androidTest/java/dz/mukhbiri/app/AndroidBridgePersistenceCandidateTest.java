@@ -118,6 +118,10 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "const backupStatus=await window.mukhbiriAPI.migrationBackupStatus();"
                 + "if(!backupStatus||backupStatus.integrationEnabled!==false)"
                 + "throw new Error('migration backup gate unexpectedly enabled');"
+                + "const lockProbe=await window.Capacitor.Plugins.MukhbiriMigrationBackup.acquireLock();"
+                + "if(!lockProbe||lockProbe.ok!==true||typeof lockProbe.token!=='string')"
+                + "throw new Error('migration lock remained held after fail-closed requests');"
+                + "await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token:lockProbe.token});"
                 + "window.__bridgePersistenceResult='ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS';"
                 + "}catch(e){window.__bridgePersistenceResult='ERROR:'+(e&&e.stack||e);}})();'started';");
 
@@ -126,13 +130,6 @@ public final class AndroidBridgePersistenceCandidateTest {
             assertTrue("encrypted OwnerData journal/snapshot files were persisted",
                 countFiles(new File(context.getFilesDir(), "mukhbiri-owner-secure-stage")) >= 2);
 
-            java.lang.reflect.Field heldField =
-                MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
-            heldField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            java.util.Map<String, DirectoryFlockLockCandidate> held =
-                (java.util.Map<String, DirectoryFlockLockCandidate>) heldField.get(null);
-            assertTrue("bridge released every native flock handle", held.isEmpty());
         } finally {
             MukhbiriOwnerSession.lock();
             instrumentation.runOnMainSync(launched::finish);

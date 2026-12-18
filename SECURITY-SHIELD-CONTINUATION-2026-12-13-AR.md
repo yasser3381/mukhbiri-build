@@ -4686,3 +4686,14 @@
   - اختبار موت عملية Node المالكة لم يبدأ فعلياً بسبب نقص import لـ\`spawn\` في ملف الاختبار (\`spawn is not defined\`).
 - فشل الاختبار هنا في harness الاختبار فقط، وليس في قفل Windows أو معاملة الترحيل؛ تم إصلاح import في commit التالي. لا نعيد تشغيل commit الفاشل نفسه.
 - تشغيل Android source-parity المتزامن [50320100732](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320100732) تابع تلقائياً بسبب مسار workflow؛ لم أغيّر private source.
+
+
+## Section 314 — إصلاح اختبار موت العملية ونجاح Windows transaction (18 ديسمبر 2026)
+
+- التشغيلان السابقان [50319991928](https://github.com/yasser3381/mukhbiri-build/actions/runs/50319991928) و[50320100648](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320100648) كشفا فشلاً اختبارياً محدداً في اختبار موت العملية المالكة: استدعاء \`spawn\` لم يكن مستورداً في ملف الاختبار. لم يكن فشل قفل Windows نفسه؛ اختبارات الحصرية وfencing ومعاملة الترحيل كانت ناجحة في ذلك التشغيل.
+- أصلح استيراد \`node:child_process\` في الاختبار، ثم نجح التشغيل النهائي [50320315970](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320315970):
+  - Windows: \`# pass 196\`, \`# fail 0\`, \`# skipped 0\`.
+  - Ubuntu: \`# pass 186\`, \`# fail 0\`, \`# skipped 10\` (اختبارات Windows-only المتوقعة).
+  - اختبار موت العملية المالكة نجح، وكذلك اختبار التكامل الذي يجمع Windows OS lock + fencing + backup verified readback + atomic snapshot replacement.
+- ما زال تشغيل parity لأندرويد [50320316036](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320316036) قيد التنفيذ عند تحديث هذه المذكرة؛ لا توجد نتيجة نهائية بعد.
+- هذا نجاح مرشح Windows في harness، وليس دمجاً في تطبيق Windows الخاص. لا تغييرات على private source أو release أو migration؛ بقي integrationEnabled مغلقاً.

@@ -199,6 +199,24 @@ function createTransactionCoordinator(options) {
     return status();
   }
 
+  
+  async function refreshJournalInternal() {
+    if (typeof journal.reload !== 'function') {
+      fail('JOURNAL_RELOAD_UNSUPPORTED', 'The journal adapter cannot reload durable state under the transaction lock.');
+    }
+    opened = false;
+    state = null;
+    generation = 0;
+    projectionDigest = null;
+    operationCount = 0;
+    return journal.reload();
+  }
+
+  async function refreshInternal() {
+    await refreshJournalInternal();
+    return openInternal();
+  }
+
   async function loadInternal() {
     await openInternal();
     return JSON.stringify(state);
@@ -415,12 +433,8 @@ function createTransactionCoordinator(options) {
     }
     await openInternal();
     await input.lockContext.assertCurrent();
-    if (generation !== input.expectedGeneration) {
-      return { status: 'STALE_GENERATION', generation };
-    }
-    if (JSON.stringify(state) !== input.sourceText) {
-      return { status: 'STALE_GENERATION', generation };
-    }
+    if (generation !== input.expectedGeneration) return { status: 'STALE_GENERATION', generation };
+    if (JSON.stringify(state) !== input.sourceText) return { status: 'STALE_GENERATION', generation };
     if (core.digest(input.sourceText) !== input.sourceSha256) {
       fail('MIGRATION_SOURCE_DIGEST_MISMATCH', 'The migration source digest does not match the exact current snapshot.');
     }
@@ -428,19 +442,14 @@ function createTransactionCoordinator(options) {
     try {
       await input.lockContext.assertCurrent();
     } catch (error) {
-      // The durable snapshot read-back has already confirmed the commit. Preserve
-      // that fact so callers reconcile instead of treating it as a safe retry.
       error.migrationCommitted = true;
       error.generation = saved.generation;
       throw error;
     }
     return {
-      status: 'COMMITTED',
-      operationId: input.operationId,
-      sourceSha256: input.sourceSha256,
-      backupSha256: input.backupSha256,
-      fence: input.fence,
-      generation: saved.generation
+      status: 'COMMITTED', operationId: input.operationId,
+      sourceSha256: input.sourceSha256, backupSha256: input.backupSha256,
+      fence: input.fence, generation: saved.generation
     };
   }
 
@@ -460,6 +469,8 @@ function createTransactionCoordinator(options) {
 
   return Object.freeze({
     open: function () { return enqueue(openInternal); },
+    refresh: function () { return enqueue(refreshInternal); },
+    refreshJournal: function () { return enqueue(refreshJournalInternal); },
     load: function () { return enqueue(loadInternal); },
     save: function (text) { return enqueue(function () { return saveInternal(text); }); },
     exportEnvelope: function () { return enqueue(exportEnvelopeInternal); },

@@ -7,7 +7,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package-source.json
 const sync = fs.readFileSync(path.join(__dirname, 'sync-ui-assets-source.js'), 'utf8');
 
 test('Windows package includes its HTML entry point and staged migration dependencies', () => {
-  for (const file of ['index.html', 'extras-ui.js', 'daily-report-migration-transaction.js']) {
+  for (const file of ['index.html', 'extras-ui.js', 'daily-report-migration-transaction.js', 'lan-sync-v2-android-snapshot-storage.js', 'lan-sync-v2-android-migration-backup-adapter.js', 'lan-sync-v2-android-migration-lock-provider.js']) {
     assert.ok(sync.includes("'" + file + "'"), 'startup sync must copy ' + file);
     assert.ok(pkg.build.files.includes(file), 'installer must package ' + file);
   }

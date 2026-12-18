@@ -19,6 +19,8 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DirectoryFlockLockCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/PinnedOwnerDataDirectoryCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DescriptorRelativeAtomicFileCandidate.java"
+      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/DescriptorRelativeRenameAtomicFileCandidate.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/DescriptorRelativeRenameAtomicFileCandidateTest.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/PinnedOwnerDataDirectoryCandidateTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/DescriptorRelativeAtomicFileCandidateTest.java"
@@ -277,6 +279,26 @@ jobs:
           emulator-boot-timeout: 1800
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.DescriptorRelativeRenameAtTest' :app:connectedDebugAndroidTest
+
+      - name: Verify copy-and-rename OwnerData replacement and recovery on Android API 24
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.DescriptorRelativeRenameAtomicFileCandidateTest' :app:connectedDebugAndroidTest
+
+      - name: Verify copy-and-rename OwnerData replacement and recovery on Android API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.DescriptorRelativeRenameAtomicFileCandidateTest' :app:connectedDebugAndroidTest
 
       - name: Verify renameat2 durable publisher candidate on Android API 28
         uses: reactivecircus/android-emulator-runner@v2

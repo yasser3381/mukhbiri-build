@@ -131,10 +131,6 @@ public final class MigrationLockCapacitorBridgeTest {
                 + "if(r.data!==" + JSONObject.quote(payload) + ")throw new Error('Capacitor read did not recover and decrypt the previous generation');"
                 + "const e=await p.existsEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});"
                 + "if(!e.exists)throw new Error('recovered OwnerData file is not present');"
-                + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token});"
-                + "let staleRejected=false;try{await p.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});}"
-                + "catch(e){staleRejected=e.code==='LOCK_REQUIRED';}"
-                + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
                 + "window.__migrationLockResult='OWNER_DATA_CAPACITOR_BAK_RECOVERY_PASS';"
                 + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
             assertEquals("OWNER_DATA_CAPACITOR_BAK_RECOVERY_PASS",
@@ -158,6 +154,18 @@ public final class MigrationLockCapacitorBridgeTest {
                     }
                 }
             }
+
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            evaluate(instrumentation, webView,
+                "(async()=>{try{const token=window.__ownerDataLockToken;"
+                + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token});"
+                + "let staleRejected=false;try{await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});}"
+                + "catch(e){staleRejected=e.code==='LOCK_REQUIRED';}"
+                + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
+                + "window.__migrationLockResult='OWNER_DATA_CAPACITOR_BAK_RECOVERY_AND_STALE_TOKEN_PASS';"
+                + "}catch(e){window.__migrationLockResult='ERROR:'+(e&&e.stack||e);}})();'started';");
+            assertEquals("OWNER_DATA_CAPACITOR_BAK_RECOVERY_AND_STALE_TOKEN_PASS",
+                awaitResult(instrumentation, webView, 30));
         } finally {
             MukhbiriOwnerSession.lock();
             instrumentation.runOnMainSync(launched::finish);

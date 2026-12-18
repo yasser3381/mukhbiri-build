@@ -127,12 +127,31 @@ final class DescriptorRelativeRenameAtomicFileCandidate {
 
     private void createDurable(String name, byte[] bytes) throws IOException {
         int[] status = NativeRenameNoReplace.createAndSyncTracked(directory.directoryFd(), name, bytes);
-        if (status == null || status.length != 3) throw new IOException("invalid native create status");
-        if (status[0] != 0 || status[1] != 0 || status[2] != 1) {
-            throw new IOException("durable temp creation failed: primary=" + status[0]
+        IOException failure = null;
+        if (status == null || status.length != 3) {
+            failure = new IOException("invalid native create status");
+        } else if (status[0] != 0 || status[1] != 0 || status[2] != 1) {
+            failure = new IOException("durable temp creation failed: primary=" + status[0]
                     + " close=" + status[1] + " complete=" + status[2]);
+            // The JNI contract reports created=1 even when write/fsync/close fails.
+            // Remove that incomplete file here: callers cannot set their presence
+            // flag until this method returns successfully.
+            if (status[2] != 1) {
+                throw failure;
+            }
         }
-        directory.assertCurrent();
+        if (failure == null) {
+            try {
+                directory.assertCurrent();
+            } catch (IOException error) {
+                failure = error;
+            }
+        }
+        if (failure != null) {
+            // A failed create may nevertheless have left an exclusive temp file.
+            // Cleanup is descriptor-relative and preserves the original failure.
+            throw cleanup(name, failure);
+        }
     }
 
     private void rename(String source, String target) throws IOException {

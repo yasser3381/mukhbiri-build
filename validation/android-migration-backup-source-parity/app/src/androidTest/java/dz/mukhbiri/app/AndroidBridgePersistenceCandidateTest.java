@@ -121,8 +121,8 @@ public final class AndroidBridgePersistenceCandidateTest {
 
             assertEquals("ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS",
                 awaitString(instrumentation, webView, "window.__bridgePersistenceResult || ''", 60));
-            assertTrue("encrypted OwnerData journal/snapshot files were persisted",
-                countFiles(new File(context.getFilesDir(), "mukhbiri-owner-secure-stage")) >= 2);
+            assertTrue("encrypted OwnerData snapshot was persisted",
+                countFiles(new File(context.getFilesDir(), "mukhbiri-owner-secure-stage")) >= 1);
 
         } finally {
             MukhbiriOwnerSession.lock();

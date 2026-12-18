@@ -377,14 +377,32 @@ function renderDailyReportMigrationCard(host) {
 
   var currentPreview = null;
   var busy = false;
+  var gateOpen = false;
+  async function refreshGate() {
+    try {
+      var gate = await api.migrationBackupStatus();
+      gateOpen = !!(gate && gate.integrationEnabled === true);
+      previewButton.disabled = !gateOpen || busy;
+      status.textContent = gateOpen
+        ? "بوابة الترحيل مفتوحة؛ يمكنك طلب معاينة للقراءة فقط."
+        : "بوابة الترحيل مغلقة حالياً. لن تُنفّذ معاينة أو عملية ترحيل قبل اعتماد التفعيل بعد اكتمال اختبارات القبول.";
+    } catch (error) {
+      gateOpen = false;
+      previewButton.disabled = true;
+      status.textContent = "تعذّر التحقق من بوابة الترحيل؛ أبقيناها مغلقة: "
+        + String(error && (error.code || error.message) || error);
+    }
+  }
   function setBusy(value) {
     busy = value;
-    previewButton.disabled = value;
-    commitButton.disabled = value;
+    previewButton.disabled = value || !gateOpen;
+    commitButton.disabled = value || !gateOpen;
     previewButton.textContent = value ? "جارٍ التحقق..." : "فحص إمكانية الترحيل";
   }
   previewButton.addEventListener("click", async function () {
-    if (busy) return;
+    if (busy || !gateOpen) return;
+    await refreshGate();
+    if (!gateOpen) return;
     currentPreview = null;
     commitButton.hidden = true;
     reloadButton.hidden = true;
@@ -416,7 +434,9 @@ function renderDailyReportMigrationCard(host) {
   });
 
   commitButton.addEventListener("click", async function () {
-    if (busy || !currentPreview) return;
+    if (busy || !currentPreview || !gateOpen) return;
+    await refreshGate();
+    if (!gateOpen) { currentPreview = null; commitButton.hidden = true; return; }
     var accepted = window.confirm(
       "سيُنشئ التطبيق نسخة احتياطية موثّقة من المصدر الحالي، ثم يعيد التحقق من البيانات والقفل قبل حفظ سجل التقارير الجديد.\n\nلن تُحذف النسخة الاحتياطية. هل تؤكد تنفيذ الترحيل الآن؟"
     );
@@ -445,6 +465,7 @@ function renderDailyReportMigrationCard(host) {
     } finally { setBusy(false); }
   });
   reloadButton.addEventListener("click", function () { window.location.reload(); });
+  refreshGate();
 }
 
 // ---------- قسم الحساب ----------

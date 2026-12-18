@@ -4477,3 +4477,24 @@
 ### 300.6 الخطوة التالية
 - تنفيذ primitive descriptor-relative لـ `renameat` العادي مع اختبارات مستقلة، ثم بناء candidate copy/rename وفق العقد أعلاه وإضافة fault injection قبل ربطه بمرشح OwnerData plugin.
 - لا تفعيل `integrationEnabled` أو migration، ولا تعديل private source، ولا merge/release.
+
+
+## Section 301 — إضافة واختبار primitive لإعادة التسمية الذرية descriptor-relative (18 ديسمبر 2026)
+
+### 301.1 التنفيذ في harness العام
+- أضيفت JNI method `nativeRenameAtReplace` في `native_rename_no_replace.c`: تستخدم `renameat(dirfd, source, dirfd, target)` على نفس directory FD، وتعيد errno، وتعيد المحاولة عند EINTR. تتحقق من أن الاسمين مكوّنان صالحان داخل المجلد ولا يسمحان بالمسارات.
+- أضيف wrapper `NativeRenameNoReplace.renameAtReplace`.
+- أضيف `DescriptorRelativeRenameAtTest` بحالتين: استبدال هدف موجود مع إثبات بايتات الجيل الجديد واستهلاك اسم المصدر، والنشر الأول عندما لا يكون الهدف موجوداً. الاختبارات تتحقق أيضاً من استمرار هوية directory FD المثبت.
+- عُدّل workflow لإزالة تشغيل اختبار hard-link المعروف بفشله على API24 من مسار التحقق الجاري، واستبداله بخطوتين مستقلتين لتشغيل اختبار renameat على API24 وAPI35. بقيت الفئة القديمة في harness كمرجع تجريبي غير مشغّل بهذا workflow؛ لا تستخدم كدليل قبول.
+
+### 301.2 commits وCI
+- JNI primitive: `223355c27974c191c60949b684dd75797a7afef0`.
+- Java wrapper: `54c4326d831bbf0517a85871b9cf707ca796e78d`.
+- اختبار Android: `468dec704aad8b1aa1a328a178287062fbd4c5ea`.
+- workflow API24/API35: `4d86cc4ed3e286e9594d98e1d481db53311cbe59`.
+- تشغيل CI: [Android Run 50264553189](https://github.com/yasser3381/mukhbiri-build/actions/runs/50264553189)، حالته `queued` عند التوثيق. لا توجد نتيجة اختبار بعد.
+
+### 301.3 حدود الإثبات
+- الاختبارات الحالية تختبر primitive `renameat` فقط؛ لا تثبت بعد بروتوكول النسخ الاحتياطي بالنسخ المرحلي، ولا crash recovery، ولا fault injection، ولا التنافس بين عمليتين.
+- `renameat` يستبدل الهدف ذرياً ولا يوفر no-replace أو fencing ضد كاتب لا يلتزم بالقفل. يجب أن تبقى هذه الحدود في عقد المرشح.
+- لم يتم ربط primitive بمرشح OwnerData plugin. لم يتغير private source عند `26f05499fe51442a06b8baf4178504dadbd80792`، وما زال `integrationEnabled=false`. لا migration أو merge أو release.

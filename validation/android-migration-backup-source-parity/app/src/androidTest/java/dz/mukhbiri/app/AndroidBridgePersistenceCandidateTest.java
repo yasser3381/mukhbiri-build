@@ -49,17 +49,6 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "window.Capacitor.Plugins.MukhbiriMigrationBackupLock && "
                 + "window.Capacitor.Plugins.MukhbiriMigrationBackup)", 20);
 
-            Object created = evaluate(instrumentation, webView,
-                "(async()=>{try{const a=window.Capacitor.Plugins.MukhbiriOwnerAuth;"
-                + "const r=await a.createOwner({user:'Bridge Validation Owner',"
-                + "password:'Bridge-Validation-Only-2026',recoveryKey:'Bridge-Recovery-Only-2026'});"
-                + "if(!r||r.state!=='UNLOCKED'||r.role!=='OWNER'||r.globalOwner!=='NOT_ASSERTED')"
-                + "throw new Error('validation owner session did not unlock locally');"
-                + "window.__bridgeOwnerSeed='PASS';"
-                + "}catch(e){window.__bridgeOwnerSeed='ERROR:'+(e&&e.stack||e);}})();'started';");
-            assertEquals("started", created);
-            assertEquals("PASS", awaitString(instrumentation, webView, "window.__bridgeOwnerSeed || ''", 30));
-
             Object injected = evaluate(instrumentation, webView,
                 "(function(){try{"
                 + "const fs={"
@@ -81,6 +70,17 @@ public final class AndroidBridgePersistenceCandidateTest {
                 "Boolean(window.mukhbiriAPI && typeof window.mukhbiriAPI.saveData==='function' "
                 + "&& typeof window.mukhbiriAPI.loadData==='function' "
                 + "&& typeof window.mukhbiriAPI.migrationBackupStatus==='function')", 20);
+
+            Object created = evaluate(instrumentation, webView,
+                "(async()=>{try{const a=window.Capacitor.Plugins.MukhbiriOwnerAuth;"
+                + "const r=await a.createOwner({user:'Bridge Validation Owner',"
+                + "password:'Bridge-Validation-Only-2026',recoveryKey:'Bridge-Recovery-Only-2026'});"
+                + "if(!r||r.state!=='UNLOCKED'||r.role!=='OWNER'||r.globalOwner!=='NOT_ASSERTED')"
+                + "throw new Error('validation owner session did not unlock locally');"
+                + "window.__bridgeOwnerSeed='PASS';"
+                + "}catch(e){window.__bridgeOwnerSeed='ERROR:'+(e&&e.stack||e);}})();'started';");
+            assertEquals("started", created);
+            assertEquals("PASS", awaitString(instrumentation, webView, "window.__bridgeOwnerSeed || ''", 30));
 
             evaluate(instrumentation, webView,
                 "(async()=>{let stage='create-state';try{"

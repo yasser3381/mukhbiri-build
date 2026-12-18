@@ -61,6 +61,8 @@ jobs:
         run: node --check validation/daily-report-ledger/android-migration-lock-provider-source.js
       - name: Check private-source Android backup adapter syntax
         run: node --check validation/daily-report-ledger/android-migration-backup-adapter-source.js
+      - name: Check exact owner migration UI syntax
+        run: node --check validation/daily-report-ledger/extras-ui-source.js
       - name: Check Android bridge syntax
         run: node --check validation/daily-report-ledger/android-bridge.js
       - name: Check exact Windows migration backup and lock source syntax

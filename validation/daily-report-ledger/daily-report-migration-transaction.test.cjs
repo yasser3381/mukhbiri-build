@@ -263,3 +263,50 @@ test('reports durable commit ambiguity when the lock is lost after the snapshot 
     return true;
   });
 });
+
+
+test('transaction module exposes a browser global and uses WebCrypto without Node require', async () => {
+  const vm = require('node:vm');
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, 'daily-report-migration-transaction.js'), 'utf8');
+  let randomCounter = 0;
+  const webCrypto = {
+    getRandomValues(bytes) {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = (++randomCounter) & 255;
+      return bytes;
+    },
+    subtle: {
+      async digest(algorithm, data) {
+        assert.equal(algorithm, 'SHA-256');
+        return require('node:crypto').createHash('sha256').update(Buffer.from(data)).digest();
+      }
+    }
+  };
+  const context = { crypto: webCrypto, TextEncoder };
+  context.globalThis = context;
+  vm.runInNewContext(source, context, { filename: 'daily-report-migration-transaction.js' });
+  const api = context.MukhbiriDailyReportMigrationTransaction;
+  assert.equal(typeof api.createMigrationTransaction, 'function');
+  const sourceText = JSON.stringify({ dailyReports: [{ id: 'webview-source' }] });
+  const protocol = api.createMigrationTransaction({
+    readSnapshot: async () => ({ text: sourceText, generation: 1 }),
+    adaptLegacyState: () => ({ ok: true, state: { schemaVersion: 2, reservations: [], activities: [], appliedOperationIds: [] } }),
+    backup: { async ensureVerified(input) {
+      return {
+        ok: true, operationId: input.operationId, sourceText: input.sourceText,
+        sourceSha256: require('node:crypto').createHash('sha256').update(input.sourceText).digest('hex'),
+        envelopeSha256: 'a'.repeat(64)
+      };
+    } },
+    lockProvider: { async acquire() { return {
+      async assertCurrent() {}, async reserveFence() { return 1; }, async close() {}
+    }; } },
+    async commitAtomic(input) {
+      return { status: 'COMMITTED', operationId: input.operationId, sourceSha256: input.sourceSha256, generation: 2 };
+    }
+  });
+  const preview = await protocol.preview();
+  assert.equal(preview.ready, true);
+  const result = await protocol.commitPreview(preview, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.generation, 2);
+});

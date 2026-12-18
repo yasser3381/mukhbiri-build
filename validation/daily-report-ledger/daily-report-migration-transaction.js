@@ -1,6 +1,10 @@
+(function (root, factory) {
+  var nodeCrypto = typeof module === 'object' && module.exports ? require('node:crypto') : null;
+  var api = factory(nodeCrypto, root && root.crypto);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.MukhbiriDailyReportMigrationTransaction = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (nodeCrypto, webCrypto) {
 'use strict';
-
-const crypto = require('node:crypto');
 
 function fail(code, message, extra) {
   const error = new Error(message);
@@ -9,12 +13,27 @@ function fail(code, message, extra) {
   throw error;
 }
 
-function sha256(text) {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+async function sha256(text) {
+  if (nodeCrypto) return nodeCrypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  if (!webCrypto || !webCrypto.subtle || typeof TextEncoder !== 'function') {
+    fail('MIGRATION_CRYPTO_UNAVAILABLE', 'Secure SHA-256 is unavailable in this runtime.');
+  }
+  const digest = await webCrypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function randomHex(byteLength) {
+  if (nodeCrypto) return nodeCrypto.randomBytes(byteLength).toString('hex');
+  if (!webCrypto || typeof webCrypto.getRandomValues !== 'function') {
+    fail('MIGRATION_CRYPTO_UNAVAILABLE', 'Secure random generation is unavailable in this runtime.');
+  }
+  const bytes = new Uint8Array(byteLength);
+  webCrypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function createOperationId() {
-  return crypto.randomBytes(16).toString('hex');
+  return randomHex(16);
 }
 
 function cloneJson(value) {
@@ -47,7 +66,7 @@ function createMigrationTransaction(options) {
         || !Number.isSafeInteger(snapshot.generation) || snapshot.generation < 0) {
       fail('MIGRATION_SNAPSHOT_INVALID', 'The authoritative snapshot and generation are unavailable.');
     }
-    return { text: snapshot.text, generation: snapshot.generation, digest: digest(snapshot.text) };
+    return { text: snapshot.text, generation: snapshot.generation, digest: await digest(snapshot.text) };
   }
 
   async function preview() {
@@ -78,7 +97,7 @@ function createMigrationTransaction(options) {
       ok: true,
       ready: true,
       readOnly: true,
-      previewId: crypto.randomBytes(16).toString('hex'),
+      previewId: randomHex(16),
       operationId,
       sourceGeneration: source.generation,
       sourceSha256: source.digest,
@@ -208,4 +227,5 @@ function createMigrationTransaction(options) {
   return Object.freeze({ preview, commitPreview });
 }
 
-module.exports = Object.freeze({ createMigrationTransaction });
+return Object.freeze({ createMigrationTransaction });
+});

@@ -132,7 +132,7 @@ test('Windows lock reserves a durable monotonic fencing counter across acquisiti
 test('Windows lock helper exits and releases its handle when the owning Node process dies', windowsOnly, async () => {
   const directory = makeDirectory();
   const lockPath = path.join(directory, 'migration.lock');
-  const modulePath = require.resolve('./migration-exclusive-file-lock');
+  const modulePath = require.resolve('./migration-exclusive-file-lock-source');
   const parentScript = [
     "const { acquireWindowsExclusiveFileLock } = require(process.argv[1]);",
     "(async () => {",

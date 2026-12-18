@@ -120,6 +120,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token:statusLock.token});"
                 + "if(!directStatus||directStatus.state!=='STAGED_DATA_PRESENT'||directStatus.integrationEnabled!==false)"
                 + "throw new Error('direct OwnerData status/gate mismatch: '+JSON.stringify(directStatus));"
+                + "const ownerDataPlugin=window.Capacitor.Plugins.MukhbiriOwnerData;const nativeStatus=ownerDataPlugin.status;window.__statusProxyDiagnostics=[];ownerDataPlugin.status=function(){const a=arguments[0];window.__statusProxyDiagnostics.push({count:arguments.length,type:typeof a,keys:a&&Object.keys(a),tokenType:a&&typeof a.lockToken,tokenPresent:!!(a&&a.lockToken)});return nativeStatus.apply(ownerDataPlugin,arguments);};"
                 + "stage='owner-data-status-wrapper-context';const wrapperLock=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.acquireLock();"
                 + "if(!wrapperLock||!wrapperLock.token)throw new Error('could not acquire lock for wrapped OwnerData status diagnostic');"
                 + "const wrapperContext={getNativeToken:()=>wrapperLock.token,assertCurrent:async()=>{const r=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:wrapperLock.token});if(!r||r.ok!==true)throw new Error('wrapped status lock assertion failed');}};"

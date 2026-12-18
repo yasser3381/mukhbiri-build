@@ -983,12 +983,20 @@ function registerIpc() {
 
   ipcMain.handle('migration:preview', async (event) => {
     assertOwnerSession(event);
+    const gate = { state: 'INTEGRATION_DISABLED', integrationEnabled: false };
+    if (gate.integrationEnabled !== true) {
+      return { ok: false, ready: false, readOnly: true, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
     const persistence = await ensureLanSyncPersistence();
     return persistence.previewDailyReportLedgerMigration();
   });
 
   ipcMain.handle('migration:commit', async (event, input) => {
     assertOwnerSession(event);
+    const gate = { state: 'INTEGRATION_DISABLED', integrationEnabled: false };
+    if (gate.integrationEnabled !== true) {
+      return { ok: false, committed: false, migrated: false, backupVerified: false, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
     if (!input || !input.preview || input.confirmed !== true) {
       return { ok: false, committed: false, code: 'MIGRATION_CONFIRMATION_REQUIRED' };
     }

@@ -26,3 +26,22 @@ test('Windows preload exposes the status API consumed by the shared migration UI
   assert.match(preload, /previewDailyReportLedgerMigration:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('migration:preview'\)/);
   assert.match(preload, /commitDailyReportLedgerMigration:\s*\(preview,\s*confirmed\)\s*=>\s*ipcRenderer\.invoke\('migration:commit'/);
 });
+
+test('Windows Main Process blocks preview and direct commit while integration is disabled', () => {
+  const previewStart = main.indexOf("ipcMain.handle('migration:preview'");
+  const commitStart = main.indexOf("ipcMain.handle('migration:commit'");
+  const dataStart = main.indexOf("ipcMain.handle('data:save'", commitStart);
+  assert.ok(previewStart >= 0 && commitStart > previewStart && dataStart > commitStart);
+  const preview = main.slice(previewStart, commitStart);
+  const commit = main.slice(commitStart, dataStart);
+  for (const [name, handler] of [['preview', preview], ['commit', commit]]) {
+    assert.match(handler, /assertOwnerSession\(event\)/,
+      name + ' IPC must require the authenticated owner session');
+    assert.match(handler, /gate\.integrationEnabled !== true/,
+      name + ' IPC must enforce the native integration gate server-side');
+    assert.match(handler, /MIGRATION_INTEGRATION_DISABLED/,
+      name + ' IPC must fail closed with a stable error code');
+    assert.ok(handler.indexOf('gate.integrationEnabled !== true') < handler.indexOf('ensureLanSyncPersistence'),
+      name + ' IPC must reject before creating the persistence facade');
+  }
+});

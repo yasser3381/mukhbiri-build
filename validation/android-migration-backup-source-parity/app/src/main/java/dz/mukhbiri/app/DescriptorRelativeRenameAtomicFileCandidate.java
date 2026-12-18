@@ -204,9 +204,15 @@ final class DescriptorRelativeRenameAtomicFileCandidate {
     private Set<String> names() throws IOException {
         directory.assertCurrent();
         String[] listed = NativeRenameNoReplace.listDirectory(directory.directoryFd());
-        Set<String> result = new HashSet<>();
-        if (listed != null) for (String item : listed) result.add(item);
+        Set<String> result = checkedNames(listed);
         directory.assertCurrent();
+        return result;
+    }
+
+    static Set<String> checkedNames(String[] listed) throws IOException {
+        if (listed == null) throw new IOException("unable to list pinned OwnerData directory");
+        Set<String> result = new HashSet<>();
+        for (String item : listed) result.add(item);
         return result;
     }
 

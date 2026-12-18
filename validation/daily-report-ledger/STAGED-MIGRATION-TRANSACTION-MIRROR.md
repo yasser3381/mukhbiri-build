@@ -11,3 +11,5 @@ Mirrored source components:
 This mirror does not enable migration, modify production state, or replace platform-source acceptance. Android native plugin/CMake publication integration and Windows Main Process/IPC wiring remain separately verified against the private feature branch.
 
 Coordinator mirror correction: retained the harness-specific refresh and refreshJournal methods while adding the fenced commit API, so the existing lock-context persistence adapter contract remains intact.
+
+The private Android lock provider is mirrored under a separate source-specific module so the harness's existing generic lock-context adapter tests retain their original provider contract. Preview IDs are now independent from operation IDs, allowing two previews in the same generation to be tracked independently and rejected as stale after one commits.

@@ -59,6 +59,7 @@ jobs:
         run: node --check validation/daily-report-ledger/android-migration-lock-provider.js
       - name: Check private-source Android migration lock adapter syntax
         run: node --check validation/daily-report-ledger/android-migration-lock-provider-source.js
+      - name: Check private-source Android backup adapter syntax
         run: node --check validation/daily-report-ledger/android-migration-backup-adapter-source.js
       - name: Check Android bridge syntax
         run: node --check validation/daily-report-ledger/android-bridge.js

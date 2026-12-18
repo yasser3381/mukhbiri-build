@@ -4563,3 +4563,12 @@
 - Run 194 هو آخر تحقق لهذا التغيير؛ لا تعِد تشغيله على commit نفسه.
 - public validation branch: `f3c6a229a4b16e1985c5a75e36e8f3070ee58c7d`. private source بقي عند `26f05499fe51442a06b8baf4178504dadbd80792` دون تعديل. `integrationEnabled=false`، ولم يحدث migration أو merge أو release.
 - الخطوة التالية ذات الأولوية ليست إضافة اختبارات مرشحين أخرى؛ بل مراجعة ربط `DescriptorRelativeRenameAtomicFileCandidate` مع `MukhbiriOwnerDataLockCandidatePlugin` في harness، ثم اختبار مسارات OwnerData الفعلية (status/exists/read/write) من Capacitor bridge تحت القفل المشترك. إذا لم يكن الربط آمناً، توثيق الفجوة والتوقف عن توسيع المرشح. بعد ذلك الانتقال إلى تكامل التطبيق الفعلي ضمن موافقة المستخدم، ثم Windows والقبول النهائي.
+
+## Section 306 — ربط مرشح OwnerData ببروتوكول الملفات descriptor-relative (18 ديسمبر 2026)
+
+- بعد نجاح اختبار العملية الثانية في Section 305، تمت مراجعة `MukhbiriOwnerDataLockCandidatePlugin` وظهر أن واجهة Capacitor المرشحة كانت ما تزال تستخدم `File` و`AtomicFile` وعمليات pathname، رغم وجود `DescriptorRelativeRenameAtomicFileCandidate` منفصلاً.
+- عُدّل harness العام فقط في commit `137e7bbea9038af88cd6e75b296a29667db35c56`: كل استدعاء OwnerData تحت lock token يثبت مجلد OwnerData عبر `PinnedOwnerDataDirectoryCandidate`، ويستخدم `DescriptorRelativeRenameAtomicFileCandidate` لعمليات write/read/exists، كما أصبحت حالة وجود الملفات تُقرأ من directory FD المثبت. استُخدم اسم ملف مسطح مشتق من fileType وfileId لتجنب العودة إلى مجلدات فرعية pathname-based.
+- هذا التغيير يربط المرشح الموجود فعلياً بواجهة Capacitor المعزولة؛ لا يعني أنه أصبح جزءاً من التطبيق الخاص أو أن migration أصبح مفعلاً. لم يتغير private source.
+- CI بدأ على commit التغيير: [Android Run 50294841030](https://github.com/yasser3381/mukhbiri-build/actions/runs/50294841030). كان لا يزال قيد التنفيذ عند التوثيق؛ لا تسجل نجاحاً قبل فحص كل الخطوات والسجلات، خصوصاً اختبار `MigrationLockCapacitorBridgeTest.ownerDataEncryptedReadWriteAndExistsRequireTheSharedNativeFlock` الذي يختبر status/write/exists/read عبر Capacitor.
+- إذا نجح الاختبار، تكون الخطوة التالية إضافة اختبار استعادة OwnerData من `.bak` عبر Capacitor bridge وتغطية تصنيف أخطاء النشر/التنظيف، ثم إيقاف توسيع المرشح والانتقال إلى خطة دمج آمنة في المصدر الفعلي بعد مراجعة مستقلة. إذا فشل، أصلح سبب الفشل مرة واحدة ولا تعِد اختبارات ناجحة على commit نفسه.
+- آخر private source معروف بقي `26f05499fe51442a06b8baf4178504dadbd80792`; `integrationEnabled=false`، ولا migration أو merge أو release.

@@ -326,7 +326,7 @@ test('migration commit checks source generation and exact source under coordinat
   const generation = f.coordinator.status().generation;
   const lockContext = { async assertCurrent() {} };
   const next = Object.assign({}, JSON.parse(sourceText), {
-    dailyReportLedger: { schemaVersion: 2, activities: [] }
+    migrationMarker: { schemaVersion: 2 }
   });
   const result = await f.coordinator.commitMigration({
     expectedGeneration: generation,
@@ -340,7 +340,7 @@ test('migration commit checks source generation and exact source under coordinat
   });
   assert.equal(result.status, 'COMMITTED');
   assert.equal(result.generation, generation + 1);
-  assert.deepEqual(JSON.parse(await f.coordinator.load()).dailyReportLedger, next.dailyReportLedger);
+  assert.deepEqual(JSON.parse(await f.coordinator.load()).migrationMarker, next.migrationMarker);
 });
 
 test('migration commit rejects stale generation without appending journal operations', async () => {

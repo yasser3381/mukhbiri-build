@@ -78,7 +78,7 @@ function createMigrationTransaction(options) {
       ok: true,
       ready: true,
       readOnly: true,
-      previewId: operationId,
+      previewId: crypto.randomBytes(16).toString('hex'),
       operationId,
       sourceGeneration: source.generation,
       sourceSha256: source.digest,

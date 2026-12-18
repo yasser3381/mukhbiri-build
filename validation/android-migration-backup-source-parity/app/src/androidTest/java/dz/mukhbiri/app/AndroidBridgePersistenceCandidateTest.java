@@ -123,7 +123,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "throw new Error('direct OwnerData status/gate mismatch: '+JSON.stringify(directStatus));"
                 + "stage='owner-data-status-wrapper-context';const wrapperLock=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.acquireLock();"
                 + "if(!wrapperLock||!wrapperLock.token)throw new Error('could not acquire lock for wrapped OwnerData status diagnostic');"
-                + "const wrapperContext={getNativeToken:()=>wrapperLock.token,assertCurrent:async()=>{const r=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:wrapperLock.token});if(!r||r.ok!==true)throw new Error('wrapped status lock assertion failed');}};"
+                + "window.__wrapperContextDiagnostics={assertCalls:0,tokenCalls:0,tokenValue:null};const wrapperContext={getNativeToken:()=>{window.__wrapperContextDiagnostics.tokenCalls++;window.__wrapperContextDiagnostics.tokenValue=wrapperLock.token;return wrapperLock.token;},assertCurrent:async()=>{window.__wrapperContextDiagnostics.assertCalls++;const r=await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.assertLock({token:wrapperLock.token});if(!r||r.ok!==true)throw new Error('wrapped status lock assertion failed');}};"
                 + "const ownerStatusWithContext=await window.mukhbiriAPI.ownerDataStatus(wrapperContext);"
                 + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token:wrapperLock.token});"
                 + "if(!ownerStatusWithContext||ownerStatusWithContext.state!=='STAGED_DATA_PRESENT'||ownerStatusWithContext.integrationEnabled!==false)"
@@ -139,7 +139,7 @@ public final class AndroidBridgePersistenceCandidateTest {
                 + "throw new Error('migration lock remained held after fail-closed requests');"
                 + "stage='migration-lock-post-gate-release';await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token:lockProbe.token});"
                 + "window.__bridgePersistenceResult='ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS';"
-                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' CODE:'+(e&&e.code||e&&e.errorCode||'none')+' JS_ARGS:'+(window.__readArgsDiagnostic||'not-set')+' STATUS_PROXY_ARGS:'+JSON.stringify(window.__statusProxyDiagnostics||[])+' ERROR:'+(e&&e.stack||e);}})();'started';");
+                + "}catch(e){window.__bridgePersistenceResult='ERROR_STAGE:'+stage+' CODE:'+(e&&e.code||e&&e.errorCode||'none')+' JS_ARGS:'+(window.__readArgsDiagnostic||'not-set')+' WRAPPER_CONTEXT:'+JSON.stringify(window.__wrapperContextDiagnostics||{})+' STATUS_PROXY_ARGS:'+JSON.stringify(window.__statusProxyDiagnostics||[])+' ERROR:'+(e&&e.stack||e);}})();'started';");
 
             assertEquals("ANDROID_BRIDGE_ENCRYPTED_OWNERDATA_ROUNDTRIP_PASS",
                 awaitString(instrumentation, webView, "window.__bridgePersistenceResult || ''", 60));

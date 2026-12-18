@@ -61,6 +61,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
 
     @PluginMethod
     public void writeEncrypted(PluginCall call) {
+        logLockArgumentShape("write-entry", call);
         runWithSharedLock(call, new LockedOperation() {
             @Override public void run() { writeEncryptedLocked(call); }
         });
@@ -161,6 +162,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
 
     @PluginMethod
     public void readEncrypted(PluginCall call) {
+        logLockArgumentShape("read-entry", call);
         runWithSharedLock(call, new LockedOperation() {
             @Override public void run() { readEncryptedLocked(call); }
         });
@@ -214,11 +216,21 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     private static final ThreadLocal<PinnedOwnerDataDirectoryCandidate> ACTIVE_DIRECTORY = new ThreadLocal<>();
     private static final ThreadLocal<DescriptorRelativeRenameAtomicFileCandidate> ACTIVE_STORE = new ThreadLocal<>();
 
+    private static void logLockArgumentShape(String stage, PluginCall call) {
+        JSONObject data = call.getData();
+        Object raw = data.opt("lockToken");
+        android.util.Log.d("OwnerDataCandidate", stage
+            + " keys=" + data.names()
+            + " fieldPresent=" + data.has("lockToken")
+            + " rawType=" + (raw == null ? "null" : raw.getClass().getSimpleName())
+            + " stringPresent=" + (call.getString("lockToken") != null));
+    }
+
     private void runWithSharedLock(PluginCall call, LockedOperation operation) {
+        logLockArgumentShape("before-session", call);
         if (!requireSession(call)) return;
+        logLockArgumentShape("after-session", call);
         String lockToken = call.getString("lockToken");
-        android.util.Log.d("OwnerDataCandidate", "lockToken fieldPresent=" + call.getData().has("lockToken")
-            + " valueNull=" + (lockToken == null) + " valueEmpty=" + (lockToken != null && lockToken.isEmpty()));
         DirectoryFlockLockCandidate lock =
             MukhbiriMigrationBackupLockPlugin.requireLock(lockToken);
         if (lock == null) {

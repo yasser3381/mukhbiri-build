@@ -27,6 +27,11 @@ final class NativeRenameNoReplace {
         return nativeRenameNoReplace(directoryFd, source, target);
     }
 
+    /** Creates a hard link without replacing an existing target; source must be a regular file. */
+    static int linkAt(int directoryFd, String source, String target) {
+        return nativeLinkAt(directoryFd, source, target);
+    }
+
     static int syncDirectory(int directoryFd) {
         return nativeSyncDirectory(directoryFd);
     }
@@ -54,6 +59,7 @@ final class NativeRenameNoReplace {
     private static native int nativeOpenDirectory(String absolutePath);
     private static native int[] nativeCreateAndSyncTracked(int directoryFd, String name, byte[] bytes);
     private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
+    private static native int nativeLinkAt(int directoryFd, String source, String target);
     private static native int nativeSyncDirectory(int directoryFd);
     private static native int nativeMkdirAt(int directoryFd, String name, int mode);
     private static native int nativeOpenDirectoryAt(int directoryFd, String name);

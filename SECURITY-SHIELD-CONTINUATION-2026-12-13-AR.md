@@ -4553,3 +4553,13 @@
 - Run 194 على commit النهائي بعد إصلاح import: https://github.com/yasser3381/mukhbiri-build/actions/runs/50289179124
 - عند كتابة هذا القسم، التشغيل النهائي ما زال قيد التنفيذ؛ لا تسجل نتيجة نجاح قبل اكتماله وفحص سجلات الاختبار.
 - مستودع التطبيق الخاص لم يتغير؛ التكامل والترحيل لا يزالان معطلين.
+
+## Section 305 — إغلاق نتيجة اختبار الكتابة بين عمليتين (18 ديسمبر 2026)
+
+- انتهى Run 194 بنجاح: https://github.com/yasser3381/mukhbiri-build/actions/runs/50289179124 على commit `440a3a8df8d5e0de70e7a728db6cb48504c0b260`، وكل خطوات job `private-source-parity` انتهت success.
+- خطوة `Run isolated Android directory-lock instrumentation` شغّلت الفئة `MigrationBackupDirectoryFlockTest`، والتي تتضمن الاختبار `separateProcessWritesOwnerDataOnlyAfterSharedParentFlockIsReleased`. كما نجحت بقية خطوات workflow، واكتملت مجموعة Android الشاملة: `Finished 120 tests` مع 4 skipped و0 failed، وظهر `BUILD SUCCESSFUL`.
+- الاختبار يثبت أن عملية Android ثانية لا تكمل كتابة OwnerData candidate قبل تحرير العملية الأولى لقفل parent-directory، ثم تكتب بعد تحريره، وتُقرأ البايتات النهائية مطابقة. هذا إثبات لمرشح harness فقط؛ لا يثبت دمج هذا المسار في التطبيق الإنتاجي أو fencing ضد كاتب لا يلتزم بالقفل.
+- Run 193 على commit الوسيط فشل أثناء ترجمة الاختبار لأن `assertArrayEquals(byte[], byte[])` لم يكن مستورداً. إصلاح الاستيراد موجود في commit النهائي الذي نجح عليه Run 194؛ لا حاجة لإعادة Run 193.
+- Run 194 هو آخر تحقق لهذا التغيير؛ لا تعِد تشغيله على commit نفسه.
+- public validation branch: `f3c6a229a4b16e1985c5a75e36e8f3070ee58c7d`. private source بقي عند `26f05499fe51442a06b8baf4178504dadbd80792` دون تعديل. `integrationEnabled=false`، ولم يحدث migration أو merge أو release.
+- الخطوة التالية ذات الأولوية ليست إضافة اختبارات مرشحين أخرى؛ بل مراجعة ربط `DescriptorRelativeRenameAtomicFileCandidate` مع `MukhbiriOwnerDataLockCandidatePlugin` في harness، ثم اختبار مسارات OwnerData الفعلية (status/exists/read/write) من Capacitor bridge تحت القفل المشترك. إذا لم يكن الربط آمناً، توثيق الفجوة والتوقف عن توسيع المرشح. بعد ذلك الانتقال إلى تكامل التطبيق الفعلي ضمن موافقة المستخدم، ثم Windows والقبول النهائي.

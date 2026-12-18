@@ -4676,3 +4676,13 @@
 - أُدرج الاختبار التكاملي الجديد في workflow \`daily-report-ledger-validation.yml\` (Ubuntu/Windows matrix). لم يُشغّل بعد؛ ينتظر نتيجة CI على commit التغيير.
 - هذه التغييرات في harness العام فقط. مصدر التطبيق الخاص بقي عند HEAD \`26f05499fe51442a06b8baf4178504dadbd80792\`، ولم يتغير، ولا يوجد تفعيل أو نشر.
 
+
+
+## Section 314 — نتيجة Windows الأولى وإصلاح اختبار موت العملية
+
+- تشغيل Windows الجديد [50320100648](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320100648) وصل إلى الاختبارات الجديدة:
+  - fencing الدائم: نجح.
+  - تكامل معاملة الترحيل Windows (قفل + backup + MoveFileExW snapshot): نجح.
+  - اختبار موت عملية Node المالكة لم يبدأ فعلياً بسبب نقص import لـ\`spawn\` في ملف الاختبار (\`spawn is not defined\`).
+- فشل الاختبار هنا في harness الاختبار فقط، وليس في قفل Windows أو معاملة الترحيل؛ تم إصلاح import في commit التالي. لا نعيد تشغيل commit الفاشل نفسه.
+- تشغيل Android source-parity المتزامن [50320100732](https://github.com/yasser3381/mukhbiri-build/actions/runs/50320100732) تابع تلقائياً بسبب مسار workflow؛ لم أغيّر private source.

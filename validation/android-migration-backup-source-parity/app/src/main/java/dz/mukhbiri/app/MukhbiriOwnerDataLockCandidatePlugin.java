@@ -217,6 +217,8 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
     private void runWithSharedLock(PluginCall call, LockedOperation operation) {
         if (!requireSession(call)) return;
         String lockToken = call.getString("lockToken");
+        android.util.Log.d("OwnerDataCandidate", "lockToken fieldPresent=" + call.getData().has("lockToken")
+            + " valueNull=" + (lockToken == null) + " valueEmpty=" + (lockToken != null && lockToken.isEmpty()));
         DirectoryFlockLockCandidate lock =
             MukhbiriMigrationBackupLockPlugin.requireLock(lockToken);
         if (lock == null) {

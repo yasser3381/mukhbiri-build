@@ -575,7 +575,10 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         File[] files = dir.listFiles();
         if (files == null) return false;
         for (File file : files) {
-            if (file.isFile() && (file.getName().endsWith(".mgbak") || file.getName().endsWith(".tmp"))) return true;
+            String name = file.getName();
+            // Treat bundle directories and even malformed/symlinked artifact names
+            // as existing backup state: key regeneration must never erase recovery evidence.
+            if (name.endsWith(".mgbak") || name.endsWith(".tmp") || name.endsWith(".bundle")) return true;
         }
         return false;
     }

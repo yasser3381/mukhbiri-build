@@ -5190,3 +5190,28 @@
 
 **الحالة:** تدقيق تشخيصي مكتمل، لا إصلاح برمجي أو تشغيل CI جديد. الإصدار المنشور لا يزال `2.0.39`، و`integrationEnabled=false`.
 
+
+
+## Section 337 — تدقيق اعتماد القفل على directory descriptor قبل إعادة الهيكلة (19 ديسمبر 2026)
+
+**نتيجة فحص أعمق لمرشح Android المعزول:**
+- تأكد أن المرشح لا يملك مجرد اعتماد اسمي على `MukhbiriMigrationBackupLockPlugin`: كائن `DirectoryFlockLockCandidate` هو نوع القفل الذي تعتمد عليه `PinnedOwnerDataDirectoryCandidate.acquire(lock, true)`، ويستخرج منه `parentFd()` لفتح مجلد OwnerData نسبياً والتحقق من هوية inode.
+- إضافة المصدر الفعلية `MukhbiriMigrationBackupPlugin` تستخدم بدلاً من ذلك `RandomAccessFile/FileChannel/FileLock` على ملف `daily-report-migration.lock` داخل مجلد النسخ الاحتياطي. لذلك لا يمكن حذف مدير القفل المنفصل أو تغيير نوعه في الاختبارات فقط؛ سيؤدي ذلك إلى كسر اعتماد تثبيت مجلد OwnerData ما لم يُنقل trusted parent directory descriptor إلى سجل القفل الموحد.
+- المرشح الحالي `MukhbiriOwnerDataLockCandidatePlugin` ليس نسخة من `MukhbiriOwnerDataPlugin` في المصدر؛ إنه مرشح تجريبي يستخدم native directory flock وعمليات descriptor-relative. يجب إبقاء هذا الفرق ظاهراً في أسماء الملفات والوثائق وعدم الادعاء بأن اختبار المرشح يثبت تنفيذ المصدر.
+- مصدر `MukhbiriOwnerSession` الحالي لا يملك generation counter؛ وملف `MukhbiriMigrationBackupPlugin` يملك خريطة handles داخل instance الإضافة. لا يكفي token عشوائي أو تحقق `FileLock.isValid()` وحده لمنع إعادة استخدام token بعد انتهاء جلسة المالك وإعادة فتحها.
+
+**تصميم الربط المطلوب قبل تعديل الكود:**
+1. جعل سجل القفل الموحد في `MukhbiriMigrationBackupPlugin` يحتفظ بمرجع OS lock وبـtrusted parent directory descriptor المرتبط بمجلد التطبيق، مع فحص بقاء مسار المجلد مطابقاً للـinode المثبت.
+2. إتاحة واجهة داخلية package-private لـOwnerData للتحقق من token واسترجاع lock handle نفسه؛ لا تنشأ خريطة tokens أو OS lock ثانية داخل OwnerData أو إضافة مستقلة.
+3. تعديل `PinnedOwnerDataDirectoryCandidate` ليعتمد على واجهة lock handle الموحدة بدلاً من افتراض نوع `DirectoryFlockLockCandidate`، مع إبقاء openat/identity checks وعمليات descriptor-relative كما هي.
+4. إضافة generation إلى `MukhbiriOwnerSession`: يزيد عند unlock وlock وعند انتهاء جلسة فعالة؛ يحفظ lock record الجيل عند الإنشاء، ويرفض كل استخدام إذا اختلف الجيل. يظل release مسموحاً كتنظيف حتى بعد انتهاء الجلسة، ولا يحرر إلا handle المطابق للرمز.
+5. تمرير الرمز من Android bridge إلى OwnerData status/read/write/exists، وإثباته في Capacitor bridge instrumentation، مع عدم تغيير envelope أو مفاتيح التشفير أو تفعيل migration.
+6. مراجعة cleanup عند handleOnDestroy/تدمير الإضافة بحيث لا يبقى OS lock أو descriptor مفتوحاً، مع تجنب أن يؤدي تدمير instance غير مالكة إلى تحرير handles تخص instance أخرى.
+
+**نطاق التنفيذ التالي:**
+- قبل أي تعديل، يجب تحديد ما إذا كان المرشح سيحافظ على directory flock كـOS primitive ويجعل MigrationBackupPlugin هو مالك registry فقط، أم سيستخدم FileLock الموجود في المصدر مع إضافة parent descriptor إلى lock record. لا يجوز مزج النوعين أو اعتبارهما متكافئين دون اختبار تعدد العمليات.
+- بعد اختيار مسار واحد، تعدل Java وOwnerData candidate وPinnedOwnerDataDirectoryCandidate وBridgeActivity وprovider وHTML script wiring والاختبارات المتصلة في commit واحد متماسك.
+- لا CI قبل commit الكود الجديد. بعده تشغل اختبارات Android التي تغير عقدها فقط، ثم build Debug/Release. لا تعاد اختبارات ناجحة على SHA القديم.
+- لا تعديل على المصدر الخاص أو main أو Windows أو release في هذه الخطوة. تظل `integrationEnabled=false` وبوابة الترحيل مغلقة.
+
+**الحالة:** تدقيق بنيوي إضافي مكتمل؛ لم يتغير الكود ولم يبدأ CI أو build أو publish. الإصدار المنشور ما زال `2.0.39`.

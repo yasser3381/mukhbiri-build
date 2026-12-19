@@ -5156,3 +5156,37 @@
 
 **الحالة:** هذا القسم ومذكرة الاستئناف الأساسية تحديثان توثيقيان فقط. لم يتغير كود التطبيق، ولم يبدأ CI جديد أو build أو publish.
 
+## Section 336 — تدقيق بنية مالك القفل في مرشح Android مقابل عقد المصدر الفعلي (19 ديسمبر 2026)
+
+**ما تحقق منه هذا الاستئناف مباشرة:**
+- تمت قراءة المصدر الفعلي الحالي في المستودع الخاص عند commit `f596e8ba30f684c17b69ab76fb4546befd2997bb`: `MukhbiriMigrationBackupPlugin.java` blob `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3`، و`MukhbiriOwnerDataPlugin.java` blob `bc94304146e2804f6b74431a914ce3cd1b5bcea3`، و`android-bridge.js` blob `aec8e0b7b97e1f5d2ec2f8cdd40663ad5797d111`.
+- إضافة المصدر `MukhbiriMigrationBackup` تعرض فعلياً `acquireLock/assertLock/releaseLock/reserveFence`، وتحتفظ بسجل `migrationLocks` داخل instance من الإضافة. كما أن عمليات backup status/write/read تتحقق من lockToken.
+- إضافة المصدر `MukhbiriOwnerData` لا تتحقق حالياً من lockToken في status/writeEncrypted/readEncrypted/existsEncrypted. والجسر الفعلي يستدعي هذه العمليات بلا lockToken.
+- لذلك نقطة الإصلاح هي مشاركة سلطة القفل التي تملكها إضافة النسخ الاحتياطي مع Native OwnerData، مع ربط صلاحية الرمز بجيل جلسة المالك، لا إضافة API ثانية لا يستهلكها المصدر.
+
+**اكتشاف جديد في المرشح العام يوجب عدم اعتماد نجاحه كدليل source parity:**
+- `MukhbiriMigrationBackupPlugin.java` في harness العام يفوض acquire/assert/release إلى `MukhbiriMigrationBackupLockPlugin`.
+- `MukhbiriOwnerDataLockCandidatePlugin.java` يعتمد أيضاً على `MukhbiriMigrationBackupLockPlugin.requireLock`.
+- `MigrationLockBridgeTestActivity` يسجل الإضافتين منفصلتين، واختبارات Capacitor تستخدم `Capacitor.Plugins.MukhbiriMigrationBackupLock` بشكل مباشر.
+- README في harness يصرح بأن هذا integration candidate يستخدم lock plugin مستقلاً ويمثل تغييراً معزولاً، وليس نسخة byte-identical من المصدر. لذلك هذا الـharness يختبر مدير قفل مشتركاً بين إضافتين، بينما عقد المصدر الفعلي يملك API القفل في إضافة MigrationBackup نفسها. هذا اختلاف معماري مؤكد، وليس مجرد اختلاف اسم.
+- لا يجوز حل ذلك باستبدال نصي لاسم plugin أو حذف الصنف المنفصل دون تحديث جميع استدعاءات bridge/persistence/Capacitor tests ودورة حياة القفل. يلزم نقل registry/lock authority إلى عقد إضافة MigrationBackup في المرشح، ثم توصيل OwnerData بها واختبار lifecycle.
+
+**قيد جلسة المالك:**
+- `MukhbiriOwnerSession` في harness لا يحتوي generation counter. ربط token بجيل الجلسة غير مثبت بعد. يجب أن يزيد generation عند unlock/lock وعند اكتشاف expiry، وأن يحتفظ كل lock record بالجيل الذي أنشئ فيه. يجب رفض استخدامه بعد انتهاء/تغير الجيل، مع إبقاء release مسموحاً كتنظيف حتى بعد انتهاء الجلسة.
+- يلزم اختبار أن رمز الجلسة القديمة لا يصبح صالحاً بعد unlock لجلسة جديدة، وأن release لا يحرر handle آخر، وأن إغلاق plugin يحرر كل handles التابعة له بأمان.
+
+**قرار التنفيذ لهذه الجولة:**
+- لم يجر تعديل Java أو JavaScript ولم ينشأ commit برمجي؛ لأن المرشح الحالي يتضمن اعتماداً واسعاً على اسم plugin منفصل في Activity وbridge/tests، وأي تغيير أحادي في ملف Java سيترك عقد Capacitor غير متسق وقد ينتج نجاح compile مع فشل runtime. تم تحديد سطح التغيير المطلوب قبل لمس الملفات.
+- لا CI جديد؛ لا يعاد Run 318 أو Run 212 أو Run 248 على SHA نفسها. لا تشغيل نشر.
+- لا تغيير في المصدر الخاص أو `main` أو release branch. بوابة الترحيل باقية مغلقة.
+
+**نقطة الاستئناف التنفيذية التالية:**
+1. في المرشح العام فقط، جرد كل مستهلك لـ`MukhbiriMigrationBackupLock` في bridge، lock provider، persistence bootstrap، Activity، واختبارات Capacitor.
+2. نقل مصدر الحقيقة للقفل إلى `MukhbiriMigrationBackupPlugin` (الذي يعرض API القفل بالفعل)، وجعل أي توافق test-only مجرد alias/API façade لا يملك registry ولا handles مستقلة؛ أو حذف alias بعد تحويل جميع المستهلكين إلى API المصدر.
+3. إدخال generation binding إلى owner session وlock records مع release cleanup مستقل عن session validity.
+4. جعل OwnerData يتحقق من نفس lock authority قبل status/read/write/exists، دون تغيير صيغة التخزين أو تفعيل migration.
+5. إضافة اختبارات مباشرة بلا token/مع token/بعد release/بعد expiry وبعد إعادة unlock، واختبار عدم تغيير bytes عند الرفض. بعدها فقط commit ثم تشغيل Android المحدد.
+6. لا يعتبر المرشح ناجح source parity حتى يتطابق plugin registration وbridge contract مع المصدر الفعلي، وتظل اختبارات Windows منفصلة إلى أن يتغير نطاقها.
+
+**الحالة:** تدقيق تشخيصي مكتمل، لا إصلاح برمجي أو تشغيل CI جديد. الإصدار المنشور لا يزال `2.0.39`، و`integrationEnabled=false`.
+

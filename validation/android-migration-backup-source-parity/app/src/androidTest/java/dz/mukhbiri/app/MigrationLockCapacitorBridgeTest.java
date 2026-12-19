@@ -40,12 +40,20 @@ public final class MigrationLockCapacitorBridgeTest {
         MukhbiriOwnerSession.unlock(1);
         String oldToken = MukhbiriMigrationBackupPlugin.acquireSharedLock(context);
         assertNotNull("shared lock token acquired in first owner session", oldToken);
+        DirectoryFlockLockCandidate oldLock = MukhbiriMigrationBackupPlugin.requireLock(oldToken);
+        assertNotNull("active native lock handle resolves before relock", oldLock);
 
         MukhbiriOwnerSession.lock();
         MukhbiriOwnerSession.unlock(1);
 
         assertNull("token from the previous owner-session generation is stale",
             MukhbiriMigrationBackupPlugin.requireLock(oldToken));
+        try {
+            oldLock.assertCurrent();
+            throw new AssertionError("native lock handle remained current after owner relock");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("owner session generation changed"));
+        }
         assertTrue("stale token can still release only its own native handle",
             MukhbiriMigrationBackupPlugin.releaseSharedLock(oldToken));
         MukhbiriOwnerSession.lock();

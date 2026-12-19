@@ -4,55 +4,47 @@
   if (root) root.MukhbiriAndroidMigrationLockProvider = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
+  function fail(code, message) { var error = new Error(message); error.code = code; throw error; }
 
-/**
- * Adapts the Capacitor MukhbiriMigrationBackup plugin to the
- * lan-sync-v2-persistence lockProvider contract. This is an opt-in adapter:
- * callers must explicitly supply a registered native plugin instance.
- */
-function createAndroidMigrationLockProvider(nativePlugin) {
-  if (!nativePlugin || typeof nativePlugin.acquireLock !== 'function'
-      || typeof nativePlugin.assertLock !== 'function'
-      || typeof nativePlugin.releaseLock !== 'function') {
-    throw new TypeError('A registered MukhbiriMigrationBackup Capacitor plugin is required.');
-  }
-
-  return Object.freeze({
-    async acquire() {
-      const acquired = await nativePlugin.acquireLock();
-      const token = acquired && acquired.token;
-      if (typeof token !== 'string' || token.length < 16) {
-        throw new Error('Native migration lock returned an invalid token.');
-      }
-      let closed = false;
-      return Object.freeze({
-        // Native backup adapters can forward this opaque token to the backup plugin,
-        // allowing it to validate/reuse the same lock instead of opening a second flock.
-        getNativeToken() {
-          if (closed) {
-            const error = new Error('Android migration lock handle is closed.');
-            error.code = 'PERSISTENCE_LOCK_CLOSED';
-            throw error;
-          }
-          return token;
-        },
-        async assertCurrent() {
-          if (closed) {
-            const error = new Error('Android migration lock handle is closed.');
-            error.code = 'PERSISTENCE_LOCK_CLOSED';
-            throw error;
-          }
-          await nativePlugin.assertLock({ token });
-        },
-        async close() {
-          if (closed) return;
-          await nativePlugin.releaseLock({ token });
-          closed = true;
-        }
-      });
+  function createAndroidMigrationLockProvider(nativePlugin) {
+    if (!nativePlugin || typeof nativePlugin.acquireLock !== 'function'
+        || typeof nativePlugin.assertLock !== 'function'
+        || typeof nativePlugin.reserveFence !== 'function'
+        || typeof nativePlugin.releaseLock !== 'function') {
+      throw new TypeError('The registered MukhbiriMigrationBackup lock methods are required.');
     }
-  });
-}
-
-return Object.freeze({ createAndroidMigrationLockProvider });
+    return Object.freeze({
+      async acquire() {
+        var acquired = await nativePlugin.acquireLock();
+        var token = acquired && acquired.token;
+        if (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token)) {
+          fail('ANDROID_MIGRATION_LOCK_INVALID', 'Android returned an invalid migration lock token.');
+        }
+        var closed = false;
+        function assertOpen() {
+          if (closed) fail('PERSISTENCE_LOCK_CLOSED', 'Android migration lock handle is closed.');
+        }
+        return Object.freeze({
+          getNativeToken: function () { assertOpen(); return token; },
+          async assertCurrent() { assertOpen(); await nativePlugin.assertLock({ token: token }); },
+          async reserveFence() {
+            assertOpen();
+            await nativePlugin.assertLock({ token: token });
+            var result = await nativePlugin.reserveFence({ token: token });
+            if (!result || result.ok !== true || !Number.isSafeInteger(result.fence) || result.fence < 1) {
+              fail('ANDROID_MIGRATION_FENCE_INVALID', 'Android did not return a durable fencing value.');
+            }
+            await nativePlugin.assertLock({ token: token });
+            return result.fence;
+          },
+          async close() {
+            if (closed) return;
+            await nativePlugin.releaseLock({ token: token });
+            closed = true;
+          }
+        });
+      }
+    });
+  }
+  return Object.freeze({ createAndroidMigrationLockProvider: createAndroidMigrationLockProvider });
 });

@@ -58,7 +58,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private static final byte[] MAGIC = "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
     private static final String FENCE_FILE = "daily-report-migration.fence";
     private static final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
-    private static final Map<String, Long> heldLockGenerations = new HashMap<>();
     /** The registered backup plugin is the sole owner of lock handles and session generations. */
     static String acquireSharedLock(Context context) throws Exception {
         long generation = MukhbiriOwnerSession.activeGeneration();
@@ -67,7 +66,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         if (!directory.exists() && !directory.mkdirs()) {
             throw new java.io.IOException("unable to create private migration backup directory");
         }
-        DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(directory);
+        DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(directory, generation);
         String token = UUID.randomUUID().toString().replace("-", "");
         synchronized (heldLocks) {
             if (MukhbiriOwnerSession.activeGeneration() != generation) {
@@ -75,7 +74,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 throw new IllegalStateException("owner session changed while acquiring migration lock");
             }
             heldLocks.put(token, lock);
-            heldLockGenerations.put(token, generation);
         }
         return token;
     }
@@ -83,13 +81,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     static DirectoryFlockLockCandidate requireLock(String token) {
         if (token == null || !token.matches("[a-f0-9]{32}")) return null;
         DirectoryFlockLockCandidate lock;
-        Long generation;
-        synchronized (heldLocks) {
-            lock = heldLocks.get(token);
-            generation = heldLockGenerations.get(token);
-        }
-        if (lock == null || generation == null
-                || MukhbiriOwnerSession.activeGeneration() != generation.longValue()) return null;
+        synchronized (heldLocks) { lock = heldLocks.get(token); }
+        if (lock == null) return null;
         try { lock.assertCurrent(); return lock; }
         catch (Exception error) { return null; }
     }
@@ -105,7 +98,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         DirectoryFlockLockCandidate lock;
         synchronized (heldLocks) {
             lock = heldLocks.remove(token);
-            heldLockGenerations.remove(token);
         }
         if (lock == null) return false;
         synchronized (lock) { lock.close(); }
@@ -365,7 +357,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         synchronized (heldLocks) {
             toClose = new HashMap<>(heldLocks);
             heldLocks.clear();
-            heldLockGenerations.clear();
         }
         for (Map.Entry<String, DirectoryFlockLockCandidate> entry : toClose.entrySet()) {
             try { entry.getValue().close(); }

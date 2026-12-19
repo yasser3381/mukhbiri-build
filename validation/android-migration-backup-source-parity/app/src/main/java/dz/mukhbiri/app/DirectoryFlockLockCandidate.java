@@ -13,16 +13,22 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
     private int directoryFd;
     private final String parentPath;
     private final String directoryName;
+    private final long ownerSessionGeneration;
     private boolean closed;
 
-    private DirectoryFlockLockCandidate(int parentFd, int directoryFd, String parentPath, String directoryName) {
+    private DirectoryFlockLockCandidate(int parentFd, int directoryFd, String parentPath, String directoryName, long ownerSessionGeneration) {
         this.parentFd = parentFd;
         this.directoryFd = directoryFd;
         this.parentPath = parentPath;
         this.directoryName = directoryName;
+        this.ownerSessionGeneration = ownerSessionGeneration;
     }
 
     static DirectoryFlockLockCandidate acquire(File trustedPrivateDirectory) throws IOException {
+        return acquire(trustedPrivateDirectory, -1L);
+    }
+
+    static DirectoryFlockLockCandidate acquire(File trustedPrivateDirectory, long ownerSessionGeneration) throws IOException {
         if (trustedPrivateDirectory == null || !trustedPrivateDirectory.isDirectory()) {
             throw new IllegalArgumentException("trusted app-private directory is required");
         }
@@ -60,7 +66,7 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
             if (!NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, childFd, name)) {
                 throw new IOException("trusted child directory identity changed during acquisition");
             }
-            return new DirectoryFlockLockCandidate(parentFd, childFd, absoluteParentPath, name);
+            return new DirectoryFlockLockCandidate(parentFd, childFd, absoluteParentPath, name, ownerSessionGeneration);
         } catch (Throwable error) {
             int childCloseError = NativeRenameNoReplace.closeDirectory(childFd);
             int releaseError = NativeRenameNoReplace.releaseDirectoryFlock(parentFd);
@@ -92,6 +98,10 @@ final class DirectoryFlockLockCandidate implements AutoCloseable {
 
     synchronized void assertCurrent() throws IOException {
         ensureOpen();
+        if (ownerSessionGeneration >= 0L
+                && MukhbiriOwnerSession.activeGeneration() != ownerSessionGeneration) {
+            throw new IOException("owner session generation changed while migration lock was held");
+        }
         if (!NativeRenameNoReplace.isDirectoryPathCurrent(parentFd, parentPath)
                 || !NativeRenameNoReplace.isDirectoryAtCurrent(parentFd, directoryFd, directoryName)) {
             throw new IOException("trusted backup directory pathname no longer identifies the locked directory inode");

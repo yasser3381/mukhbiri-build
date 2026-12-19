@@ -40,6 +40,8 @@ jobs:
         run: node --test validation/android-packaging-contract/main-activity-generation.test.cjs
       - name: Execute pinned Android post-sync output contract
         run: node --test validation/android-packaging-contract/post-sync-output-contract.test.cjs
+      - name: Verify exact Android source backup-plugin and shared-lock registration contract
+        run: node --test validation/daily-report-ledger/android-native-plugin-lock-registration-source-contract.test.cjs
       - name: Check ledger syntax
         run: node --check validation/daily-report-ledger/daily-report-ledger.js
       - name: Check migration syntax

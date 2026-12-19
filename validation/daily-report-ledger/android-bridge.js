@@ -6,7 +6,7 @@
   if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
   var P = C.Plugins || {};
   var LanSync = P.MukhbiriLanSync;
-  var OwnerAuth = P.MukhbiriOwnerAuth, OwnerIdentity = P.MukhbiriOwnerIdentity, OwnerData = P.MukhbiriOwnerData, MigrationBackup = P.MukhbiriMigrationBackup, MigrationBackupLock = P.MukhbiriMigrationBackupLock, SecureStore = P.MukhbiriSecureStore; var RootRecovery = P.MukhbiriRootRecovery;
+  var OwnerAuth = P.MukhbiriOwnerAuth, OwnerIdentity = P.MukhbiriOwnerIdentity, OwnerData = P.MukhbiriOwnerData, MigrationBackup = P.MukhbiriMigrationBackup, SecureStore = P.MukhbiriSecureStore; var RootRecovery = P.MukhbiriRootRecovery;
   var FS = P.Filesystem, Share = P.Share, LN = P.LocalNotifications, Http = P.CapacitorHttp, DocumentShare = P.MukhbiriDocumentShare;
 
   var NOTIF_CHANNEL = 'mukhbiri_requests_sound_v1';
@@ -1043,10 +1043,10 @@
   function getMigrationLockProvider() {
     if (migrationLockProvider) return migrationLockProvider;
     var api = window.MukhbiriAndroidMigrationLockProvider;
-    if (!MigrationBackupLock || !api || typeof api.createAndroidMigrationLockProvider !== 'function') {
+    if (!MigrationBackup || !api || typeof api.createAndroidMigrationLockProvider !== 'function') {
       throw new Error('قفل Android المشترك لعمليات التخزين والنسخ الاحتياطي غير متاح.');
     }
-    migrationLockProvider = api.createAndroidMigrationLockProvider(MigrationBackupLock);
+    migrationLockProvider = api.createAndroidMigrationLockProvider(MigrationBackup);
     return migrationLockProvider;
   }
   async function withMigrationLockToken(lockContext, operation) {
@@ -1084,7 +1084,7 @@
   }
   async function migrationBackupStatus(lockContext) {
     if (!MigrationBackup || typeof MigrationBackup.status !== 'function'
-        || (!MigrationBackupLock && !(lockContext && typeof lockContext.getNativeToken === 'function'))) {
+        || (!MigrationBackup && !(lockContext && typeof lockContext.getNativeToken === 'function'))) {
       return { state: 'UNAVAILABLE', integrationEnabled: false };
     }
     return withMigrationLockToken(lockContext, function (lockToken) {

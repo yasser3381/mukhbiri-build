@@ -2,6 +2,7 @@ package dz.mukhbiri.app;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -34,6 +35,23 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class MigrationLockCapacitorBridgeTest {
 
     @Test
+    public void oldOwnerSessionTokenIsRejectedAfterRelockButCanStillBeReleased() throws Exception {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        MukhbiriOwnerSession.unlock(1);
+        String oldToken = MukhbiriMigrationBackupPlugin.acquireSharedLock(context);
+        assertNotNull("shared lock token acquired in first owner session", oldToken);
+
+        MukhbiriOwnerSession.lock();
+        MukhbiriOwnerSession.unlock(1);
+
+        assertNull("token from the previous owner-session generation is stale",
+            MukhbiriMigrationBackupPlugin.requireLock(oldToken));
+        assertTrue("stale token can still release only its own native handle",
+            MukhbiriMigrationBackupPlugin.releaseSharedLock(oldToken));
+        MukhbiriOwnerSession.lock();
+    }
+
+    @Test
     public void ownerDataEncryptedReadWriteAndExistsRequireTheSharedNativeFlock() throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         android.content.Context context = instrumentation.getTargetContext();
@@ -64,7 +82,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 + "()=>p.existsEncrypted({fileType:'journal',fileId:'" + fileId + "'})]){"
                 + "try{await fn();}catch(e){if(e.code==='LOCK_REQUIRED')rejected++;else throw e;}}"
                 + "if(rejected!==4)throw new Error('OwnerData status/read/write/exists did not all reject missing lock token');"
-                + "const lock=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
+                + "const lock=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
                 + "const held=await lock.acquireLock();window.__ownerDataLockToken=held.token;"
                 + "const status=await p.status({lockToken:held.token});"
                 + "if(status.integrationEnabled!==false)throw new Error('OwnerData status unexpectedly enabled integration');"
@@ -79,7 +97,7 @@ public final class MigrationLockCapacitorBridgeTest {
 
             String token = (String) evaluate(instrumentation, webView, "window.__ownerDataLockToken");
             java.lang.reflect.Field heldField =
-                MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+                MukhbiriMigrationBackupPlugin.class.getDeclaredField("heldLocks");
             heldField.setAccessible(true);
             @SuppressWarnings("unchecked")
             java.util.Map<String, DirectoryFlockLockCandidate> held =
@@ -158,7 +176,7 @@ public final class MigrationLockCapacitorBridgeTest {
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");
             evaluate(instrumentation, webView,
                 "(async()=>{try{const token=window.__ownerDataLockToken;"
-                + "await window.Capacitor.Plugins.MukhbiriMigrationBackupLock.releaseLock({token});"
+                + "await window.Capacitor.Plugins.MukhbiriMigrationBackup.releaseLock({token});"
                 + "let staleRejected=false;try{await window.Capacitor.Plugins.MukhbiriOwnerData.readEncrypted({lockToken:token,fileType:'journal',fileId:'" + fileId + "'});}"
                 + "catch(e){staleRejected=e.code==='LOCK_REQUIRED';}"
                 + "if(!staleRejected)throw new Error('stale lock token was accepted after release');"
@@ -190,7 +208,7 @@ public final class MigrationLockCapacitorBridgeTest {
             long readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
             while (System.nanoTime() < readyDeadline) {
                 Object value = evaluate(instrumentation, webView,
-                        "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackupLock)");
+                        "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackup)");
                 if (Boolean.TRUE.equals(value)) {
                     bridgeReady = true;
                     break;
@@ -200,7 +218,7 @@ public final class MigrationLockCapacitorBridgeTest {
             assertTrue("Capacitor JS bridge and registered native plugin become available", bridgeReady);
 
             evaluate(instrumentation, webView,
-                    "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
+                    "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
                     + "const a=await p.acquireLock();if(!a||typeof a.token!=='string')throw new Error('missing token');"
                     + "await p.assertLock({token:a.token});window.__migrationLockToken=a.token;"
                     + "window.__migrationLockResult='ACQUIRED_AND_ASSERTED';"
@@ -249,7 +267,7 @@ public final class MigrationLockCapacitorBridgeTest {
             assertEquals("BUNDLE_CAPACITOR_WRITE_READ_STATUS_PASS:BACKUPS_PRESENT", bundleResult);
 
             java.lang.reflect.Field heldField =
-                    MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+                    MukhbiriMigrationBackupPlugin.class.getDeclaredField("heldLocks");
             heldField.setAccessible(true);
             @SuppressWarnings("unchecked")
             java.util.Map<String, DirectoryFlockLockCandidate> held =
@@ -292,7 +310,7 @@ public final class MigrationLockCapacitorBridgeTest {
             synchronized (lock) {
                 evaluate(instrumentation, webView, "window.__migrationLockResult='';");
                 evaluate(instrumentation, webView,
-                        "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackupLock;"
+                        "(async()=>{try{const p=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
                         + "const r=await p.releaseLock({token:window.__migrationLockToken});"
                         + "window.__migrationLockResult=JSON.stringify(r);"
                         + "}catch(e){window.__migrationLockResult='ERROR:'+String(e);}})();'started';");
@@ -330,21 +348,21 @@ public final class MigrationLockCapacitorBridgeTest {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
             while (System.nanoTime() < deadline) {
                 Object value = evaluate(instrumentation, webView,
-                    "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackupLock"
+                    "Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MukhbiriMigrationBackup"
                     + " && window.MukhbiriLanSyncV2Persistence && window.MukhbiriLanSyncV2Journal"
                     + " && window.MukhbiriAndroidMigrationLockProvider && window.MukhbiriLanSyncAndroidBootstrap)");
                 if (Boolean.TRUE.equals(value)) { ready = true; break; }
                 Thread.sleep(100);
             }
             Object diagnostics = evaluate(instrumentation, webView,
-                "JSON.stringify({url:location.href,capacitor:!!window.Capacitor,plugin:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackupLock),sha:typeof window.MukhbiriSha256,core:typeof window.MukhbiriLanSyncV2Core,journal:typeof window.MukhbiriLanSyncV2Journal,persistence:typeof window.MukhbiriLanSyncV2Persistence,lockProvider:typeof window.MukhbiriAndroidMigrationLockProvider,bootstrap:typeof window.MukhbiriLanSyncAndroidBootstrap,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
+                "JSON.stringify({url:location.href,capacitor:!!window.Capacitor,plugin:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackup),sha:typeof window.MukhbiriSha256,core:typeof window.MukhbiriLanSyncV2Core,journal:typeof window.MukhbiriLanSyncV2Journal,persistence:typeof window.MukhbiriLanSyncV2Persistence,lockProvider:typeof window.MukhbiriAndroidMigrationLockProvider,bootstrap:typeof window.MukhbiriLanSyncAndroidBootstrap,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
             assertTrue("WebView loads the real persistence facade and registered native lock plugin; diagnostics=" + diagnostics, ready);
 
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");
             evaluate(instrumentation, webView,
                 "                (async()=>{\n" +
                 "                  try {\n" +
-                "                    const nativeLock = window.Capacitor.Plugins.MukhbiriMigrationBackupLock;\n" +
+                "                    const nativeLock = window.Capacitor.Plugins.MukhbiriMigrationBackup;\n" +
                 "                    const nativeOwnerData = window.Capacitor.Plugins.MukhbiriOwnerData;\n" +
                 "                    const baseLockProvider = window.MukhbiriAndroidMigrationLockProvider.createAndroidMigrationLockProvider(nativeLock);\n" +
                 "                    let activeNativeToken = null;\n" +
@@ -464,7 +482,7 @@ public final class MigrationLockCapacitorBridgeTest {
             assertEquals("PERSISTENCE_NATIVE_FLOCK_SAVE_LOAD_EXPORT_IMPORT_CONFLICT_RESOLVE_PASS", result);
 
             java.lang.reflect.Field heldField =
-                MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+                MukhbiriMigrationBackupPlugin.class.getDeclaredField("heldLocks");
             heldField.setAccessible(true);
             @SuppressWarnings("unchecked")
             java.util.Map<String, DirectoryFlockLockCandidate> held =

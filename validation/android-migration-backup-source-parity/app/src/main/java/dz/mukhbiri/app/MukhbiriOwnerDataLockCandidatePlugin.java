@@ -232,7 +232,7 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
         logLockArgumentShape("after-session", call);
         String lockToken = call.getString("lockToken");
         DirectoryFlockLockCandidate lock =
-            MukhbiriMigrationBackupLockPlugin.requireLock(lockToken);
+            MukhbiriMigrationBackupPlugin.requireLock(lockToken);
         if (lock == null) {
             Object rawLockToken = call.getData().opt("lockToken");
             String reason;

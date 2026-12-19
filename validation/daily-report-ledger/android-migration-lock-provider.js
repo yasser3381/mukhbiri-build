@@ -6,7 +6,7 @@
   'use strict';
 
 /**
- * Adapts the Capacitor MukhbiriMigrationBackupLock plugin to the
+ * Adapts the Capacitor MukhbiriMigrationBackup plugin to the
  * lan-sync-v2-persistence lockProvider contract. This is an opt-in adapter:
  * callers must explicitly supply a registered native plugin instance.
  */
@@ -14,7 +14,7 @@ function createAndroidMigrationLockProvider(nativePlugin) {
   if (!nativePlugin || typeof nativePlugin.acquireLock !== 'function'
       || typeof nativePlugin.assertLock !== 'function'
       || typeof nativePlugin.releaseLock !== 'function') {
-    throw new TypeError('A registered MukhbiriMigrationBackupLock Capacitor plugin is required.');
+    throw new TypeError('A registered MukhbiriMigrationBackup Capacitor plugin is required.');
   }
 
   return Object.freeze({

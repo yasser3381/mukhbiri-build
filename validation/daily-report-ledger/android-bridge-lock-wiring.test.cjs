@@ -10,9 +10,9 @@ const bridge = fs.readFileSync(path.join(root, 'android-bridge.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 test('Android bridge supplies the native migration lock provider to every persistence facade instance', () => {
-  assert.match(bridge, /MigrationBackupLock\s*=\s*P\.MukhbiriMigrationBackupLock/);
+  assert.match(bridge, /MigrationBackup\s*=\s*P\.MukhbiriMigrationBackup/);
   assert.match(bridge, /MukhbiriAndroidMigrationLockProvider/);
-  assert.match(bridge, /createAndroidMigrationLockProvider\(MigrationBackupLock\)/);
+  assert.match(bridge, /createAndroidMigrationLockProvider\(MigrationBackup\)/);
   assert.match(bridge, /lockProvider:\s*lockProvider/);
 });
 

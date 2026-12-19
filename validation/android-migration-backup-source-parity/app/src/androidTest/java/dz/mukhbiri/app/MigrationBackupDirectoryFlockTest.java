@@ -108,8 +108,8 @@ public final class MigrationBackupDirectoryFlockTest {
                 "directory-flock-destroy-" + UUID.randomUUID().toString().replace("-", ""));
         assertTrue(root.mkdir());
         DirectoryFlockLockCandidate held = DirectoryFlockLockCandidate.acquire(root);
-        MukhbiriMigrationBackupLockPlugin plugin = new MukhbiriMigrationBackupLockPlugin();
-        java.lang.reflect.Field field = MukhbiriMigrationBackupLockPlugin.class.getDeclaredField("heldLocks");
+        MukhbiriMigrationBackupPlugin plugin = new MukhbiriMigrationBackupPlugin();
+        java.lang.reflect.Field field = MukhbiriMigrationBackupPlugin.class.getDeclaredField("heldLocks");
         field.setAccessible(true);
         @SuppressWarnings("unchecked")
         java.util.Map<String, DirectoryFlockLockCandidate> heldLocks =

@@ -7,6 +7,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.AtomicFile;
+import android.util.Log;
 import java.io.FileOutputStream;
 
 import com.getcapacitor.JSObject;
@@ -27,6 +28,8 @@ import java.security.MessageDigest;
 import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -54,12 +57,66 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private static final int MAX_STORED_BYTES = MAX_PLAIN_BYTES + 1024;
     private static final byte[] MAGIC = "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
     private static final String FENCE_FILE = "daily-report-migration.fence";
-    /** All lock API methods delegate to the single DirectoryFlock manager. */
+    private static final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
+    private static final Map<String, Long> heldLockGenerations = new HashMap<>();
+    /** The registered backup plugin is the sole owner of lock handles and session generations. */
+    static String acquireSharedLock(Context context) throws Exception {
+        long generation = MukhbiriOwnerSession.activeGeneration();
+        if (generation < 0L) throw new IllegalStateException("owner session is not active");
+        File directory = new File(context.getFilesDir(), ROOT);
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new java.io.IOException("unable to create private migration backup directory");
+        }
+        DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(directory);
+        String token = UUID.randomUUID().toString().replace("-", "");
+        synchronized (heldLocks) {
+            if (MukhbiriOwnerSession.activeGeneration() != generation) {
+                try { lock.close(); } catch (Exception ignored) { }
+                throw new IllegalStateException("owner session changed while acquiring migration lock");
+            }
+            heldLocks.put(token, lock);
+            heldLockGenerations.put(token, generation);
+        }
+        return token;
+    }
+
+    static DirectoryFlockLockCandidate requireLock(String token) {
+        if (token == null || !token.matches("[a-f0-9]{32}")) return null;
+        DirectoryFlockLockCandidate lock;
+        Long generation;
+        synchronized (heldLocks) {
+            lock = heldLocks.get(token);
+            generation = heldLockGenerations.get(token);
+        }
+        if (lock == null || generation == null
+                || MukhbiriOwnerSession.activeGeneration() != generation.longValue()) return null;
+        try { lock.assertCurrent(); return lock; }
+        catch (Exception error) { return null; }
+    }
+
+    static void assertSharedLock(String token) throws Exception {
+        DirectoryFlockLockCandidate lock = requireLock(token);
+        if (lock == null) throw new java.io.IOException("shared migration lock is absent, expired, or stale");
+        synchronized (lock) { lock.assertCurrent(); }
+    }
+
+    static boolean releaseSharedLock(String token) throws Exception {
+        if (token == null || !token.matches("[a-f0-9]{32}")) return false;
+        DirectoryFlockLockCandidate lock;
+        synchronized (heldLocks) {
+            lock = heldLocks.remove(token);
+            heldLockGenerations.remove(token);
+        }
+        if (lock == null) return false;
+        synchronized (lock) { lock.close(); }
+        return true;
+    }
+
     @PluginMethod
     public void acquireLock(PluginCall call) {
         if (!requireOwner(call)) return;
         try {
-            String token = MukhbiriMigrationBackupLockPlugin.acquireSharedLock(getContext());
+            String token = acquireSharedLock(getContext());
             JSObject out = new JSObject(); out.put("ok", true); out.put("token", token); call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر الحصول على قفل ترحيل مشترك؛ لم تتغير البيانات.");
@@ -70,7 +127,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     public void assertLock(PluginCall call) {
         if (!requireOwner(call)) return;
         try {
-            MukhbiriMigrationBackupLockPlugin.assertSharedLock(call.getString("token"));
+            assertSharedLock(call.getString("token"));
             JSObject out = new JSObject(); out.put("ok", true); call.resolve(out);
         } catch (Exception error) {
             call.reject("فُقد قفل الترحيل أو انتهت صلاحيته؛ أُوقفت العملية.");
@@ -80,7 +137,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     @PluginMethod
     public void releaseLock(PluginCall call) {
         try {
-            boolean released = MukhbiriMigrationBackupLockPlugin.releaseSharedLock(call.getString("token"));
+            boolean released = releaseSharedLock(call.getString("token"));
             JSObject out = new JSObject(); out.put("ok", released); call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر تأكيد تحرير قفل الترحيل.");
@@ -146,7 +203,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     }
 
     private static DirectoryFlockLockCandidate requireMigrationLock(String token) throws Exception {
-        DirectoryFlockLockCandidate lock = MukhbiriMigrationBackupLockPlugin.requireLock(token);
+        DirectoryFlockLockCandidate lock = requireLock(token);
         if (lock == null) throw new IllegalStateException("shared migration lock is absent or stale");
         lock.assertCurrent();
         return lock;
@@ -300,6 +357,23 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (stored != null) Arrays.fill(stored, (byte) 0);
             if (plain != null) Arrays.fill(plain, (byte) 0);
         }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        Map<String, DirectoryFlockLockCandidate> toClose;
+        synchronized (heldLocks) {
+            toClose = new HashMap<>(heldLocks);
+            heldLocks.clear();
+            heldLockGenerations.clear();
+        }
+        for (Map.Entry<String, DirectoryFlockLockCandidate> entry : toClose.entrySet()) {
+            try { entry.getValue().close(); }
+            catch (Exception error) {
+                Log.e("MigrationBackup", "Failed to release native migration lock during plugin destruction", error);
+            }
+        }
+        super.handleOnDestroy();
     }
 
     private boolean requireOwner(PluginCall call) {

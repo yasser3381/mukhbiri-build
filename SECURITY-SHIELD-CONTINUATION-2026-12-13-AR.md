@@ -4923,3 +4923,24 @@
 1. فصل تشخيص GitHub runner/check-run عن نتائج اختبارات التطبيق؛ لا نعدّل كود المنتج لمعالجة job لم يبدأ.
 2. بناء اختبار قبول صريح يثبت أن plugin متاح في Capacitor runtime وأن حالة البوابة مغلقة تمنع preview/commit على Android وWindows.
 3. بعد قبول هذه المرحلة، لا تُفتح البوابة إلا في فرع تحقق منفصل وباختبارات end-to-end تشمل إنشاء النسخة، قراءة/تحقق bytes، ثم إثبات أن أي تغيير بيانات يأتي بعد نجاح backup. لا نشر ولا تعديل main في هذه المرحلة.
+
+
+## Section 326 — حسم اختلاف واجهة قفل Android بين المصدر والمرشح (19 ديسمبر 2026)
+
+**تصحيح نتيجة الفحص الأولي:** عدم وجود تسجيل مستقل باسم `MukhbiriMigrationBackupLockPlugin` في `MainActivity` ليس عيباً في مصدر التطبيق الحالي. الفحص الكامل أثبت أن المصدر يستخدم إضافة Capacitor واحدة باسم `MukhbiriMigrationBackup`، وهي نفسها تنفذ `acquireLock` و`assertLock` و`releaseLock` و`reserveFence`. لذلك تسجيل `MukhbiriMigrationBackupPlugin` وحده في `post-sync.js` هو التصميم الفعلي، ولا ينبغي إضافة تسجيل لإضافة منفصلة غير موجودة في المصدر.
+
+**أدلة المصدر عند HEAD `f596e8ba30f684c17b69ab76fb4546befd2997bb`:**
+- `MukhbiriMigrationBackupPlugin.java` يعلن `@CapacitorPlugin(name = "MukhbiriMigrationBackup")` وينفذ واجهات القفل الأربع ضمن الإضافة نفسها.
+- `lan-sync-v2-android-migration-lock-provider.js` يقبل كائن الإضافة نفسها، ويتحقق من وجود واجهات القفل الأربع.
+- `android-bridge.js` يمرر `MigrationBackup` إلى `createAndroidMigrationLockProvider`، ويستخدم القفل المشترك لعمليات النسخ الاحتياطي.
+- `index.html` يحمل `lan-sync-v2-android-migration-lock-provider.js` قبل واجهة persistence.
+- `post-sync.js` ينسخ `MukhbiriMigrationBackupPlugin.java` ويسجل `MukhbiriMigrationBackupPlugin.class` في MainActivity.
+
+**مصدر الالتباس في مستودع التحقق:**
+- الملف المرشح `validation/daily-report-ledger/android-bridge.js` واختبار `android-bridge-lock-wiring.test.cjs` يعكسان تصميماً مرشحاً منفصلاً باسم `MukhbiriMigrationBackupLock`.
+- في المقابل، `android-bridge-source.js` و`android-migration-lock-provider-source.js` ولقطة `MukhbiriMigrationBackupPlugin.java` تمثل تصميم المصدر ذي الإضافة الواحدة.
+- اختبار قبول Android المرشح `AndroidBridgePersistenceCandidateTest` يستدعي `Capacitor.Plugins.MukhbiriMigrationBackupLock`؛ لا يجوز اعتبار هذا الاستدعاء دليلاً على واجهة المصدر الحالية. يجب فصل نتائج candidate عن source parity في أي تقرير أو اختبار لاحق.
+
+**القرار:** لا تعديل على مصدر الإنتاج ولا إضافة تسجيل زائف إلى MainActivity. الخطوة التالية هي جعل قبول Android في harness يختبر عقد المصدر الفعلي ذي الإضافة الواحدة، أو يوسم اختبارات الإضافة المنفصلة بوضوح على أنها candidate-only، ثم تشغيل اختبار قبول Android على هذا الأساس. تبقى بوابة الترحيل مغلقة (`integrationEnabled=false`).
+
+**حالة CI:** لم يُنشأ تشغيل جديد نتيجة هذا التدقيق. تشغيل المصدر `50364141595` ما زال فاشلاً قبل الخطوات، وتشغيلات validation الناجحة السابقة لا يعاد تنفيذها على commits نفسها.

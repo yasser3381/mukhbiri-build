@@ -130,7 +130,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     public void releaseLock(PluginCall call) {
         try {
             boolean released = releaseSharedLock(call.getString("token"));
-            JSObject out = new JSObject(); out.put("ok", released); call.resolve(out);
+            JSObject out = new JSObject(); out.put("released", released); call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر تأكيد تحرير قفل الترحيل.");
         }

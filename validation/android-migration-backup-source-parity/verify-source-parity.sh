@@ -14,7 +14,7 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-expected_candidate_plugin="a9247d423764438d0c26fa15f389eb229a3e2686"
+expected_candidate_plugin="ad621923bf2335301f194f1dc99d380ec47630d9"
 expected_session="07c4208d3ff5eb767c9bd3856d6a9dc597f6753a"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
@@ -55,6 +55,7 @@ if ! grep -Fq 'acquireLock(PluginCall call)' "$app_plugin" \
   || ! grep -Fq 'assertLock(PluginCall call)' "$app_plugin" \
   || ! grep -Fq 'reserveFence(PluginCall call)' "$app_plugin" \
   || ! grep -Fq 'releaseLock(PluginCall call)' "$app_plugin" \
+  || ! grep -Fq 'out.put("released", released)' "$app_plugin" \
   || ! grep -Fq 'heldLocks' "$app_plugin" \
   || ! grep -Fq 'DirectoryFlockLockCandidate.acquire(directory, generation)' "$app_plugin" \
   || ! grep -Fq 'MukhbiriOwnerSession.activeGeneration()' "$app_plugin" \

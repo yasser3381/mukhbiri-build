@@ -14,8 +14,8 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-expected_candidate_plugin="13fa707b18fe3718f01d0dbcf63242f9aab1ce3d"
-expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
+expected_candidate_plugin="a9247d423764438d0c26fa15f389eb229a3e2686"
+expected_session="07c4208d3ff5eb767c9bd3856d6a9dc597f6753a"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
 expected_bootstrap="3da468185e6ca149844a6a40cb81f41ea1652a02"
@@ -23,7 +23,7 @@ expected_recovery="5a7753abbb8584491fa0eadca0b85f39d46ff75f"
 recovery="source-snapshots/data-recovery-core.js.snapshot"
 actual_recovery="$(git hash-object "$recovery")"
 expected_bridge="2988b19f13ffb71cf501c056ccf96785d93864ee"
-expected_candidate_bridge="6a4523e2f193bf6b7f94abde1e394d6ec10250cf"
+expected_candidate_bridge="3daa596a1583dc542b9557f562ec1f282e93f1c5"
 candidate_bridge="../daily-report-ledger/android-bridge.js"
 actual_candidate_bridge="$(git hash-object "$candidate_bridge")"
 staged_bridge="app/src/main/assets/public/android-bridge.js"
@@ -41,7 +41,9 @@ if [[ "$actual_app_plugin" != "$expected_candidate_plugin" ]]; then
   echo "Compiled Android plugin differs from the pinned shared-lock integration candidate: $actual_app_plugin" >&2
   exit 1
 fi
-lock_plugin="app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupLockPlugin.java"
+owner_data_candidate="app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerDataLockCandidatePlugin.java"
+directory_lock="app/src/main/java/dz/mukhbiri/app/DirectoryFlockLockCandidate.java"
+activity="app/src/main/java/dz/mukhbiri/app/MigrationLockBridgeTestActivity.java"
 if grep -Fq 'java.nio.file.Files.isSymbolicLink' "$app_plugin" \
   || ! grep -Fq 'isSymbolicLink(dir)' "$app_plugin" \
   || ! grep -Fq 'isSymbolicLink(fenceFile)' "$app_plugin"; then
@@ -49,12 +51,22 @@ if grep -Fq 'java.nio.file.Files.isSymbolicLink' "$app_plugin" \
   exit 1
 fi
 
-if ! grep -Fq 'reserveFence(PluginCall call)' "$lock_plugin" \
-  || ! grep -Fq 'MukhbiriMigrationBackupPlugin.reserveFenceShared' "$lock_plugin" \
-  || ! grep -Fq 'UUID.randomUUID().toString().replace("-", "")' "$lock_plugin" \
-  || grep -Fq 'migrationLocks' "$app_plugin" \
-  || ! grep -Fq 'MukhbiriMigrationBackupLockPlugin.requireLock(token)' "$app_plugin"; then
-  echo "Android OwnerData, backup, and fencing do not share the canonical lock manager." >&2
+if ! grep -Fq 'acquireLock(PluginCall call)' "$app_plugin" \
+  || ! grep -Fq 'assertLock(PluginCall call)' "$app_plugin" \
+  || ! grep -Fq 'reserveFence(PluginCall call)' "$app_plugin" \
+  || ! grep -Fq 'releaseLock(PluginCall call)' "$app_plugin" \
+  || ! grep -Fq 'heldLocks' "$app_plugin" \
+  || ! grep -Fq 'DirectoryFlockLockCandidate.acquire(directory, generation)' "$app_plugin" \
+  || ! grep -Fq 'MukhbiriOwnerSession.activeGeneration()' "$app_plugin" \
+  || ! grep -Fq 'MukhbiriMigrationBackupPlugin.requireLock(lockToken)' "$owner_data_candidate" \
+  || ! grep -Fq 'ownerSessionGeneration' "$directory_lock" \
+  || ! grep -Fq 'owner session generation changed' "$directory_lock" \
+  || ! grep -Fq 'generation++' "$session" \
+  || ! grep -Fq 'registerPlugin(MukhbiriMigrationBackupPlugin.class)' "$activity" \
+  || grep -Fq 'MukhbiriMigrationBackupLockPlugin' "$app_plugin" \
+  || grep -Fq 'MukhbiriMigrationBackupLockPlugin' "$owner_data_candidate" \
+  || grep -Fq 'MukhbiriMigrationBackupLockPlugin' "$activity"; then
+  echo "Android backup and OwnerData do not share the single generation-bound lock authority." >&2
   exit 1
 fi
 

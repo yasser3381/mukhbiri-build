@@ -57,7 +57,7 @@ test('Android bridge exposes only the dedicated native migration backup operatio
 
 test('Android instrumentation generates native migration-backup filesystem tests', () => {
   const nativeTest = fs.readFileSync(path.join(__dirname, '..', 'android-migration-backup-source-parity', 'app', 'src', 'androidTest', 'java', 'dz', 'mukhbiri', 'app', 'MigrationBackupStorageTest.java'), 'utf8');
-  assert.match(postSync, /MigrationBackupStorageTest\\.java/);
+  assert.match(postSync, /MigrationBackupStorageTest\.java/);
   assert.match(nativeTest, /writeExclusiveDurable/);
   assert.match(nativeTest, /isSymbolicLink/);
   assert.match(nativeTest, /exclusivePublicationNeverReplacesExistingBackup/);

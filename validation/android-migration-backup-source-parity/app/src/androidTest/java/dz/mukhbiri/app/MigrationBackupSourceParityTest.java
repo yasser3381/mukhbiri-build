@@ -452,10 +452,10 @@ public final class MigrationBackupSourceParityTest {
             try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
                 java.lang.reflect.Method method =
                     MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
-                        "containsBackupFiles", DirectoryFlockLockCandidate.class);
+                        "containsBackupFiles", File.class);
                 method.setAccessible(true);
-                assertTrue("a pinned bundle artifact must prevent silent Keystore key regeneration",
-                    (Boolean) method.invoke(null, lock));
+                assertTrue("a bundle artifact in the pinned backup directory must prevent silent Keystore key regeneration",
+                    (Boolean) method.invoke(null, dir));
             }
         } finally {
             removeTree(parent);

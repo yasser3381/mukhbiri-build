@@ -238,7 +238,7 @@ public final class MigrationLockCapacitorBridgeTest {
                     "(async()=>{try{const b=window.Capacitor.Plugins.MukhbiriMigrationBackup;"
                     + "const token=window.__migrationLockToken;"
                     + "const w=await b.write({lockToken:token,data:" + JSONObject.quote(envelope) + "});"
-                    + "if(!w.verified||!String(w.artifact).endsWith('.bundle'))throw new Error('write did not publish a verified bundle');"
+                    + "if(!w.ok||!w.verified||w.publication!=='renameat2-noreplace+file-fsync+directory-fsync+read-back')throw new Error('write did not publish and verify durable backup: '+JSON.stringify(w));"
                     + "const r=await b.read({lockToken:token,operationId:'" + operationId + "'});"
                     + "if(r.data!==" + JSONObject.quote(envelope) + ")throw new Error('read did not return the exact validated envelope');"
                     + "const s=await b.status({lockToken:token});"
@@ -382,6 +382,10 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                      now:()=>new Date('2026-12-17T00:00:00.000Z')\n" +
                 "                    });\n" +
                 "                    const snapshotStorage = window.MukhbiriLanSyncAndroidSnapshotStorage.createAndroidSnapshotStorage(ownerData);\n" +
+                "                    let unlockedIoRejected=false;\n" +
+                "                    let unlockedIoFailure='resolved';\n" +
+                "                    try { await journalStorage.read(); } catch(error) { unlockedIoFailure=String(error && error.code)+':'+String(error && error.message); unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
+                "                    if(!unlockedIoRejected) throw new Error('journal adapter unlocked-IO guard mismatch: '+unlockedIoFailure);\n" +
                 "                    const emptyState = {\n" +
                 "                      damageReports:[], materialRequests:[], emailContacts:[], supplyRequests:[],\n" +
                 "                      exitDocuments:[], loanDocuments:[], triFolds:[], customExperiments:[],\n" +
@@ -391,10 +395,6 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                      journal, snapshotStorage, emptyState, lockProvider,\n" +
                 "                      lockContextTargets:[journalStorage,snapshotStorage]\n" +
                 "                    });\n" +
-                "                    let unlockedIoRejected=false;\n" +
-                "                    let unlockedIoFailure='resolved';\n" +
-                "                    try { await journalStorage.read(); } catch(error) { unlockedIoFailure=String(error && error.code)+':'+String(error && error.message); unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
-                "                    if(!unlockedIoRejected) throw new Error('journal adapter unlocked-IO guard mismatch: '+unlockedIoFailure);\n" +
                 "                    const initialState = Object.assign({}, emptyState, {\n" +
                 "                      damageReports:[{id:'conflict-webview-1',label:'local'}]\n" +
                 "                    });\n" +

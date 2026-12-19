@@ -242,7 +242,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             call.resolve(out);
         } catch (Exception error) {
             android.util.Log.e("MigrationBackupCandidate", "Encrypted backup publication failed", error);
-            call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة.", "BACKUP_WRITE_FAILED");
+            String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getClass().getSimpleName() + ": " + error.getMessage();
+            call.reject("تعذّر حفظ نسخة الترحيل المشفرة والتحقق منها؛ لم تُمس ملفات البيانات القديمة. السبب: " + detail, "BACKUP_WRITE_FAILED");
         } finally {
             Arrays.fill(plain, (byte) 0);
             if (stored != null) Arrays.fill(stored, (byte) 0);

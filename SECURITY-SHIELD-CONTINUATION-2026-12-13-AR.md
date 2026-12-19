@@ -4873,3 +4873,30 @@
 - فُحص workflow staging: ينسخ ملفات المصدر إلى أسماء `-lock-context.js` التي يتحقق منها index، كما أن اختبار workflow staging ما زال يطابق أسماء ملفات المصدر قبل إعادة تسميتها. بذلك أصبح عقد staging والتحميل متسقاً في الاختبار الحالي.
 
 **حدود ما تثبته النتيجة:** هذه نتيجة ناجحة لمجموعة التحقق المعزولة على commit المذكور. لا تعني فتح بوابة الترحيل، ولا تثبت قبول migration الفعلي مع البوابة مغلقة، ولا تثبت إصدار APK أو Windows installer من فرع المصدر الإنتاجي. تبقى مطابقة أحدث bridge/Windows source branch وإثبات بناء التوزيعات واختبارات القبول النهائية قبل أي نشر.
+
+
+## Section 324 — نجاح التحقق العام وAndroid على c3c02b0، وتحديد حدّ مطابقة المصدر الحالي (19 ديسمبر 2026)
+
+**نتائج CI على HEAD الحالي:**
+- فرع التحقق `validation/daily-report-ledger-2026-12-11` بقي عند commit `c3c02b0fa0682f0d82767ae21b17ed3c30fae0cd` أثناء هذا الفحص.
+- التشغيل العام [50488046851](https://github.com/yasser3381/mukhbiri-build/actions/runs/50488046851) اكتمل بنجاح على Windows وUbuntu. كلتا المهمتين اجتازتا خطوات syntax وعقد التغليف وAndroid lock-context واختبارات ledger/migration والـadapter.
+- تشغيل Android [50488046793](https://github.com/yasser3381/mukhbiri-build/actions/runs/50488046793) اكتمل بنجاح؛ مهمة `private-source-parity` وجميع خطواتها الـ30 نجحت، بما فيها compile Debug/Release، instrumentation لهوية المالك والجسر، Android API 24 و35، directory lock، bundle writer/restore، atomic replacement، وprivate backup publisher storage.
+- التشغيلان السابقان على parent commit `f9ff23de` لا يغيران هذه النتيجة: تشغيل Android نجح، بينما تشغيل ledger فشل قبل تصحيح assertion؛ commit `c3c02b0` اجتاز المسارين معاً، لذلك لا حاجة لإعادة التشغيلين.
+
+**مطابقة الملفات مع أحدث فرع المصدر الخاص:**
+- HEAD فرع المصدر `feature/daily-report-backup-gate-contract-2026-12-13` هو `f596e8ba30f684c17b69ab76fb4546befd2997bb`.
+- تمت مقارنة المحتوى مباشرة، ووجد تطابق حرفي بين source وvalidation في:
+  - `MukhbiriMigrationBackupPlugin.java` (30,696 حرفاً).
+  - `android-bridge.js` (79,106 حرفاً).
+  - `post-sync.js` (24,816 حرفاً).
+- بقي `daily-report-migration-backup.js` مختلفاً عمداً: نسخة validation أطول وتحتوي تحسينات تحقق/أمان إضافية؛ لا تُستبدل بالنسخة المصدرية الأقدم دون مراجعة مستقلة.
+- ملف Android plugin المترجم داخل harness ليس نسخة حرفية من plugin المصدر؛ هو مرشح integration منفصل (31,129 مقابل 30,696 حرفاً). وكذلك جسر Android المرشح staged في الاختبار ليس نسخة حرفية من bridge المصدر (82,119 مقابل 79,106 حرفاً). نجاح Android run يثبت المرشح المعزول واختباراته، ولا يثبت تلقائياً تطابق/اعتماد مسار التطبيق الفعلي.
+
+**الفجوة التي بقيت بعد النجاح:**
+- README و`verify-source-parity.sh` في Android harness ما زالا يثبتان snapshots قديمة مرتبطة بcommit `26f05499fe51442a06b8baf4178504dadbd80792` وبصمات ثابتة قديمة. لذلك فإن اسم workflow «source parity» لا يعني أن كل ملفات المرشح الحالي مطابقة حرفياً لأحدث source HEAD.
+- يجب فصل ثلاثة أدلة في التقييم النهائي: (1) تطابق الملفات المصدرية المحددة أعلاه، (2) نجاح مرشح Android المعزول ذو shared-lock integration، (3) قبول بناء وتوزيع التطبيق الفعلي من أحدث فرع مصدر. الدليلان الأول والثاني متوفران جزئياً كما هو موضح؛ الثالث لم يثبت بعد.
+- لم يُعدّل المستودع الخاص أو main أو الإصدار المنشور. لم تُفتح `integrationEnabled`، ولم يُنفذ ترحيل أو نشر.
+
+**الخطوة التالية دون تكرار:**
+- تحديث/توسيع عقد parity بحيث يصرّح صراحةً بمصدر كل snapshot والـcandidate والـcommit الذي يمثله، ثم اختبار أحدث مصدر Android/Windows في harness مع إبقاء مرشح shared-lock منفصلاً وعدم استبداله صامتاً.
+- بعد ذلك فقط تُعاد محاولة workflow بناء التطبيق الفعلي من أحدث source HEAD، ويُسجل نجاح APK/Windows installer فقط إذا ظهر بناء وتوقيع/مخرجات التوزيع في السجل.

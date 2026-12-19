@@ -248,7 +248,8 @@ public class MukhbiriOwnerDataLockCandidatePlugin extends Plugin {
             if ("LOCK_TOKEN_FIELD_ABSENT".equals(reason)) {
                 reason = reason + "_METHOD:" + call.getMethodName() + "_KEYS:" + call.getData().names();
             }
-            call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", reason);
+            android.util.Log.w("OwnerDataCandidate", "Rejected shared-lock request: " + reason);
+            call.reject("يلزم قفل التخزين المشترك قبل الوصول إلى بيانات المالك.", "LOCK_REQUIRED");
             return;
         }
         synchronized (lock) {

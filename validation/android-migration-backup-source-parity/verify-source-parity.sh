@@ -14,6 +14,7 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
+expected_candidate_plugin="5bcc219a8a4cd77fb984445f21fe99ad661d9f04"
 expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
@@ -36,10 +37,20 @@ if [[ "$actual_plugin" != "$expected_plugin" ]]; then
   echo "Private plugin source snapshot mismatch: $actual_plugin" >&2
   exit 1
 fi
-if [[ "$actual_app_plugin" != "$expected_plugin" ]]; then
-  echo "Compiled Android plugin source differs from the pinned private source snapshot: $actual_app_plugin" >&2
+if [[ "$actual_app_plugin" != "$expected_candidate_plugin" ]]; then
+  echo "Compiled Android plugin differs from the pinned shared-lock integration candidate: $actual_app_plugin" >&2
   exit 1
 fi
+lock_plugin="app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupLockPlugin.java"
+if ! grep -Fq 'reserveFence(PluginCall call)' "$lock_plugin" \
+  || ! grep -Fq 'MukhbiriMigrationBackupPlugin.reserveFenceShared' "$lock_plugin" \
+  || ! grep -Fq 'UUID.randomUUID().toString().replace("-", "")' "$lock_plugin" \
+  || grep -Fq 'migrationLocks' "$app_plugin" \
+  || ! grep -Fq 'MukhbiriMigrationBackupLockPlugin.requireLock(token)' "$app_plugin"; then
+  echo "Android OwnerData, backup, and fencing do not share the canonical lock manager." >&2
+  exit 1
+fi
+
 if [[ "$actual_session" != "$expected_session" ]]; then
   echo "Private owner-session source snapshot mismatch: $actual_session" >&2
   exit 1

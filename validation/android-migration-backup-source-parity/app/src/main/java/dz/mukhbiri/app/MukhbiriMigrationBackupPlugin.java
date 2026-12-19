@@ -1,5 +1,6 @@
 package dz.mukhbiri.app;
 
+import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.system.ErrnoException;
@@ -7,12 +8,6 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.util.AtomicFile;
 import java.io.FileOutputStream;
-import java.io.RandomAccessFile;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
-import java.util.HashMap;
-import java.util.Map;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -58,79 +53,57 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     private static final int MAX_PLAIN_BYTES = 27 * 1024 * 1024;
     private static final int MAX_STORED_BYTES = MAX_PLAIN_BYTES + 1024;
     private static final byte[] MAGIC = "MUKHBIRI-MIGRATION-BACKUP".getBytes(StandardCharsets.US_ASCII);
-    private static final String LOCK_FILE = "daily-report-migration.lock";
     private static final String FENCE_FILE = "daily-report-migration.fence";
-    private final Map<String, MigrationLockHandle> migrationLocks = new HashMap<>();
-    private static final class MigrationLockHandle {
-        final RandomAccessFile file; final FileChannel channel; final FileLock lock;
-        MigrationLockHandle(RandomAccessFile f, FileChannel c, FileLock l) { file=f; channel=c; lock=l; }
-        void close() throws Exception {
-            Exception failure = null;
-            try { if (lock.isValid()) lock.release(); } catch (Exception e) { failure=e; }
-            try { channel.close(); } catch (Exception e) { if (failure==null) failure=e; else failure.addSuppressed(e); }
-            try { file.close(); } catch (Exception e) { if (failure==null) failure=e; else failure.addSuppressed(e); }
-            if (failure != null) throw failure;
-        }
-    }
-
+    /** All lock API methods delegate to the single DirectoryFlock manager. */
     @PluginMethod
-    public synchronized void acquireLock(PluginCall call) {
+    public void acquireLock(PluginCall call) {
         if (!requireOwner(call)) return;
-        RandomAccessFile file = null;
         try {
-            File dir = backupDirectory();
-            File lockFile = new File(dir, LOCK_FILE);
-            if (isSymbolicLink(lockFile)) throw new IllegalStateException("unsafe lock path");
-            file = new RandomAccessFile(lockFile, "rw");
-            FileChannel channel = file.getChannel();
-            FileLock lock;
-            try { lock = channel.tryLock(); } catch (OverlappingFileLockException busy) { lock = null; }
-            if (lock == null) {
-                channel.close(); file.close();
-                call.reject("هناك عملية ترحيل أخرى قيد التنفيذ؛ لم تتغير البيانات.");
-                return;
-            }
-            String token = UUID.randomUUID().toString().replace("-", "");
-            migrationLocks.put(token, new MigrationLockHandle(file, channel, lock));
+            String token = MukhbiriMigrationBackupLockPlugin.acquireSharedLock(getContext());
             JSObject out = new JSObject(); out.put("ok", true); out.put("token", token); call.resolve(out);
         } catch (Exception error) {
-            if (file != null) try { file.close(); } catch (Exception ignored) {}
-            call.reject("تعذّر الحصول على قفل ترحيل حصري؛ لم تتغير البيانات.");
+            call.reject("تعذّر الحصول على قفل ترحيل مشترك؛ لم تتغير البيانات.");
         }
     }
 
     @PluginMethod
-    public synchronized void assertLock(PluginCall call) {
+    public void assertLock(PluginCall call) {
         if (!requireOwner(call)) return;
-        try { requireMigrationLock(call.getString("token")); JSObject out = new JSObject(); out.put("ok", true); call.resolve(out); }
-        catch (Exception error) { call.reject("فُقد قفل الترحيل أو انتهت صلاحيته؛ أُوقفت العملية."); }
+        try {
+            MukhbiriMigrationBackupLockPlugin.assertSharedLock(call.getString("token"));
+            JSObject out = new JSObject(); out.put("ok", true); call.resolve(out);
+        } catch (Exception error) {
+            call.reject("فُقد قفل الترحيل أو انتهت صلاحيته؛ أُوقفت العملية.");
+        }
     }
 
     @PluginMethod
-    public synchronized void releaseLock(PluginCall call) {
-        // Releasing a process-owned lock is cleanup, not data access. Permit it
-        // after OWNER session expiry so an aborted migration cannot strand the lock.
-        String token = call.getString("token");
-        MigrationLockHandle handle = migrationLocks.get(token);
-        if (handle == null) { call.reject("قفل الترحيل غير معروف أو أُغلق مسبقاً."); return; }
+    public void releaseLock(PluginCall call) {
         try {
-            handle.close();
-            migrationLocks.remove(token, handle);
-            JSObject out = new JSObject(); out.put("ok", true); call.resolve(out);
+            boolean released = MukhbiriMigrationBackupLockPlugin.releaseSharedLock(call.getString("token"));
+            JSObject out = new JSObject(); out.put("ok", released); call.resolve(out);
         } catch (Exception error) {
             call.reject("تعذّر تأكيد تحرير قفل الترحيل.");
         }
     }
 
     @PluginMethod
-    public synchronized void reserveFence(PluginCall call) {
+    public void reserveFence(PluginCall call) {
         if (!requireOwner(call)) return;
-        try {
-            String token = call.getString("token");
-            requireMigrationLock(token);
-            File dir = backupDirectory();
+        try { call.resolve(reserveFenceShared(getContext(), call.getString("token"))); }
+        catch (Exception error) { call.reject("تعذّر حجز رقم fencing دائم؛ أُوقفت عملية الترحيل."); }
+    }
+
+    static JSObject reserveFenceShared(Context context, String token) throws Exception {
+        DirectoryFlockLockCandidate lock = requireMigrationLock(token);
+        synchronized (lock) {
+            lock.assertCurrent();
+            File dir = new File(context.getFilesDir(), ROOT);
+            if (!dir.isDirectory() || java.nio.file.Files.isSymbolicLink(dir.toPath())) {
+                throw new IllegalStateException("unsafe migration backup directory");
+            }
             File fenceFile = new File(dir, FENCE_FILE);
-            if (isSymbolicLink(fenceFile)) throw new IllegalStateException("unsafe fence path");
+            if (java.nio.file.Files.isSymbolicLink(fenceFile.toPath())) throw new IllegalStateException("unsafe fence path");
             AtomicFile atomic = new AtomicFile(fenceFile);
             long current = 0;
             try (FileInputStream input = atomic.openRead(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
@@ -163,19 +136,20 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
                 else directoryFailure.addSuppressed(closeFailure);
             }
             if (directoryFailure != null) throw directoryFailure;
-            requireMigrationLock(token);
+            lock.assertCurrent();
             byte[] checkBytes = readAll(atomic.openRead());
             String check = new String(checkBytes, StandardCharsets.US_ASCII);
             if (!Long.toString(next).equals(check)) throw new IllegalStateException("fence readback mismatch");
-            JSObject out = new JSObject(); out.put("ok", true); out.put("fence", next); call.resolve(out);
-        } catch (Exception error) { call.reject("تعذّر حجز رقم fencing دائم؛ أُوقفت عملية الترحيل."); }
+            JSObject out = new JSObject(); out.put("ok", true); out.put("fence", next);
+            return out;
+        }
     }
 
-    private MigrationLockHandle requireMigrationLock(String token) throws Exception {
-        if (token == null || !token.matches("[a-f0-9]{32}")) throw new IllegalStateException("invalid lock token");
-        MigrationLockHandle handle = migrationLocks.get(token);
-        if (handle == null || !handle.lock.isValid() || !handle.channel.isOpen()) throw new IllegalStateException("lock stale");
-        return handle;
+    private static DirectoryFlockLockCandidate requireMigrationLock(String token) throws Exception {
+        DirectoryFlockLockCandidate lock = MukhbiriMigrationBackupLockPlugin.requireLock(token);
+        if (lock == null) throw new IllegalStateException("shared migration lock is absent or stale");
+        lock.assertCurrent();
+        return lock;
     }
 
     private static byte[] readAll(FileInputStream input) throws Exception {

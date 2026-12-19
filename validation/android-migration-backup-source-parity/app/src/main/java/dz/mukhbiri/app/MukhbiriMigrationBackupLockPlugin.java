@@ -1,5 +1,6 @@
 package dz.mukhbiri.app;
 
+import android.content.Context;
 import android.util.Log;
 
 import com.getcapacitor.JSObject;
@@ -14,100 +15,99 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Isolated Capacitor bridge for the native migration/persistence lock.
- * The lock pins the app-private backup directory and flocks its parent inode.
- * This candidate is not registered in the production app and does not enable migration.
- */
+/** Single process-wide owner for the Android migration and OwnerData directory flock. */
 @CapacitorPlugin(name = "MukhbiriMigrationBackupLock")
 public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
     private static final String ROOT = "mukhbiri-migration-backups";
     private static final Map<String, DirectoryFlockLockCandidate> heldLocks = new HashMap<>();
     private boolean destroyed;
 
+    static String acquireSharedLock(Context context) throws IOException {
+        File directory = new File(context.getFilesDir(), ROOT);
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException("unable to create private migration backup directory");
+        }
+        DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(directory);
+        String token = UUID.randomUUID().toString().replace("-", "");
+        try {
+            synchronized (heldLocks) { heldLocks.put(token, lock); }
+            return token;
+        } catch (RuntimeException error) {
+            try { lock.close(); } catch (Exception closeError) { error.addSuppressed(closeError); }
+            throw error;
+        }
+    }
+
+    static DirectoryFlockLockCandidate requireLock(String token) {
+        if (token == null || !token.matches("[a-f0-9]{32}")) return null;
+        DirectoryFlockLockCandidate lock;
+        synchronized (heldLocks) { lock = heldLocks.get(token); }
+        if (lock == null) return null;
+        try { lock.assertCurrent(); return lock; }
+        catch (IOException error) { return null; }
+    }
+
+    static void assertSharedLock(String token) throws IOException {
+        DirectoryFlockLockCandidate lock = requireLock(token);
+        if (lock == null) throw new IOException("shared migration lock is absent or stale");
+        synchronized (lock) { lock.assertCurrent(); }
+    }
+
+    static boolean releaseSharedLock(String token) throws IOException {
+        DirectoryFlockLockCandidate lock;
+        synchronized (heldLocks) { lock = heldLocks.remove(token); }
+        if (lock == null) return false;
+        synchronized (lock) { lock.close(); }
+        return true;
+    }
+
     @PluginMethod
     public void acquireLock(PluginCall call) {
         if (!requireOwner(call)) return;
-        DirectoryFlockLockCandidate lock = null;
         try {
-            File directory = new File(getContext().getFilesDir(), ROOT);
-            if (!directory.exists() && !directory.mkdirs()) {
-                throw new IOException("unable to create private migration backup directory");
-            }
-            lock = DirectoryFlockLockCandidate.acquire(directory);
-            String token = UUID.randomUUID().toString();
             synchronized (heldLocks) {
                 if (destroyed) throw new IOException("plugin is being destroyed");
-                heldLocks.put(token, lock);
             }
+            String token = acquireSharedLock(getContext());
             JSObject result = new JSObject();
             result.put("token", token);
             result.put("locked", true);
             call.resolve(result);
         } catch (Exception error) {
-            if (lock != null) {
-                try { lock.close(); } catch (Exception closeError) { error.addSuppressed(closeError); }
-            }
             call.reject("تعذّر الحصول على قفل عمليات النسخ والترحيل.");
-        }
-    }
-
-    static DirectoryFlockLockCandidate requireLock(String token) {
-        if (token == null || token.isEmpty()) return null;
-        DirectoryFlockLockCandidate lock;
-        synchronized (heldLocks) { lock = heldLocks.get(token); }
-        if (lock == null) return null;
-        try {
-            lock.assertCurrent();
-            return lock;
-        } catch (IOException error) {
-            return null;
         }
     }
 
     @PluginMethod
     public void assertLock(PluginCall call) {
         if (!requireOwner(call)) return;
-        String token = call.getString("token");
-        DirectoryFlockLockCandidate lock;
-        synchronized (heldLocks) { lock = heldLocks.get(token); }
-        if (lock == null) {
-            call.reject("قفل عمليات النسخ والترحيل غير موجود أو أُغلق.");
-            return;
-        }
         try {
-            lock.assertCurrent();
-            JSObject result = new JSObject();
-            result.put("ok", true);
-            call.resolve(result);
+            assertSharedLock(call.getString("token"));
+            JSObject result = new JSObject(); result.put("ok", true); call.resolve(result);
         } catch (Exception error) {
             call.reject("فُقدت هوية قفل عمليات النسخ والترحيل.");
         }
     }
 
     @PluginMethod
-    public void releaseLock(PluginCall call) {
-        // Release is deliberately independent of session freshness: a lock must
-        // always be releasable from a finally block after session expiry.
-        String token = call.getString("token");
-        DirectoryFlockLockCandidate lock;
-        synchronized (heldLocks) { lock = heldLocks.remove(token); }
-        if (lock == null) {
-            JSObject alreadyReleased = new JSObject();
-            alreadyReleased.put("released", false);
-            call.resolve(alreadyReleased);
-            return;
-        }
+    public void reserveFence(PluginCall call) {
+        if (!requireOwner(call)) return;
         try {
-            synchronized (lock) { lock.close(); }
-            JSObject result = new JSObject();
-            result.put("released", true);
-            call.resolve(result);
+            call.resolve(MukhbiriMigrationBackupPlugin.reserveFenceShared(getContext(), call.getString("token")));
+        } catch (Exception error) {
+            call.reject("تعذّر حجز رقم fencing دائم؛ أُوقفت عملية الترحيل.");
+        }
+    }
+
+    @PluginMethod
+    public void releaseLock(PluginCall call) {
+        try {
+            boolean released = releaseSharedLock(call.getString("token"));
+            JSObject result = new JSObject(); result.put("released", released); call.resolve(result);
         } catch (Exception error) {
             call.reject("تعذّر تحرير قفل عمليات النسخ والترحيل بصورة سليمة.");
         }
     }
-
 
     @Override
     protected void handleOnDestroy() {
@@ -118,9 +118,8 @@ public final class MukhbiriMigrationBackupLockPlugin extends Plugin {
             heldLocks.clear();
         }
         for (Map.Entry<String, DirectoryFlockLockCandidate> entry : toClose.entrySet()) {
-            try {
-                entry.getValue().close();
-            } catch (IOException error) {
+            try { entry.getValue().close(); }
+            catch (IOException error) {
                 Log.e("MigrationBackupLock", "Failed to release native lock during plugin destruction", error);
             }
         }

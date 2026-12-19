@@ -8,7 +8,7 @@ This isolated Gradle project preserves a byte-for-byte snapshot of the Android b
 
 The immutable plugin snapshot is stored under `source-snapshots/` and its Git blob ID is verified by `verify-source-parity.sh`. The active `MukhbiriMigrationBackupPlugin.java` in this project is now an explicitly modified, isolated lock-integration candidate; it is not represented as byte-identical to the private source. The private repository and production app remain unchanged.
 
-The integration candidate requires the native lock token for backup status, write, and read operations. Each operation holds the same in-process lock handle for its complete critical section, checks directory identity before and after the operation, and serializes release against active backup operations. The lock plugin and backup plugin are registered together only in the test BridgeActivity.
+The integration candidate centralizes lock ownership in `MukhbiriMigrationBackupLockPlugin.heldLocks`. Its `acquireLock`, `assertLock`, `releaseLock`, and `reserveFence` API uses one opaque 32-character token; the backup plugin's compatibility lock methods delegate to that same registry, and backup read/write validation plus OwnerData validation resolve through it. The original private backup-plugin snapshot remains immutable. The lock plugin and backup plugin are registered together only in the test BridgeActivity.
 
 These tests validate a candidate inside this isolated Android harness. They do not prove that production Capacitor registration, Android persistence writers, Windows persistence, migration preview/confirmation, or final app entry points are wired. `integrationEnabled` remains false; no migration is enabled or performed.
 

@@ -4944,3 +4944,28 @@
 **القرار:** لا تعديل على مصدر الإنتاج ولا إضافة تسجيل زائف إلى MainActivity. الخطوة التالية هي جعل قبول Android في harness يختبر عقد المصدر الفعلي ذي الإضافة الواحدة، أو يوسم اختبارات الإضافة المنفصلة بوضوح على أنها candidate-only، ثم تشغيل اختبار قبول Android على هذا الأساس. تبقى بوابة الترحيل مغلقة (`integrationEnabled=false`).
 
 **حالة CI:** لم يُنشأ تشغيل جديد نتيجة هذا التدقيق. تشغيل المصدر `50364141595` ما زال فاشلاً قبل الخطوات، وتشغيلات validation الناجحة السابقة لا يعاد تنفيذها على commits نفسها.
+
+
+## Section 327 — نجاح اختبار عقد تسجيل Android وتثبيت حدود قبول ترتيب النسخ قبل الترحيل (19 ديسمبر 2026)
+
+**نتائج التشغيل على HEAD التحقق `5af5a954b5efe2058ce5adb10687b6d2b17f49b6`:**
+- تشغيل Windows/Ubuntu [Run 212](https://github.com/yasser3381/mukhbiri-build/actions/runs/50495918434) اكتمل `success` على النظامين. نجحت خطوات فحص عقد تسجيل Android من المصدر، وتوليد MainActivity وحماية الكتابة، ومخرجات post-sync، وفحوص syntax، واختبارات ledger/migration والـadapters.
+- تشغيل Android [Run 318](https://github.com/yasser3381/mukhbiri-build/actions/runs/50495918413) اكتمل `success`. نجحت جميع الخطوات الـ30، بما فيها compile Debug/Release، واختبارات جسر Capacitor، وAndroid API 24 و35، وdirectory lock، وbundle writer/restore، وatomic replacement، وprivate backup publisher storage.
+- اختبار `android-native-plugin-lock-registration-source-contract.test.cjs` أصبح يقرأ `index-source-snapshot.html` المأخوذ من مصدر التطبيق، بدلاً من candidate `index.html`. تحقق من تحميل shared-lock provider قبل persistence، ومن أن إضافة `MukhbiriMigrationBackup` الواحدة تملك واجهات القفل الأربع، ومن نسخ post-sync للإضافة وتسجيلها مرة واحدة في MainActivity. بذلك أُغلق سبب فشل Run 209 السابق، ولا حاجة لإعادة تشغيله.
+
+**مراجعة عقد ترتيب النسخ قبل تغيير البيانات:**
+- راجعت `daily-report-migration-transaction.js` واختباراته الموجودة؛ لا حاجة إلى تكرارها أو إنشاء اختبار مطابق بلا فجوة محددة.
+- الاختبارات الحالية تثبت أن المعاملة تكتسب القفل وتتحقق من snapshot، ثم تستدعي `backup.ensureVerified` قبل `commitAtomic`؛ وتمنع commit عند فشل النسخ أو اختلاف بيانات النسخة أو تغير المصدر أثناء إنشاء النسخة أو فقدان القفل.
+- اختبار Windows التكاملي يركب فعلياً Windows exclusive lock وdurable fence وbackup envelope/store وatomic snapshot replacement في بيئة الاختبار. أما اختبارات Android adapter فتتحقق من إنشاء النسخة وقراءتها والتحقق منها وإعادة استعادتها، لكنها لا تمثل بعد ترحيلاً حقيقياً مفتوحاً على بيانات التطبيق.
+- على Android وWindows، بوابة المنتج لا تزال مغلقة عمداً. نجاح عقد الترتيب والمرشح المعزول لا يبرر فتح `integrationEnabled` ولا إجراء migration فعلي.
+
+**حالة المصدر والبناء النهائي:**
+- فرع المصدر الخاص لم يتغير، وما زال HEAD عند `f596e8ba30f684c17b69ab76fb4546befd2997bb`.
+- تشغيل المصدر [50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595) ما زال أحدث تشغيل على هذا HEAD وانتهى بفشل job قبل أي خطوة تنفيذية؛ لا توجد سجلات أو خطوات تسمح بتصنيف ذلك كفشل اختبار كود. لا تكرر rerun أو تغيّر workflow دون دليل جديد.
+- نجاح Run 318 يثبت بناء المرشح المعزول Debug/Release واختباراته، ولا يثبت إصدار APK أو Windows installer النهائي من source branch. لا يوجد حالياً دليل build نهائي للتوزيعتين.
+
+**نقطة الاستئناف:**
+1. لا تعِد Run 212 أو Run 318 ولا الاختبارات الناجحة على commit نفسه.
+2. الخطوة التالية ذات القيمة هي تأمين تشغيل بناء source branch من بيئة runner تعمل، أو تشخيص GitHub check/runner خارج كود التطبيق إذا بقيت الوظيفة بلا خطوات. لا تُجرِ تغييرات التفافية على workflow ولا تعدّل مستودع المصدر لمجرد فشل بدء runner.
+3. بعد إثبات build من المصدر، يلزم قبول منفصل لتكامل runtime على كل منصة، مع إبقاء البوابة مغلقة حتى موافقة صريحة واختبارات استعادة/عدم فقدان بيانات.
+4. لا merge ولا نشر ولا تفعيل للترحيل في هذه المرحلة.

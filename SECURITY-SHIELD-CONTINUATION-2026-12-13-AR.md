@@ -5215,3 +5215,34 @@
 - لا تعديل على المصدر الخاص أو main أو Windows أو release في هذه الخطوة. تظل `integrationEnabled=false` وبوابة الترحيل مغلقة.
 
 **الحالة:** تدقيق بنيوي إضافي مكتمل؛ لم يتغير الكود ولم يبدأ CI أو build أو publish. الإصدار المنشور ما زال `2.0.39`.
+
+
+## Section 338 — تنفيذ مالك قفل Android الواحد وربط صلاحية القفل بجيل جلسة المالك (19 ديسمبر 2026)
+
+**التغيير البرمجي في فرع التحقق العام:**
+- commit `289fb6ba85289a3468ce1a698f92a83582d7006c`: نقل سجل الأقفال إلى `MukhbiriMigrationBackupPlugin`، وإزالة تسجيل `MukhbiriMigrationBackupLockPlugin` المنفصل، وربط OwnerData بالـregistry نفسه، وتعديل جسر Android وموفر القفل ليستخدما إضافة النسخ الاحتياطي ذاتها.
+- commit `3eab9fcb2c161c315d82e8d8ba69be0dc0d4731f`: جعل generation جزءاً من كائن `DirectoryFlockLockCandidate` نفسه، بحيث يفشل `assertCurrent()` عند انتهاء الجلسة أو تغييرها، وليس عند دخول العملية فقط. أضيف اختبار token قديم بعد lock/unlock، مع السماح بتحريره كتنظيف.
+- commit `809cbc6dd8093bc26347624febb082ef0c5b81bf`: تحديث `verify-source-parity.sh` ليتحقق من عقد الإضافة الواحدة وبصمات المرشح الجديدة بدلاً من اشتراط الإضافة المنفصلة المحذوفة.
+- commit `a82b80a48b481aa05d366ebd168014d4f03adadf`: تحديث fixtures اختبارات JavaScript لتستخدم token من 32 خانة hex وتوفر `reserveFence` كما يتطلب العقد الأصلي.
+
+**نتائج CI على SHA الحالي:**
+- [Daily report ledger validation — Run 50548126150](https://github.com/yasser3381/mukhbiri-build/actions/runs/50548126150): نجاح على Ubuntu وWindows، بما في ذلك اختبارات موفر القفل والجسر وعقد التحقق.
+- [Android migration backup source candidate — Run 50548126168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50548126168): اجتاز فحص لقطات المصدر والتحقق من عقد القفل الموحد؛ بناء Debug/Release ما زال قيد التنفيذ عند تسجيل هذا القسم، ولم تُثبت بعد نتائج المحاكي.
+- [Android candidate run السابق — Run 50548061831](https://github.com/yasser3381/mukhbiri-build/actions/runs/50548061831): على commit سابق مباشرة، اجتاز فحص snapshots وبدأ بناء Debug/Release؛ لا يُعد بديلاً عن تشغيل SHA الحالي.
+
+**تصحيح حالات الفشل الوسيطة:**
+- Run 50547809779 وRun 50547985565 توقفا في فحص snapshot لأن `verify-source-parity.sh` ظل يثبت بصمة المرشح السابق ويشترط lock plugin منفصلاً. تم تحديث فحص البصمات والعقد في commit 809cbc6.
+- Run 50547985678 كشف أن fixtures القديمة في `lan-sync-v2-persistence.test.cjs` لا توفر `reserveFence` وتستخدم token بصيغة قديمة؛ تم تصحيحها في commit a82b80a، ثم نجح Run 50548126150 على النظامين.
+- هذه إخفاقات عقد/fixtures أو pin قديم، وليست فشل runner أو دليل فشل Gradle.
+
+**حدود ما ثبت حتى الآن:**
+- هذه التغييرات تخص المرشح المعزول في `validation/android-migration-backup-source-parity` وملفات جسر التحقق في `validation/daily-report-ledger`. لم يتغير المصدر الخاص الفعلي أو `main` أو مستودع التوزيع.
+- نجاح فحص snapshots يعني بقاء لقطات المصدر الخاص مطابقة؛ ولا يعني أن المصدر الإنتاجي الخاص أصبح مدمجاً أو أن المرشح أصبح إصداراً نهائياً.
+- لم يُنشأ APK/Windows installer للتسليم ولم يبدأ publish. تبقى `integrationEnabled=false` وبوابة الترحيل مغلقة، والإصدار المنشور `2.0.39`.
+
+**نقطة الاستئناف التالية:**
+1. متابعة Run 50548126168 حتى نهاية Debug/Release واختبارات Capacitor على API 35 وAPI 24، وفحص أول فشل محدد إن ظهر دون إعادة الاختبارات الناجحة.
+2. إذا نجح المرشح، توثيق حدوده مقابل Native OwnerData والمصدر الخاص قبل أي نقل إلى مصدر التطبيق؛ لا تُعتبر هذه الخطوة قبولاً إنتاجياً أو إذناً بالنشر.
+3. عدم تعديل المصدر الخاص أو `main` أو manifests أو release قبل اكتمال الاختبارات وقبول المستخدم للنسخة.
+
+**الحالة:** التغيير البرمجي والاختبارات العامة على Ubuntu/Windows مثبتة؛ Android build/instrumentation لا يزال قيد التنفيذ. لا نشر ولا تغيير في بيانات المستخدم.

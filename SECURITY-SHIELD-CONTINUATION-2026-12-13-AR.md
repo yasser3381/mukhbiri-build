@@ -5015,3 +5015,27 @@
 - `integrationEnabled=false` ما زالت شرطاً قائماً؛ لا preview/commit فعلي ولا ترحيل بيانات.
 - بقي عائق تشغيل source workflow على Windows runner كما وثق Section 328؛ لا نعيد تشغيله على نفس HEAD بلا دليل جديد على عودة تخصيص runner.
 - الخطوة التالية: مواصلة حل تشغيل بناء المصدر الفعلي من runner صالح، ثم قبول runtime منفصل على Android وWindows. لا تكرر اختبارات Run 318 الناجحة.
+
+
+## Section 330 — عزل فشل تخصيص GitHub-hosted runners عن أخطاء المشروع (19 ديسمبر 2026)
+
+**التغيير المحدود في فرع CI المعزول:**
+- في مستودع المصدر الخاص، الفرع `validation/android-independent-ci-2026-12-19`، أضيف اسم الفرع إلى قائمة `push.branches` في `.github/workflows/test-pr.yml` حتى يؤدي تعديل إعداد workflow إلى تشغيل التحقق بدلاً من بقاء `workflow_dispatch` غير قابل للاستدعاء من أدوات GitHub المتاحة.
+- commit: [`956a2b809fb4ae214eaba8e953274ad354570776`](https://github.com/yasser3381/mukhbiri/commit/956a2b809fb4ae214eaba8e953274ad354570776).
+- بقيت وظيفة Windows محكومة بشرطها الأصلي ولم تُفعّل لهذا الفرع؛ وظيفة Android المستقلة فقط هي التي دخلت التشغيل.
+
+**Run 1366 — نتيجة تخصيص الـrunner:**
+- [Run 1366](https://github.com/yasser3381/mukhbiri/actions/runs/50503484682) على commit أعلاه بدأ كحدث `push` ثم انتهى بالفشل.
+- بيانات Jobs API تؤكد أن وظيفة `Build Android debug APK` تحمل label `ubuntu-latest`، لكنها انتهت مع `runner_id=0` و`runner_name=""`، وقائمة `steps=[]`؛ أي لم يبدأ تنفيذ أي خطوة على runner.
+- وظيفة Windows `test` كانت `skipped` كما صُممت لهذا الفرع.
+- سجل الوظيفة غير متاح عبر رابط logs (أعاد GitHub `BlobNotFound`)، ولا توجد artifacts. لذلك لا توجد رسالة خطأ من build أو Gradle أو SDK يمكن نسب الفشل إليها.
+
+**مقارنة مع تشغيل المصدر السابق:**
+- في [Run 1365](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595)، فشلت وظيفة `windows-latest` أيضاً مع `runner_id=0` وبدون خطوات، بينما تم تخطي Android بسبب اعتماد الوظيفة على Windows.
+- أصبح لدينا الآن دليلان من نفس المستودع وعلى نوعين مختلفين من GitHub-hosted runners: `windows-latest` و`ubuntu-latest`، وكلاهما لم يحصل على runner. هذا يعزل المشكلة عن كود Android أو Gradle في Run 1366، لكنه لا يكشف السبب الداخلي لدى GitHub ولا يثبت نفاد الحصة أو مشكلة فوترة.
+- تم التأكد أن workflow ما زال `active`. لا يُعاد تشغيل Run 1366 على نفس commit، ولا تُجرى تعديلات عشوائية على Gradle أو SDK قبل توفر runner وسجل تنفيذ حقيقي.
+
+**الوضع والحدود:**
+- لم يتغير مصدر التطبيق أو `main`؛ تعديل CI محصور في فرع التحقق المعزول. لا نشر ولا إصدار ولا ترحيل، و`integrationEnabled=false` كما هي.
+- لم يُنتج Run 1366 APK؛ لا يوجد artifact صالح للتنزيل.
+- الخطوة التالية: انتظار عودة تخصيص GitHub-hosted runner أو استخدام runner بديل مصرح به، ثم تشغيل Android المستقل مرة واحدة على HEAD جديد بعد توفر التنفيذ. وبعد نجاحه يُستكمل تحقق Windows من runner صالح.

@@ -127,7 +127,11 @@ jobs:
             cp "$SOURCE/$source_file" "$TARGET/$target_file"
           done
           cp "$SOURCE/lan-sync-v2-android-storage.js" "$TARGET/lan-sync-v2-android-storage-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-android-snapshot-storage.js" "$TARGET/lan-sync-v2-android-snapshot-storage-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-persistence.js" "$TARGET/lan-sync-v2-persistence-lock-context.js"
           test -s "$TARGET/lan-sync-v2-android-storage-lock-context.js"
+          test -s "$TARGET/lan-sync-v2-android-snapshot-storage-lock-context.js"
+          test -s "$TARGET/lan-sync-v2-persistence-lock-context.js"
           echo "ANDROID_WEBVIEW_EXACT_PRIVATE_MIGRATION_ASSETS_STAGED=PASS"
           echo "ANDROID_WEBVIEW_REAL_PERSISTENCE_ASSETS_STAGED=PASS"
           echo "ANDROID_JOURNAL_LOCK_CONTEXT_ASSET_STAGED=PASS"

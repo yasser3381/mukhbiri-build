@@ -33,7 +33,6 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MigrationBackupLockCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupLockPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupDirectoryFlockTest.java"
-      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileLockIdentityTest.java"
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupStorageTest.java"
@@ -48,7 +47,6 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/OwnerAuthIdentityCapacitorBridgeTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/AndroidBridgePersistenceCandidateTest.java"
       - "validation/daily-report-ledger/**"
-      - ".github/workflows/android-migration-backup-source-parity.yml"
 
 permissions:
   contents: read

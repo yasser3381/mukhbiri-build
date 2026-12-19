@@ -152,6 +152,16 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return lock;
     }
 
+    private boolean requireMigrationLockCall(PluginCall call) {
+        try {
+            requireMigrationLock(call.getString("lockToken"));
+            return true;
+        } catch (Exception error) {
+            call.reject("قفل الترحيل غير صالح أو غير موجود؛ لم تُنفذ العملية.", "LOCK_REQUIRED");
+            return false;
+        }
+    }
+
     private static byte[] readAll(FileInputStream input) throws Exception {
         try (FileInputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[64]; int count;
@@ -166,6 +176,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     @PluginMethod
     public synchronized void status(PluginCall call) {
         if (!requireOwner(call)) return;
+        if (!requireMigrationLockCall(call)) return;
         try {
             File dir = backupDirectory();
             boolean files = containsBackupFiles(dir);
@@ -189,7 +200,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     @PluginMethod
     public synchronized void write(PluginCall call) {
         if (!requireOwner(call)) return;
-        try { requireMigrationLock(call.getString("lockToken")); } catch (Exception error) { call.reject("قفل الترحيل غير صالح؛ لم تُكتب النسخة الاحتياطية."); return; }
+        if (!requireMigrationLockCall(call)) return;
         String text = call.getString("data");
         if (text == null) {
             call.reject("محتوى النسخة الاحتياطية غير صالح.");
@@ -242,7 +253,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
     @PluginMethod
     public synchronized void read(PluginCall call) {
         if (!requireOwner(call)) return;
-        try { requireMigrationLock(call.getString("lockToken")); } catch (Exception error) { call.reject("قفل الترحيل غير صالح؛ لم تُقرأ النسخة الاحتياطية."); return; }
+        if (!requireMigrationLockCall(call)) return;
         String operationId = call.getString("operationId");
         if (!validOperationId(operationId)) {
             call.reject("معرّف عملية النسخ الاحتياطي غير صالح.");

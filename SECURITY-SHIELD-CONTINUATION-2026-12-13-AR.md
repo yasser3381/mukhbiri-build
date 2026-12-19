@@ -4900,3 +4900,26 @@
 **الخطوة التالية دون تكرار:**
 - تحديث/توسيع عقد parity بحيث يصرّح صراحةً بمصدر كل snapshot والـcandidate والـcommit الذي يمثله، ثم اختبار أحدث مصدر Android/Windows في harness مع إبقاء مرشح shared-lock منفصلاً وعدم استبداله صامتاً.
 - بعد ذلك فقط تُعاد محاولة workflow بناء التطبيق الفعلي من أحدث source HEAD، ويُسجل نجاح APK/Windows installer فقط إذا ظهر بناء وتوقيع/مخرجات التوزيع في السجل.
+
+
+## Section 325 — تدقيق مسار تحميل Android وحواجز Windows، وتشخيص تشغيل المصدر الذي لم ينفذ خطوات (19 ديسمبر 2026)
+
+**تأكيد نقاط الربط في أحدث مصدر خاص `f596e8ba30f684c17b69ab76fb4546befd2997bb`:**
+- `index.html` يحمل فعلياً `daily-report-migration-backup.js` ثم Android backup adapter وAndroid migration lock provider، بعد تحميل transaction coordinator.
+- `post-sync.js` ينسخ `MukhbiriMigrationBackupPlugin.java` و`NoReplacePublicationProbe.java` إلى Android native source، ويسجل `MukhbiriMigrationBackupPlugin` في `MainActivity`. هذا يثبت وجود مسار توليد/تسجيل Capacitor في مصدر البناء، وليس مجرد وجود ملف plugin.
+- `android-bridge.js` يستخرج `Capacitor.Plugins.MukhbiriMigrationBackup` ويستخدم `status()` كحاجز قبل preview وcommit. إذا لم تكن `integrationEnabled === true` يعيد `MIGRATION_INTEGRATION_DISABLED` ولا يستدعي عملية الترحيل.
+- `desktop-windows/main.js` ينشئ Windows backup adapter وlock provider ويمررهما إلى persistence؛ لكن IPC handlers الخاصة بـ`migration:backup-status` و`migration:preview` و`migration:commit` ترفض صراحةً لأن `integrationEnabled=false`. و`preload.js` يكشف الواجهات فقط.
+- `daily-report-migration-transaction.js` يحدد ترتيباً صحيحاً على مستوى التصميم: يقرأ snapshot ويثبت تطابق generation/digest، ثم يستدعي `backup.ensureVerified` تحت lock/fence، ثم يعيد قراءة snapshot ويتأكد من عدم تغيرها، وبعدها فقط يستدعي atomic commit. هذا دليل على عقد الترتيب في الوحدة، وليس دليلاً على أن المسار التنفيذي مفتوح في التطبيق حالياً.
+
+**نتيجة مهمة:** لم أجد في هذه المراجعة سبباً يبرر فتح البوابة. نقاط التحميل والتسجيل موجودة، لكن الترحيل ما زال مقفلاً عمداً على Android وWindows. لا يُجرى أي ترحيل حتى تكتمل اختبارات قبول التشغيل الفعلي على المنصتين وتثبت استعادة النسخة الاحتياطية.
+
+**تشخيص تشغيل المصدر الخاص:**
+- التشغيل `50364141595` على commit `f596e8b` فشل فوراً، ولم يبدأ أي خطوة في job `test`؛ GitHub API أعاد `steps=[]` و`logs_url=null`، كما لم توجد سجلات قابلة للتنزيل.
+- أعدت تشغيل الوظيفة الفاشلة وحدها لمحاولة استبعاد فشل عابر في بدء العامل. المحاولة الثانية انتهت بالطريقة نفسها: لا خطوات، ولا سجلات، وفشل job `test`؛ لذلك لا يوجد حتى الآن دليل على فشل اختبار Node/Windows أو فشل كود Android. مهمة Android بقيت skipped لأنها تعتمد على نجاح `test`.
+- روابط التشغيل: [المحاولة الأولى/التشغيل 50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595). لم أكرر اختبارات التطبيق يدوياً ولم أغيّر workflow أو مصدر الإنتاج لتجاوز هذه الحالة.
+- لا يمكن تصنيف هذا كنجاح بناء أو فشل اختبار برمجي؛ إنه فشل قبل ظهور أي خطوة تنفيذية، وسبب GitHub الداخلي غير ظاهر في بيانات السجل المتاحة.
+
+**المتابعة المحددة:**
+1. فصل تشخيص GitHub runner/check-run عن نتائج اختبارات التطبيق؛ لا نعدّل كود المنتج لمعالجة job لم يبدأ.
+2. بناء اختبار قبول صريح يثبت أن plugin متاح في Capacitor runtime وأن حالة البوابة مغلقة تمنع preview/commit على Android وWindows.
+3. بعد قبول هذه المرحلة، لا تُفتح البوابة إلا في فرع تحقق منفصل وباختبارات end-to-end تشمل إنشاء النسخة، قراءة/تحقق bytes، ثم إثبات أن أي تغيير بيانات يأتي بعد نجاح backup. لا نشر ولا تعديل main في هذه المرحلة.

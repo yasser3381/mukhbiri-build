@@ -48,7 +48,7 @@ public final class MigrationBackupFileLockIdentityTest {
         try {
             Os.mkdir(root.getAbsolutePath(), 0700);
             directoryFd = Os.open(root.getAbsolutePath(),
-                    OsConstants.O_RDONLY | OsConstants.O_DIRECTORY | OsConstants.O_CLOEXEC, 0);
+                    OsConstants.O_RDONLY | OsConstants.O_CLOEXEC, 0);
 
             openedLockFile = new RandomAccessFile(lockPath, "rw");
             heldLock = openedLockFile.getChannel().tryLock();

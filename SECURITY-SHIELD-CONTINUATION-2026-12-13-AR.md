@@ -5370,3 +5370,27 @@
 5. لا تنقل التنفيذ إلى المصدر الخاص، ولا تفتح بوابة الترحيل، ولا تنشر قبل إغلاق OwnerData/bridge/source parity وقبول Android وWindows.
 
 **الحالة:** جرد المستودعات ذات الصلة ومقارنة فرعي التحقق وتثبيت آخر حالة للتوزيع مكتمل. هذا القسم توثيقي؛ لا تعديل كود ولا CI ولا نشر.
+
+
+## Section 343 — PoC مباشر لهوية FileLock عبر FileDescriptor على Android (20 ديسمبر 2026)
+
+### ما أُضيف في فرع التحقق العام
+- أُضيف الاختبار الجديد `validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileLockIdentityTest.java` في commit `812050cf5b856b61930f2ba15d20b7b6262811a0`.
+- يستخدم الاختبار واجهات Android النظامية `Os.open`, `Os.fstat(FileDescriptor)`, `Os.stat`, و`Os.rename`، ولا يستخدم reflection لاستخراج FD من `FileChannel`: يحصل على `FileDescriptor` مباشرةً من `RandomAccessFile.getFD()`.
+- يثبت أولاً تطابق device/inode للدليل المفتوح وملف القفل مع المسارين قبل الاستبدال. ثم يعيد تسمية ملف القفل المفتوح وينشئ ملفاً جديداً بالاسم الأصلي، ويتحقق من اختلاف device/inode مع بقاء `FileLock.isValid()` على الملف الأصلي. بعد ذلك يستبدل مجلد النسخ الاحتياطي بالاسم نفسه ويتحقق من اختلاف هوية الدليل مع بقاء القفل المرتبط بالملف الأصلي صالحاً.
+- هذا PoC لا يثبت أن عمليات التطبيق آمنة بعد فحص الهوية؛ بل يثبت أن Android يتيح فحص هوية FD مباشرة دون reflection، وأن `isValid()` لا يساوي هوية المسار. يلزم أن تستخدم العمليات الفعلية descriptors النسبية المثبتة، أو أن ترفض العملية عند اختلاف الهوية.
+
+### Workflow وCI
+- أُضيفت تغطية مسار الاختبار وخطوتان معزولتان لـAPI24 وAPI35 في `.github/workflows/android-migration-backup-source-parity.yml`.
+- commit تحديث workflow: `9fcd06ffbbf3434cafba6e984aae2b4ee787f74e`.
+- بدأ [Run 324](https://github.com/yasser3381/mukhbiri-build/actions/runs/50554720216) على هذا commit. عند التوثيق كان job `private-source-parity` في حالة `in_progress` عند تثبيت Capacitor Android dependency؛ لم يصل بعد إلى الاختبار الجديد، ولا توجد نتيجة نجاح أو فشل له.
+- تنبيه دقة: workflow الحالي واسع ويشغّل أيضاً خطوات الاختبارات السابقة الموجودة فيه قبل الوصول إلى اختبار FileLock الجديد. هذا تشغيل غير مقتصر على الاختبار الجديد، ولذلك لا نعتبر إعادة تلك الخطوات عملاً مطلوباً أو دليلاً جديداً. لا ننشئ تشغيلات أخرى ولا نعيد هذه المجموعات بعد Run 324. لم تتوفر ضمن أدوات GitHub المتاحة في هذه الجلسة عملية لإلغاء التشغيل الجاري.
+
+### تصحيح قرار التنفيذ
+- يوجد بالفعل في harness مسار Native `flock` على ملف قفل مع `fstat/fstatat` للتحقق من inode، إضافة إلى مرشح قفل الدليل واختباراته؛ لا نعيد إنشاء ذلك.
+- الاختبار الجديد يجيب فقط عن السؤال السابق: هل يمكن ربط `FileLock` بهوية FD على Android دون reflection؟ المسار النظامي `RandomAccessFile.getFD() → Os.fstat()` موجود في API Android المستهدف، ويجب انتظار CI لإثبات compile/runtime على API24 وAPI35.
+- حتى إذا نجح الاختبار، لا يعني ذلك أن FileLock وحده يكفي. المصدر الفعلي ما زال يحتاج إما الانتقال إلى primitive native واحد مع descriptor-relative IO، أو تصميم جسر يثبت الهوية ويجري كل العمليات عبر الدليل المثبت. لا يجوز إبقاء FileLock وflock على المورد نفسه كطبقتين متداخلتين.
+
+### الحدود التي لم تتغير
+- لا تعديل على كود التطبيق الخاص أو `main`، ولا تفعيل `integrationEnabled`، ولا إصدار APK أو Windows installer، ولا نشر. الإصدار المنشور لا يزال `2.0.39`.
+- Run 323 لا يُعاد؛ Run 324 هو التشغيل الجاري الوحيد لهذه الإضافة.

@@ -75,3 +75,33 @@ test('Windows adapter refuses a corrupt existing backup instead of replacing it'
     assert.equal(fs.readFileSync(target, 'utf8'), text + 'tampered');
   });
 });
+
+
+test('Windows backup adapter and store candidates match the latest private source snapshots', () => {
+  const snapshots = path.join(__dirname, 'source-snapshots');
+  const adapterSnapshot = fs.readFileSync(
+    path.join(snapshots, 'daily-report-migration-backup-adapter.js.snapshot'), 'utf8'
+  );
+  const storeSnapshot = fs.readFileSync(
+    path.join(snapshots, 'daily-report-migration-backup-store.js.snapshot'), 'utf8'
+  );
+  const adapterCandidate = fs.readFileSync(
+    path.join(__dirname, 'daily-report-migration-backup-adapter-source.js'), 'utf8'
+  );
+  const storeCandidate = fs.readFileSync(
+    path.join(__dirname, 'daily-report-migration-backup-store-source.js'), 'utf8'
+  );
+
+  assert.equal(
+    adapterSnapshot
+      .replace("require('../daily-report-migration-backup')", "require('../daily-report-migration-backup-source')")
+      .replace("require('./daily-report-migration-backup-store')", "require('./daily-report-migration-backup-store-source')"),
+    adapterCandidate,
+    'Windows adapter candidate must differ from the pinned source only in isolated dependency names'
+  );
+  assert.equal(
+    storeSnapshot.replace("require('./daily-report-migration-backup')", "require('./daily-report-migration-backup-source')"),
+    storeCandidate,
+    'Windows store candidate must differ from the pinned source only in isolated envelope dependency name'
+  );
+});

@@ -5091,3 +5091,25 @@
 5. يبقى قبول Android وWindows الفعلي من المستخدم شرطاً قبل اعتماد التحديث أو نقله إلى المستودع الخاص.
 
 **حالة التنفيذ:** هذا القسم يوثق فجوة مصدر مؤكدة. لم يجر تعديل كود أو تشغيل CI في هذه الجولة؛ لأن إغلاق الفجوة يتطلب تغييراً منسقاً في native OwnerData plugin والجسر والـstorage adapters، وليس تغييراً سطحياً في الاختبار.
+
+
+## Section 333 — تدقيق اتساق مالك القفل بين Android source والمرشح العام (19 ديسمبر 2026)
+
+**نتيجة المقارنة بين المصدر والمرشح العام:**
+- تمت مراجعة ملفات Java الفعلية في فرع المصدر الخاص، ثم مقارنتها بملفات المرشح العام واختبارات WebView. لم يُجر أي تعديل على المستودع الخاص.
+- المصدر الفعلي يعرّف عقد القفل ضمن إضافة `MukhbiriMigrationBackup` الواحدة، بينما مرشح Java العام `MukhbiriMigrationBackupPlugin.java` يفوض ملكية القفل إلى صنف Capacitor منفصل `MukhbiriMigrationBackupLockPlugin`.
+- مرشح `MukhbiriOwnerDataLockCandidatePlugin` يعتمد على مدير القفل المنفصل نفسه، ومرشح `android-bridge.js` يطلب `MukhbiriMigrationBackupLock`، كما أن `MigrationLockBridgeTestActivity` يسجل الإضافتين. لذلك فإن اختبار المرشح يختبر بنية مختلفة عن عقد إضافة المصدر الواحدة.
+- في المقابل، ملف مزود القفل source-side `lan-sync-v2-android-migration-lock-provider-source.js` يتوقع أن تكون واجهات acquire/assert/reserveFence/release على `MukhbiriMigrationBackup` نفسها. هذا يكشف عدم اتساق داخل مسار التحقق العام بين bridge candidate وsource provider وعقد تسجيل الإضافة.
+
+**حدود إضافية في مطابقة OwnerData:**
+- مرشح OwnerData يستخدم `DirectoryFlockLockCandidate` و`PinnedOwnerDataDirectoryCandidate` وعمليات تخزين descriptor-relative، بينما snapshot المصدر لـOwnerData ما زال يستخدم مسار تخزينه الأصلي ولا يفرض lock token. لا يجوز اعتبار نقل اسم الإضافة وحده كافياً؛ يجب تحديد واجهة قفل مشتركة صحيحة، وضمان بقاء حماية الدليل وعمليات القراءة والكتابة متسقة مع آلية التخزين المعتمدة.
+- الحل ليس حذف صنف القفل المنفصل آلياً أو استبدال اسم plugin في JavaScript فقط. يلزم توحيد مالك القفل وعقد التحقق داخل Native Android، ثم جعل OwnerData يستعمل ذلك العقد قبل أي وصول للملفات، وتمرير lock context من persistence إلى journal/snapshot adapters والجسر.
+- يجب أن تثبت اختبارات instrumentation رفض الاستدعاءات بلا token، وقبول token نشط من إضافة النسخ الاحتياطي نفسها، ورفض token بعد التحرير، وعدم تغيير البيانات عند الرفض. ويجب أن يثبت اختبار WebView أن سياق القفل يصل إلى OwnerData فعلياً في كل من status/read/write/exists.
+
+**قرار منع التكرار:**
+- لا تعاد Run 318 أو Run 212؛ نجاحهما السابق لا يتأثر بهذا التدقيق، لكنه لا يغلق فجوة مطابقة source OwnerData.
+- لا يطلق تشغيل CI جديد قبل تغيير ملفات Java/bridge/adapters ذات الصلة؛ ولا يجرى تشغيل Windows لأن نطاق المشكلة الحالي Android.
+- لا ينسخ أي مصدر خاص أو أسرار أو بيانات اعتماد إلى المستودع العام. هذا القسم يوثق فقط عدم اتساق المرشح العام مع عقد المصدر، ولا ينقل تنفيذ المصدر الخاص.
+- لا تغيير في `main` أو المستودع الخاص، ولا فتح لبوابة الترحيل أو تشغيل migration. تظل `integrationEnabled=false`.
+
+**الحالة:** أُثبت أن فجوة العمل أوسع من تمرير `lockToken`: يلزم أولاً توحيد مالك القفل بين native plugin وbridge candidate وsource provider، ثم توحيد قفل OwnerData مع نموذج التخزين. لم يُنفذ تعديل برمجي أو اختبار CI في هذه الجولة لتجنب إصلاح جزئي لا يمثل المصدر الفعلي.

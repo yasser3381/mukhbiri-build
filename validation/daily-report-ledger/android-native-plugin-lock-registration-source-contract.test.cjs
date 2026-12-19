@@ -14,7 +14,7 @@ const provider = read('lan-sync-v2-android-migration-lock-provider-source.js');
 const plugin = read('MukhbiriMigrationBackupPlugin.java');
 
 test('source Android WebView loads the shared-lock provider before persistence', () => {
-  const providerTag = '<script src="lan-sync-v2-android-migration-lock-provider.js"></script>';
+  const providerTag = '<script src="android-migration-lock-provider.js"></script>';
   const persistenceTag = '<script src="lan-sync-v2-persistence.js"></script>';
   const providerIndex = html.indexOf(providerTag);
   const persistenceIndex = html.indexOf(persistenceTag);

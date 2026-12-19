@@ -4837,3 +4837,28 @@
 - تشغيل CI الخاص على commit `f596e8ba30f684c17b69ab76fb4546befd2997bb` [50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595) فشل قبل بدء أي خطوة؛ GitHub أعاد `steps=null` و`logs_url=null`، لذلك لم تُنفذ اختبارات Windows أو بناء APK الخاص ولم يظهر سبب runner. لا أنسب هذا الفشل إلى الكود دون سجل.
 
 **الحالة:** البوابة مغلقة فعلياً الآن في طبقة API على Android وMain Process في Windows، وليس في الواجهة فقط. قيمة `integrationEnabled` لا تزال false. لا merge ولا إصدار ولا ترحيل بيانات. يبقى إثبات Android instrumentation على أحدث commit، ثم تشغيل Windows installer/Android APK من بيئة بناء تعمل، واختبارات القبول الفعلية لكل منصة.
+
+
+## Section 322 — نجاح Android Run 303 وتحديث تدقيق بوابة الترحيل على أحدث فرع مصدر (19 ديسمبر 2026)
+
+**نتيجة Run 303:**
+- التشغيل [50475114847](https://github.com/yasser3381/mukhbiri-build/actions/runs/50475114847) اكتمل بحالة `success` على commit التحقق `cc1b71bce269da6d24cf07ec73c097993f8bd9c1`.
+- المهمة الوحيدة `private-source-parity` اكتملت بنجاح، وجميع خطواتها الـ30 (بما فيها Android API 24 وAPI 35، قفل المجلد، نشر واستعادة bundle، النشر الذري، وقراءة/تحقق نسخة التخزين) انتهت بنجاح.
+- أغلق ذلك فشل كشف مجلدات `.bundle` الذي ظهر في Run 300 وRun 301؛ لم نعد تشغيل اختبارات قديمة على commit نفسه.
+
+**إعادة تحديد فرع المصدر الصحيح قبل أي اعتماد إضافي:**
+- فرع المصدر الأحدث المرتبط ببوابة الترحيل هو `feature/daily-report-backup-gate-contract-2026-12-13`، وHEAD الحالي `f596e8ba30f684c17b69ab76fb4546befd2997bb`.
+- التشغيل الخاص بهذا commit هو [50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595). انتهت مهمة الاختبار بالفشل مع `steps=null`، كما تم تخطي بناء Android؛ لا توجد خطوات أو سجلات تنفيذ تسمح بنسبة الفشل إلى الكود، ولذلك لا نعتبره نتيجة اختبار فاشلة للكود ولا نجاحاً للبناء.
+- تبين أن Run 303 يثبت مرشح Android الأصلي وفحوص المصدر المثبتة داخل harness، لكنه لا يثبت وحده مطابقة أحدث Android bridge في فرع المصدر: بصمة bridge الحالية هناك `aec8e0b7b97e1f5d2ec2f8cdd40663ad5797d111`، بينما فحص Run 303 مثبت على snapshot أقدم `2988b19f13ffb71cf501c056ccf96785d93864ee` وعلى bridge candidate منفصل. لذلك لا نعمم نجاح Run 303 على أحدث مسار الجسر كاملاً.
+
+**ما تأكد وجوده في أحدث فرع المصدر، مع بقاء البوابة مغلقة:**
+- `index.html` يحمل `daily-report-migration-backup.js`، كما أن Android bridge يعرّف عمليات حالة/كتابة/قراءة النسخة ويعرض preview/commit.
+- `MukhbiriMigrationBackupPlugin.status()` يعيد صراحة `integrationEnabled=false`.
+- Android bridge يرفض preview وcommit ما لم تكن `integrationEnabled === true`.
+- Windows Main Process يهيئ migration-backup adapter، لكن IPC الخاص بالمعاينة والالتزام يرفض التنفيذ عند البوابة المغلقة؛ Windows preload يصدّر واجهات الحالة والمعاينة والالتزام.
+- بروتوكول `daily-report-migration-transaction.js` ينص على التحقق من النسخة الاحتياطية أولاً، ثم إعادة قراءة المصدر ومقارنة generation/digest، وبعدها فقط يسمح بالالتزام الذري. هذه ضمانات في مسار البروتوكول، وليست دليلاً على تشغيل migration فعلي بينما البوابة مغلقة.
+
+**الخطوة التالية دون تكرار:**
+- تحديث harness التحقق ليطابق أحدث source branch bridge وWindows Main/Preload بدلاً من الاكتفاء بالـsnapshots القديمة، ثم إضافة/تشغيل اختبارات parity ورفض الطلبات المباشرة على تلك النسخ الحالية.
+- لا نعيد Run 303؛ نتيجته محفوظة. ولا نفتح `integrationEnabled` أو ننفذ migration أو ندمج/ننشر أي إصدار.
+- حالة الإصدار: لا يوجد حتى الآن قبول نهائي للتحديث أو إثبات بناء APK/Windows installer من أحدث commit. نجاح Run 303 هو نجاح مجموعة Android المحددة فقط، وليس بوابة نشر شاملة.

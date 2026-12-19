@@ -392,8 +392,9 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                      lockContextTargets:[journalStorage,snapshotStorage]\n" +
                 "                    });\n" +
                 "                    let unlockedIoRejected=false;\n" +
-                "                    try { await journalStorage.read(); } catch(error) { unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
-                "                    if(!unlockedIoRejected) throw new Error('journal adapter accepted unlocked IO');\n" +
+                "                    let unlockedIoFailure='resolved';\n" +
+                "                    try { await journalStorage.read(); } catch(error) { unlockedIoFailure=String(error && error.code)+':'+String(error && error.message); unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
+                "                    if(!unlockedIoRejected) throw new Error('journal adapter unlocked-IO guard mismatch: '+unlockedIoFailure);\n" +
                 "                    const initialState = Object.assign({}, emptyState, {\n" +
                 "                      damageReports:[{id:'conflict-webview-1',label:'local'}]\n" +
                 "                    });\n" +

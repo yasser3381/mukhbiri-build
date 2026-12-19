@@ -459,11 +459,37 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             temporaryMayExist = true;
 
             int publishError = NoReplacePublicationProbe.renameNoReplace(directoryFd, temporaryName, targetName);
-            if (publishError != 0) {
-                throw new java.io.IOException("renameat2(RENAME_NOREPLACE) failed errno=" + publishError);
+            if (publishError == OsConstants.ENOSYS) {
+                // API 24 kernels may not implement renameat2. linkat creates the
+                // final name atomically with no-replace semantics; unlinking the
+                // temporary hard link then leaves the same durable inode at target.
+                int linkError = NativeRenameNoReplace.linkAt(directoryFd, temporaryName, targetName);
+                if (linkError != 0) {
+                    publishError = linkError;
+                } else {
+                    int unlinkTempError = NoReplacePublicationProbe.unlinkAt(directoryFd, temporaryName);
+                    if (unlinkTempError == 0) {
+                        publishError = 0;
+                        published = true;
+                        temporaryMayExist = false;
+                    } else {
+                        int rollbackError = NoReplacePublicationProbe.unlinkAt(directoryFd, targetName);
+                        if (rollbackError == 0) {
+                            publishError = unlinkTempError;
+                        } else {
+                            published = true;
+                            throw new java.io.IOException("linkat fallback created target but temporary unlink failed errno="
+                                + unlinkTempError + "; target rollback failed errno=" + rollbackError);
+                        }
+                    }
+                }
+            } else if (publishError == 0) {
+                published = true;
+                temporaryMayExist = false;
             }
-            published = true;
-            temporaryMayExist = false;
+            if (publishError != 0) {
+                throw new java.io.IOException("no-replace backup publication failed errno=" + publishError);
+            }
 
             int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
             if (directorySyncError != 0) {

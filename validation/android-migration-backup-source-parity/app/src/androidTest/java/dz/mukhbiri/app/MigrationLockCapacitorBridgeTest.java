@@ -385,7 +385,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 "                    let unlockedIoRejected=false;\n" +
                 "                    let unlockedIoFailure='resolved';\n" +
                 "                    try { await journalStorage.read(); } catch(error) { unlockedIoFailure=String(error && error.code)+':'+String(error && error.message); unlockedIoRejected=error.code==='OWNER_DATA_LOCK_REQUIRED'; }\n" +
-                "                    if(!unlockedIoRejected) throw new Error('journal adapter unlocked-IO guard mismatch: '+unlockedIoFailure);\n" +
+                "                    if(!unlockedIoRejected) throw new Error('journal adapter unlocked-IO guard mismatch: '+unlockedIoFailure+'; read='+String(journalStorage.read).slice(0,700)+'; adapter='+typeof window.MukhbiriLanSyncAndroidStorage);\n" +
                 "                    const emptyState = {\n" +
                 "                      damageReports:[], materialRequests:[], emailContacts:[], supplyRequests:[],\n" +
                 "                      exitDocuments:[], loanDocuments:[], triFolds:[], customExperiments:[],\n" +

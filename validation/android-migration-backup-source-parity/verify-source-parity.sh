@@ -22,7 +22,7 @@ expected_recovery="5a7753abbb8584491fa0eadca0b85f39d46ff75f"
 recovery="source-snapshots/data-recovery-core.js.snapshot"
 actual_recovery="$(git hash-object "$recovery")"
 expected_bridge="2988b19f13ffb71cf501c056ccf96785d93864ee"
-expected_candidate_bridge="c7e04a30a99d51b1b326384b11d3c15881cbee23"
+expected_candidate_bridge="6a4523e2f193bf6b7f94abde1e394d6ec10250cf"
 candidate_bridge="../daily-report-ledger/android-bridge.js"
 actual_candidate_bridge="$(git hash-object "$candidate_bridge")"
 staged_bridge="app/src/main/assets/public/android-bridge.js"
@@ -66,6 +66,26 @@ fi
 
 if [[ "$actual_candidate_bridge" != "$expected_candidate_bridge" ]]; then
   echo "Lock-aware Android bridge candidate changed unexpectedly: $actual_candidate_bridge" >&2
+  exit 1
+fi
+if ! grep -Fq 'previewDailyReportLedgerMigration: previewDailyReportLedgerMigration' "$candidate_bridge"; then
+  echo "Lock-aware Android bridge is missing the migration preview API." >&2
+  exit 1
+fi
+if ! grep -Fq 'commitDailyReportLedgerMigration: commitDailyReportLedgerMigration' "$candidate_bridge"; then
+  echo "Lock-aware Android bridge is missing the migration commit API." >&2
+  exit 1
+fi
+if ! grep -Fq 'OwnerData.status({ lockToken: lockToken })' "$candidate_bridge"; then
+  echo "Lock-aware Android bridge does not pass the native lock token to OwnerData.status." >&2
+  exit 1
+fi
+if ! grep -Fq 'OwnerData.writeEncrypted({ fileType: fileType, fileId: fileId, data: data, lockToken: lockToken })' "$candidate_bridge"; then
+  echo "Lock-aware Android bridge does not pass the native lock token to OwnerData.writeEncrypted." >&2
+  exit 1
+fi
+if ! grep -Fq 'OwnerData.readEncrypted({ fileType: fileType, fileId: fileId, lockToken: lockToken })' "$candidate_bridge"; then
+  echo "Lock-aware Android bridge does not pass the native lock token to OwnerData.readEncrypted." >&2
   exit 1
 fi
 if [[ "$actual_staged_bridge" != "$actual_candidate_bridge" ]]; then

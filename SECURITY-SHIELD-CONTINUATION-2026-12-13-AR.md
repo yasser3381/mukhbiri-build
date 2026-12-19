@@ -4969,3 +4969,23 @@
 2. الخطوة التالية ذات القيمة هي تأمين تشغيل بناء source branch من بيئة runner تعمل، أو تشخيص GitHub check/runner خارج كود التطبيق إذا بقيت الوظيفة بلا خطوات. لا تُجرِ تغييرات التفافية على workflow ولا تعدّل مستودع المصدر لمجرد فشل بدء runner.
 3. بعد إثبات build من المصدر، يلزم قبول منفصل لتكامل runtime على كل منصة، مع إبقاء البوابة مغلقة حتى موافقة صريحة واختبارات استعادة/عدم فقدان بيانات.
 4. لا merge ولا نشر ولا تفعيل للترحيل في هذه المرحلة.
+
+
+## Section 328 — حسم تشخيص تعطل تشغيل مصدر التطبيق: لم يُخصّص GitHub أي Windows runner (19 ديسمبر 2026)
+
+أُعيد فحص بيانات jobs للتشغيل الخاص الحالي والتشغيلات السابقة، بدلاً من إعادة الاختبار أو نسبة الفشل إلى التطبيق.
+
+**الدليل من GitHub Actions:**
+- التشغيل [50364141595](https://github.com/yasser3381/mukhbiri/actions/runs/50364141595) على source HEAD `f596e8ba30f684c17b69ab76fb4546befd2997bb` انتهى في المحاولة الثانية. Job `test` يحمل label `windows-latest` لكن `runner_id=0` و`runner_name=""`، وعدد الخطوات صفر. لذلك لم يبدأ checkout أو Node أو npm أو أي اختبار.
+- فحصنا أيضاً التشغيلات [50362688693](https://github.com/yasser3381/mukhbiri/actions/runs/50362688693)، [50363642250](https://github.com/yasser3381/mukhbiri/actions/runs/50363642250)، [50363650399](https://github.com/yasser3381/mukhbiri/actions/runs/50363650399)، و[50364133192](https://github.com/yasser3381/mukhbiri/actions/runs/50364133192). جميعها أظهرت النمط نفسه: Windows job فشل مع `runner_id=0` و`steps=[]`، ثم جرى تخطي Android job لاعتماده على نجاح `test`.
+- هذا النمط المتكرر يحسم أن العائق الظاهر هو عدم تخصيص runner لبدء Windows job، وليس فشل اختبار أو Gradle أو Capacitor. لا تكشف بيانات API سبب عدم التخصيص الداخلي، لذلك لا ننسبه إلى quota أو إعدادات الحساب دون دليل.
+- راجعنا `.github/workflows/test-pr.yml`: وظيفة `test` على `windows-latest` هي prerequisite لوظيفة `Build Android debug APK`، كما تحتوي خطوات بناء Windows development installer ورفعه كـartifact. لذلك فشل بدء Windows job يمنع اختبار المصدر وبناء Windows installer، ويؤدي أيضاً إلى تخطي بناء Android في هذا workflow.
+
+**ما لا نفعله:**
+- لا نكرر rerun على نفس التشغيل؛ سبق تنفيذ محاولة ثانية وفشلت بالطريقة نفسها.
+- لا نغيّر كود التطبيق أو workflow لإخفاء فشل تخصيص runner، ولا ننقل الوظيفة إلى runner بديل دون تشخيص/قرار موثوق.
+- لا نعتبر نجاح Android candidate في المستودع المعزول بديلاً عن بناء المصدر الفعلي.
+
+**الخطوة التالية:**
+- يلزم حل سبب عدم تخصيص GitHub-hosted `windows-latest` runner على المستودع الخاص أو انتظار عودة خدمة التخصيص، ثم تشغيل workflow المصدر مرة واحدة على HEAD المعتمد. إذا بدأ runner، نتابع من أول خطوة فعلية ونصلح فقط أي فشل برمجي مثبت.
+- تبقى `integrationEnabled=false`، ولا merge ولا نشر ولا ترحيل بيانات. لا يوجد بعد APK أو Windows installer مبني من source HEAD الحالي.

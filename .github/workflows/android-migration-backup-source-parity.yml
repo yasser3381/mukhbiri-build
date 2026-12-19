@@ -33,6 +33,7 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MigrationBackupLockCandidate.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupLockPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupDirectoryFlockTest.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupFileLockIdentityTest.java"
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupStorageTest.java"
@@ -260,6 +261,26 @@ jobs:
           emulator-boot-timeout: 1800
           script: |
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupDirectoryFlockTest :app:connectedDebugAndroidTest
+
+      - name: Run isolated Java FileLock descriptor-identity probe on Android API 24
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupFileLockIdentityTest :app:connectedDebugAndroidTest
+
+      - name: Run isolated Java FileLock descriptor-identity probe on Android API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 1800
+          script: |
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupFileLockIdentityTest :app:connectedDebugAndroidTest
 
       - name: Run exclusive-directory bundle writer and restore on Android API 24
         uses: reactivecircus/android-emulator-runner@v2

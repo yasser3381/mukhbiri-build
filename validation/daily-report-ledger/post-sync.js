@@ -47,6 +47,7 @@ try {
     const ownerIdentityPlugin = fs.readFileSync(path.join(root, 'MukhbiriOwnerIdentityPlugin.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
     const ownerDataPlugin = fs.readFileSync(path.join(root, 'MukhbiriOwnerDataPlugin.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
     const migrationBackupPlugin = fs.readFileSync(path.join(root, 'MukhbiriMigrationBackupPlugin.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
+    const noReplaceProbe = fs.readFileSync(path.join(root, 'NoReplacePublicationProbe.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
     const rootRecoveryCrypto = fs.readFileSync(path.join(root, 'MukhbiriRootRecoveryCrypto.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
     const rootRecoveryPlugin = fs.readFileSync(path.join(root, 'MukhbiriRootRecoveryPlugin.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
     const lanSyncPlugin = fs.readFileSync(path.join(root, 'MukhbiriLanSyncPlugin.java'), 'utf8').replace(/package [\w.]+;/, 'package ' + pkg + ';');
@@ -69,6 +70,12 @@ try {
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriOwnerIdentityPlugin.java'), ownerIdentityPlugin, 'MukhbiriOwnerIdentityPlugin.java');
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriOwnerDataPlugin.java'), ownerDataPlugin, 'MukhbiriOwnerDataPlugin.java');
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriMigrationBackupPlugin.java'), migrationBackupPlugin, 'MukhbiriMigrationBackupPlugin.java');
+    writeGeneratedFile(path.join(path.dirname(mainFile), 'NoReplacePublicationProbe.java'), noReplaceProbe, 'NoReplacePublicationProbe.java');
+    const nativeSourceDir = path.join(root, 'android-native');
+    const nativeTargetDir = path.join(root, 'android/app/src/main/cpp');
+    fs.mkdirSync(nativeTargetDir, { recursive: true });
+    writeGeneratedFile(path.join(nativeTargetDir, 'CMakeLists.txt'), fs.readFileSync(path.join(nativeSourceDir, 'CMakeLists.txt'), 'utf8'), 'CMakeLists.txt');
+    writeGeneratedFile(path.join(nativeTargetDir, 'renameat2_parity.c'), fs.readFileSync(path.join(nativeSourceDir, 'renameat2_parity.c'), 'utf8'), 'renameat2_parity.c');
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriRootRecoveryCrypto.java'), rootRecoveryCrypto, 'MukhbiriRootRecoveryCrypto.java');
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriRootRecoveryPlugin.java'), rootRecoveryPlugin, 'MukhbiriRootRecoveryPlugin.java');
     writeGeneratedFile(path.join(path.dirname(mainFile), 'MukhbiriLanSyncPlugin.java'), lanSyncPlugin, 'MukhbiriLanSyncPlugin.java');
@@ -76,6 +83,8 @@ try {
     const testPackageDir = path.join(root, 'android/app/src/androidTest/java', ...pkg.split('.'));
     fs.mkdirSync(testPackageDir, { recursive: true });
     writeGeneratedFile(path.join(testPackageDir, 'RootRecoveryCryptoVectorTest.java'), rootRecoveryVectorTest, 'RootRecoveryCryptoVectorTest.java');
+    const migrationBackupStorageTest = fs.readFileSync(path.join(root, 'android-migration-backup-test-vectors', 'MigrationBackupStorageTest.java'), 'utf8').replace(/package [\\w.]+;/, 'package ' + pkg + ';');
+    writeGeneratedFile(path.join(testPackageDir, 'MigrationBackupStorageTest.java'), migrationBackupStorageTest, 'MigrationBackupStorageTest.java');
     const vectorAssetsDir = path.join(root, 'android/app/src/androidTest/assets');
     fs.mkdirSync(vectorAssetsDir, { recursive: true });
     const recoveryVector = fs.readFileSync(path.join(root, 'android-root-recovery-test-vectors', 'root-recovery-v1.json'), 'utf8');
@@ -95,6 +104,22 @@ try {
       const updated = appGradle.replace(/dependencies\s*\{/, match => match + '\n    androidTestImplementation "androidx.test:runner:1.5.2"\n    androidTestImplementation "androidx.test.ext:junit:1.1.5"');
       if (updated === appGradle) throw new Error('تعذّر إضافة Android test dependencies؛ لم نغيّر ملف Gradle.');
       appGradle = updated;
+    }
+    if (!appGradle.includes('src/main/cpp/CMakeLists.txt')) {
+      const androidMatch = /\bandroid\s*\{/.exec(appGradle);
+      const androidStart = androidMatch ? androidMatch.index : -1;
+      if (androidStart < 0) throw new Error('تعذّر تحديد كتلة android في Gradle لإعداد JNI.');
+      const androidOpen = appGradle.indexOf('{', androidStart);
+      let depth = 0;
+      let close = -1;
+      for (let i = androidOpen; i < appGradle.length; i++) {
+        if (appGradle[i] === '{') depth++;
+        else if (appGradle[i] === '}' && --depth === 0) { close = i; break; }
+      }
+      if (close < 0) throw new Error('كتلة android في Gradle غير مكتملة؛ لم نضف إعداد JNI.');
+      appGradle = appGradle.slice(0, close)
+        + '\n    externalNativeBuild {\n        cmake {\n            path file("src/main/cpp/CMakeLists.txt")\n            version "3.22.1"\n        }\n    }\n'
+        + appGradle.slice(close);
     }
     fs.writeFileSync(appGradleFile, appGradle);
     const generatedMainActivity =

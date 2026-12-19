@@ -250,7 +250,13 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1800
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationLockCapacitorBridgeTest :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
+            if ! gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationLockCapacitorBridgeTest :app:connectedDebugAndroidTest; then
+              echo "MIGRATION_BACKUP_API24_FAILURE_LOGCAT_BEGIN"
+              adb logcat -d -s MigrationBackupCandidate:E
+              echo "MIGRATION_BACKUP_API24_FAILURE_LOGCAT_END"
+              exit 1
+            fi
 
       - name: Run isolated Android directory-lock instrumentation
         uses: reactivecircus/android-emulator-runner@v2

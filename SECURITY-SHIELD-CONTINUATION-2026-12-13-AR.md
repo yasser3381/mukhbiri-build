@@ -5061,3 +5061,33 @@
 
 **الخطوة التالية:**
 - مراجعة صفحة Settings → Billing and plans → Usage/Spending limits للحساب المالك، والتأكد من قسم GitHub Actions / included compute usage والميزانية التي توقف الاستخدام وحالة وسيلة الدفع. بعد تأكيد وجود رصيد/ميزانية صالحة، يُطلق تشغيل Android مستقل واحد على HEAD جديد. إن كانت الفوترة سليمة، تُرفع بيانات Run 1366 وتوقيت UTC إلى GitHub Support لطلب سبب رفض runner provisioning.
+
+
+## Section 332 — إعادة تدقيق قفل OwnerData في مصدر Android الفعلي وتصحيح نطاق نجاح Run 318 (19 ديسمبر 2026)
+
+أُعيدت مراجعة الملفات المصدرية نفسها بعد ملاحظة اختلاف بين الجسر ومهايئ القفل، مع الرجوع إلى snapshot المصدر الفعلي لا إلى ملفات candidate فقط.
+
+**الفجوة المؤكدة في Android source snapshot:**
+- الملف `validation/android-migration-backup-source-parity/source-snapshots/MukhbiriOwnerDataPlugin.java.snapshot` ينفذ `status` و`writeEncrypted` و`readEncrypted` و`existsEncrypted` دون طلب `lockToken` ودون التحقق من قفل مشترك.
+- الملف `validation/android-migration-backup-source-parity/source-snapshots/android-bridge.js.snapshot` يمرر `fileType/fileId/data` فقط إلى OwnerData، ولا يمرر lock context أو `lockToken` في status/read/write/exists.
+- لقطتا `lan-sync-v2-android-storage.js.snapshot` و`lan-sync-v2-android-snapshot-storage.js.snapshot` لا تحتويان عقد `setLockContextProvider` الذي تستخدمه adapters المرشحة.
+- بالمقابل، `MukhbiriOwnerDataLockCandidatePlugin.java` يفرض القفل المشترك على عمليات OwnerData، وملفات candidate `android-bridge.js` وadapters المرشحة تمرر السياق. هذه ليست مطابقة للمصدر الفعلي.
+- لذلك فإن نجاح Run 318 لا يثبت بعد حماية عمليات OwnerData في source Android تحت القفل المشترك. النجاح يثبت تجميع واختبارات harness/backup-lock المرشح وعقد تسجيل إضافة النسخ الاحتياطي، ولا يغلق هذه الفجوة.
+
+**تمييز مهم لتجنب تشخيص خاطئ:**
+- إضافة المصدر `MukhbiriMigrationBackup` تملك واجهات القفل الأربع، كما يثبت اختبار `android-native-plugin-lock-registration-source-contract.test.cjs`. هذا العقد صحيح ولا ينبغي استبداله بادعاء أن المصدر يحتاج إضافة `MukhbiriMigrationBackupLock` منفصلة.
+- الفجوة ليست في وجود واجهات القفل داخل إضافة النسخ الاحتياطي؛ بل في عدم ربط هذه الواجهات بعمليات OwnerData الحالية. يجب أن يستخدم OwnerData قفل المصدر نفسه وأن يرفض استدعاءات read/write/exists/status غير الحاملة لسياق قفل صالح، مع تمرير السياق عبر جسر Android وطبقة persistence إلى journal وsnapshot adapters.
+- لا يكفي إضافة فحص JavaScript أو اختبار source parity فقط؛ يلزم ربط أصلي متكامل، مع اختبارات bridge/instrumentation تثبت رفض الطلب المباشر بلا token، وقبول الطلب المقفل، وعدم تغيير البيانات عند الرفض.
+
+**Windows:**
+- مصدر Windows ينشئ migration backup adapter وexclusive lock provider ضمن تهيئة persistence، وpreload يعرض status/preview/commit APIs.
+- مع ذلك، تظل IPC preview/commit ترفض قبل فتح persistence لأن `integrationEnabled=false`. هذا قفل أمان مقصود وليس دليلاً على اكتمال قبول runtime. لا يجرى migration فعلي قبل قبول المنصة.
+
+**القرار والخطوة التالية:**
+1. لا إعادة لـRun 318 أو Run 212؛ لم يتغير commit الكود الذي شغّلهما.
+2. لا تعديل على `main` أو فتح `integrationEnabled` أو ترحيل بيانات.
+3. قبل اعتبار Android source parity مكتملاً، يجب توحيد عقد القفل بين إضافة `MukhbiriMigrationBackup` و`MukhbiriOwnerData`، وجسر WebView، وطبقتي journal/snapshot storage. يجب أن تكون كل تغييرات هذا المسار متوافقة مع إضافة المصدر الواحدة، لا مع plugin منفصل خاص بالمرشح.
+4. بعد تعديل آمن ومحدد، تشغّل اختبارات Android المتأثرة فقط على commit جديد، ثم بناء Debug/Release. لا تعاد مجموعة Windows/Ubuntu إلا إذا مس التعديل مساراتها.
+5. يبقى قبول Android وWindows الفعلي من المستخدم شرطاً قبل اعتماد التحديث أو نقله إلى المستودع الخاص.
+
+**حالة التنفيذ:** هذا القسم يوثق فجوة مصدر مؤكدة. لم يجر تعديل كود أو تشغيل CI في هذه الجولة؛ لأن إغلاق الفجوة يتطلب تغييراً منسقاً في native OwnerData plugin والجسر والـstorage adapters، وليس تغييراً سطحياً في الاختبار.

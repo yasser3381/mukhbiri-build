@@ -67,8 +67,8 @@ test('isolated Capacitor WebView stages and loads both encrypted lock-context ad
   assert.match(workflow, /lan-sync-v2-android-storage\.js lan-sync-v2-android-snapshot-storage\.js/);
   assert.match(index, /<script src="lan-sync-v2-android-storage\.js"><\/script>/);
   assert.match(index, /<script src="lan-sync-v2-android-snapshot-storage\.js"><\/script>/);
-  assert.ok(index.indexOf('lan-sync-v2-android-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
-  assert.ok(index.indexOf('lan-sync-v2-android-snapshot-storage.js') < index.indexOf('lan-sync-v2-persistence.js'));
+  assert.ok(index.indexOf('lan-sync-v2-android-storage-lock-context.js') < index.indexOf('lan-sync-v2-persistence-lock-context.js'));
+  assert.ok(index.indexOf('lan-sync-v2-android-snapshot-storage-lock-context.js') < index.indexOf('lan-sync-v2-persistence-lock-context.js'));
 });
 
 test('Android bootstrap source is preserved and staged into the isolated WebView host', () => {

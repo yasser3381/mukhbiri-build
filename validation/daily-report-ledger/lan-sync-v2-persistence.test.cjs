@@ -710,7 +710,7 @@ test('Android native lock adapter encloses every persistence facade operation an
   const nativePlugin = {
     async acquireLock() {
       assert.equal(activeToken, null, 'one native transaction lock at a time');
-      activeToken = 'android-test-token-' + (++nextToken).toString().padStart(4, '0');
+      activeToken = (++nextToken).toString(16).padStart(32, '0');
       events.push(['acquire', activeToken]);
       return { token: activeToken };
     },
@@ -718,6 +718,11 @@ test('Android native lock adapter encloses every persistence facade operation an
       assert.equal(token, activeToken, 'assert must address the currently held native lock');
       events.push(['assert', token]);
       return { ok: true };
+    },
+    async reserveFence({ token }) {
+      assert.equal(token, activeToken, 'fence reservation must address the currently held native lock');
+      events.push(['fence', token]);
+      return { ok: true, fence: 1 };
     },
     async releaseLock({ token }) {
       assert.equal(token, activeToken, 'release must address the currently held native lock');
@@ -764,11 +769,12 @@ test('Android native lock adapter serializes persistence initialization, writes,
   let sequence = 0;
   const native = {
     async acquireLock() {
-      const token = 'native-lock-token-' + (++sequence);
+      const token = (++sequence).toString(16).padStart(32, '0');
       calls.push(['acquire', token]);
       return { token };
     },
     async assertLock(input) { calls.push(['assert', input.token]); return { ok: true }; },
+    async reserveFence(input) { calls.push(['fence', input.token]); return { ok: true, fence: 1 }; },
     async releaseLock(input) { calls.push(['release', input.token]); return { released: true }; }
   };
   const provider = createAndroidMigrationLockProvider(native);

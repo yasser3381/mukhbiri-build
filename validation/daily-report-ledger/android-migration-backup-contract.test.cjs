@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const plugin = fs.readFileSync(path.join(__dirname, 'MukhbiriMigrationBackupPlugin.java'), 'utf8');
 const postSync = fs.readFileSync(path.join(__dirname, 'post-sync.js'), 'utf8');
-const bridge = fs.readFileSync(path.join(__dirname, 'android-bridge.js'), 'utf8');
+const bridge = fs.readFileSync(path.join(__dirname, 'android-bridge-source.js'), 'utf8');
 
 test('Android migration backup uses an isolated owner-gated AES-GCM Keystore store', () => {
   assert.match(plugin, /@CapacitorPlugin\(name = "MukhbiriMigrationBackup"\)/);
@@ -87,7 +87,7 @@ test('Android bridge wires staged migration behind native lock and explicit owne
 
 
 test('Android no-replace publisher is JNI-backed and fails closed when renameat2 is unavailable', () => {
-  const probe = fs.readFileSync(path.join(__dirname, 'NoReplacePublicationProbe.java'), 'utf8');
+  const probe = fs.readFileSync(path.join(__dirname, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'java', 'dz', 'mukhbiri', 'app', 'NoReplacePublicationProbe.java'), 'utf8');
   const native = fs.readFileSync(path.join(__dirname, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'cpp', 'renameat2_parity.c'), 'utf8');
   const cmake = fs.readFileSync(path.join(__dirname, '..', 'android-migration-backup-source-parity', 'app', 'src', 'main', 'cpp', 'CMakeLists.txt'), 'utf8');
   assert.match(probe, /System\.loadLibrary\("migration_noreplace_parity"\)/);

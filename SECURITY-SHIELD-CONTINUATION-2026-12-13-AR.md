@@ -5274,3 +5274,29 @@
 3. بعد إغلاق الفجوتين ومراجعة التوافق، فقط يُجهز مسار إصدار عام جديد ثم ينتظر قبول المستخدم. لا نشر أو فتح بوابة الترحيل الآن.
 
 **الحالة:** إصلاح release في المرشح العام مثبت، وAndroid Run 323 ناجح بالكامل. لا إصدار جديد ولا تسليم نهائي.
+
+
+## Section 340 — إعادة تدقيق source parity بعد نجاح Android Run 323: الفجوات المتبقية (19 ديسمبر 2026)
+
+**تمت مراجعة المصدر الفعلي على فرع** `feature/daily-report-backup-gate-contract-2026-12-13` عند لقطة المصدر الموثقة `f596e8ba30f684c17b69ab76fb4546befd2997bb`، ومقارنته بمرشح Android العام بعد Run 323.
+
+### Android — الفرق ليس مجرد اسم API
+1. المصدر الفعلي `MukhbiriMigrationBackupPlugin` يستخدم `RandomAccessFile/FileChannel/FileLock` على `daily-report-migration.lock` داخل مجلد النسخ الاحتياطي، ويحتفظ بـ`migrationLocks` في خريطة داخل instance الإضافة. `requireMigrationLock` يتحقق من token و`FileLock.isValid()` وفتح القناة؛ لا يوجد ربط مثبت بجيل جلسة OwnerSession في هذا المصدر.
+2. `MukhbiriOwnerDataPlugin` الفعلي ما زال ينفذ `status/writeEncrypted/existsEncrypted/readEncrypted` دون استهلاك lockToken أو الرجوع إلى سلطة قفل MigrationBackup.
+3. `android-bridge.js` الفعلي يستدعي OwnerData في العمليات الأربع دون تمرير lockToken. في المقابل، مرشح Android يفرض `runWithSharedLock` على OwnerData ويطلب token من registry موحد، ويربطه بـgeneration.
+4. المرشح يستخدم `DirectoryFlockLockCandidate` على descriptor لمجلد الأب، مع descriptor للمجلد الفرعي وعمليات تحقق من هوية المسار. هذا primitive مختلف عن `FileLock` في المصدر الفعلي. لذلك Run 323 يثبت سلوك المرشح واختباراته، ولا يثبت التكافؤ مع قفل المصدر أو تطابق التنفيذ.
+5. لا يجوز استبدال `FileLock` بـ`flock` أو العكس في المرشح أو المصدر دون عقد تكافؤ متعدد العمليات، ومعالجة استبدال مجلد النسخ الاحتياطي، وربط موثوق بين file lock والـdirectory descriptors. كما يجب تحديد cleanup للـhandles عند إغلاق/إعادة إنشاء plugin، لا افتراضه.
+
+### Windows — البوابة موجودة لكنها مغلقة عمداً
+- `desktop-windows/main.js` ينشئ `createPersistence` مع `createWindowsMigrationBackup()` و`createWindowsMigrationLockProvider()`، لكن IPC الخاص بـ`migration:backup-status` يعيد `INTEGRATION_DISABLED`، وpreview/commit يخرجان مبكراً قبل استدعاء persistence لأن `integrationEnabled=false`.
+- `desktop-windows/preload.js` يعرض دوال status/preview/commit عبر IPC، لكن وجود الواجهات لا يثبت أن تدفق migration قابل للتشغيل. لم يثبت بعد اختبار Windows runtime فعلي لمسار preview/confirm/commit، وهذا غير مطلوب ما دامت البوابة مغلقة.
+
+### القرار الفني التالي — دون تغيير المصدر الخاص
+- لا ننقل كود المرشح الحالي مباشرة إلى المصدر الخاص؛ اختلاف primitive في القفل يجعل ذلك غير آمن.
+- في المستودع العام، يجب أولاً بناء adapter/handle تجريبي يطابق primitive المصدر `FileLock`، ويثبت أن handle يحتفظ أيضاً بهوية مجلد backup الأبوي المطلوبة لـOwnerData. إذا تعذر إثبات file-lock inode مقابل المسار بعد استبدال/إعادة تسمية المجلد، فيجب تصميم primitive جديد متفق عليه بدلاً من مزج FileLock وDirectoryFlock.
+- بعد ذلك فقط توصل OwnerData وAndroid bridge إلى registry نفسه، وتضاف اختبارات token/session-generation وlock release وdirectory replacement وmulti-process contention وعدم تغيير bytes عند الرفض.
+- Windows يبقى في وضع gate-closed؛ مرحلة لاحقة مستقلة ستثبت build/runtime وعقد IPC بعد تزامن المصدر، دون فتح gate.
+
+**الحالة:** التدقيق أكد أن Android candidate CI ناجح لكن source parity الفعلي ما زال مفتوحاً، وأن Windows IPC migration مغلق عمداً ولم يُقبل runtime. لا تعديل في source الخاص أو `main` أو manifests، ولا APK/installer للتسليم أو نشر. `integrationEnabled=false` والإصدار المنشور `2.0.39`.
+
+**نقطة الاستئناف التالية:** إنشاء proof-of-concept معزول لقفل FileLock مع descriptor identity checks في مستودع التحقق العام، ثم اختباره دون إعادة Run 323 أو أي اختبار ناجح على SHA نفسه.

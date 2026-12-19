@@ -5246,3 +5246,31 @@
 3. عدم تعديل المصدر الخاص أو `main` أو manifests أو release قبل اكتمال الاختبارات وقبول المستخدم للنسخة.
 
 **الحالة:** التغيير البرمجي والاختبارات العامة على Ubuntu/Windows مثبتة؛ Android build/instrumentation لا يزال قيد التنفيذ. لا نشر ولا تغيير في بيانات المستخدم.
+
+
+## Section 339 — إغلاق فشل عقد release في جسر قفل Android وإثبات نجاح المرشح (19 ديسمبر 2026)
+
+**الإصلاح البرمجي في مستودع التحقق العام فقط:**
+- على الفرع `validation/daily-report-ledger-2026-12-11`، commit [fba8cbac75c401bb4a1c0d4fc0f2771f50e988a0](https://github.com/yasser3381/mukhbiri-build/commit/fba8cbac75c401bb4a1c0d4fc0f2771f50e988a0) عدّل استجابة `MukhbiriMigrationBackupPlugin.releaseLock` لتعيد الحقل `released` بدلاً من `ok`، مطابقاً لعقد Capacitor الذي ينتظره الاختبار المسجل.
+- تم تحديث `verify-source-parity.sh` ليثبت وجود استجابة `released` ضمن عقد الإضافة، مع تحديث بصمة المرشح. لم يتغير مصدر التطبيق الخاص ولا `main`.
+
+**نتيجة Android الحاسمة:**
+- [Android migration backup source candidate — Run 50549060528 (Run 323)](https://github.com/yasser3381/mukhbiri-build/actions/runs/50549060528) انتهى `success` بالكامل.
+- نجح بناء المرشح في Debug وRelease، وفحص snapshots، واختبارات جسر مصادقة المالك وهوية الجهاز، وAndroid encrypted persistence API 35، وجسر القفل المسجل، وجسر النسخ الاحتياطي والقفل المشترك API 24، واختبارات DirectoryFlock/session generation.
+- نجحت أيضاً اختبارات bundle writer/restore وcompletion marker وdescriptor-relative atomic rename وcopy-and-rename OwnerData recovery وrenameat2/no-replace على إصدارات API 24 و28 و35، واختبارات exact-source filesystem وprivate backup publisher storage الموجودة ضمن workflow.
+- سبب الفشل السابق كان اختلاف اسم حقل نتيجة release فقط: الاختبار توقع `released` بينما plugin أعاد `ok`. اجتاز الاختبار بعد توحيد العقد؛ لا يوجد دليل في هذا التشغيل على فشل runner أو Gradle.
+
+**نتائج التحقق العامة المساندة:**
+- [Daily report ledger validation — Run 50548126150](https://github.com/yasser3381/mukhbiri-build/actions/runs/50548126150) نجح على Ubuntu وWindows على commit `a82b80a48b481aa05d366ebd168014d4f03adadf`. هذا التشغيل سابق لـcommit إصلاح release؛ لذلك لا ننسب نجاح Windows إلى SHA `fba8cbac` ولا نعيده على SHA نفسه دون تغيير ذي صلة.
+
+**الحدود وما لم يثبت:**
+- النجاح يثبت المرشح المعزول واختبارات workflow المذكورة، ولا يثبت بعد مطابقة Native OwnerData في المصدر الخاص؛ الفجوة الموثقة في Section 337/338 لا تزال تتطلب نقل العقد إلى المصدر الحقيقي وإثباته.
+- لم يُنشأ APK أو Windows installer للتسليم، ولم يُشغّل workflow النشر، ولم يتغير `main` أو مستودع التوزيع. بوابة الترحيل باقية مغلقة و`integrationEnabled=false`، والإصدار المنشور ما زال `2.0.39`.
+- لم تُكرر الاختبارات الناجحة على SHA نفسه.
+
+**نقطة الاستئناف التالية:**
+1. تدقيق حدود الاختلاف المتبقية بين المرشح وNative OwnerData الفعلي، ثم إعداد خطة نقل آمنة إلى المصدر الخاص دون نسخ أسرار إلى المستودع العام.
+2. استكمال تحقق Windows build/runtime على مصدر مرشح متزامن؛ نجاح Daily validation على commit السابق لا يعادل اختبار installer/runtime.
+3. بعد إغلاق الفجوتين ومراجعة التوافق، فقط يُجهز مسار إصدار عام جديد ثم ينتظر قبول المستخدم. لا نشر أو فتح بوابة الترحيل الآن.
+
+**الحالة:** إصلاح release في المرشح العام مثبت، وAndroid Run 323 ناجح بالكامل. لا إصدار جديد ولا تسليم نهائي.

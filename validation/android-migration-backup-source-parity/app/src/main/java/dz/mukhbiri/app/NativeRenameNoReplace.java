@@ -32,6 +32,11 @@ final class NativeRenameNoReplace {
         return nativeRenameAtReplace(directoryFd, source, target);
     }
 
+    /** Caller must hold the pinned directory flock; refuses any existing target entry. */
+    static int renameNoReplaceUnderDirectoryLock(int directoryFd, String source, String target) {
+        return nativeRenameNoReplaceUnderDirectoryLock(directoryFd, source, target);
+    }
+
     /** Creates a hard link without replacing an existing target; source must be a regular file. */
     static int linkAt(int directoryFd, String source, String target) {
         return nativeLinkAt(directoryFd, source, target);
@@ -66,6 +71,7 @@ final class NativeRenameNoReplace {
     private static native int nativeRenameNoReplace(int directoryFd, String source, String target);
     private static native int nativeLinkAt(int directoryFd, String source, String target);
     private static native int nativeRenameAtReplace(int directoryFd, String source, String target);
+    private static native int nativeRenameNoReplaceUnderDirectoryLock(int directoryFd, String source, String target);
     private static native int nativeSyncDirectory(int directoryFd);
     private static native int nativeMkdirAt(int directoryFd, String name, int mode);
     private static native int nativeOpenDirectoryAt(int directoryFd, String name);

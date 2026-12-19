@@ -4862,3 +4862,14 @@
 - تحديث harness التحقق ليطابق أحدث source branch bridge وWindows Main/Preload بدلاً من الاكتفاء بالـsnapshots القديمة، ثم إضافة/تشغيل اختبارات parity ورفض الطلبات المباشرة على تلك النسخ الحالية.
 - لا نعيد Run 303؛ نتيجته محفوظة. ولا نفتح `integrationEnabled` أو ننفذ migration أو ندمج/ننشر أي إصدار.
 - حالة الإصدار: لا يوجد حتى الآن قبول نهائي للتحديث أو إثبات بناء APK/Windows installer من أحدث commit. نجاح Run 303 هو نجاح مجموعة Android المحددة فقط، وليس بوابة نشر شاملة.
+
+
+## Section 323 — إغلاق خلل اختبار WebView lock-context والتحقق على commit a6db1108 (19 ديسمبر 2026)
+
+- كشف Run 201 [50483135781](https://github.com/yasser3381/mukhbiri-build/actions/runs/50483135781) أن اختبار `android-bridge-lock-context-contract.test.cjs` كان يتوقف عند تحميل الملف بسبب تعبيرين نمطيين غير صالحين (`SyntaxError: Invalid regular expression flags`). لم يكن ذلك فشلاً في جسر Android أو في التخزين؛ لم يصل الاختبار أصلاً إلى assertions.
+- استبدلنا فحصي وجود script tags بفحص حرفي عبر `index.includes(...)` في commit `a6db11086682a8706b7584ceec64d27a3f962500`، دون تغيير ملفات تطبيق الإنتاج.
+- تشغيل التحقق العام [50483239834](https://github.com/yasser3381/mukhbiri-build/actions/runs/50483239834) اكتمل بنجاح على Windows وUbuntu؛ جميع الخطوات، بما فيها `Run Android shared-lock bridge source contract` واختبارات ledger/migration، نجحت على المنصتين.
+- تشغيل Android المرشح [50483239806](https://github.com/yasser3381/mukhbiri-build/actions/runs/50483239806) اكتمل بنجاح؛ مهمة `private-source-parity` وجميع خطواتها الـ30 نجحت، بما فيها compile Debug/Release، Android API 24 و35، جسر Capacitor، واختبارات publisher storage.
+- فُحص workflow staging: ينسخ ملفات المصدر إلى أسماء `-lock-context.js` التي يتحقق منها index، كما أن اختبار workflow staging ما زال يطابق أسماء ملفات المصدر قبل إعادة تسميتها. بذلك أصبح عقد staging والتحميل متسقاً في الاختبار الحالي.
+
+**حدود ما تثبته النتيجة:** هذه نتيجة ناجحة لمجموعة التحقق المعزولة على commit المذكور. لا تعني فتح بوابة الترحيل، ولا تثبت قبول migration الفعلي مع البوابة مغلقة، ولا تثبت إصدار APK أو Windows installer من فرع المصدر الإنتاجي. تبقى مطابقة أحدث bridge/Windows source branch وإثبات بناء التوزيعات واختبارات القبول النهائية قبل أي نشر.

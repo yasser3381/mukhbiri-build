@@ -5394,3 +5394,32 @@
 ### الحدود التي لم تتغير
 - لا تعديل على كود التطبيق الخاص أو `main`، ولا تفعيل `integrationEnabled`، ولا إصدار APK أو Windows installer، ولا نشر. الإصدار المنشور لا يزال `2.0.39`.
 - Run 323 لا يُعاد؛ Run 324 هو التشغيل الجاري الوحيد لهذه الإضافة.
+
+
+## Section 344 — تصحيح فشل تجميع اختبار FileLock وفصل تشغيله عن CI الواسع (20 ديسمبر 2026)
+
+### نتيجة Run 324 — سبب الفشل الفعلي
+- التشغيل: https://github.com/yasser3381/mukhbiri-build/actions/runs/50554720216
+- اكتمل تجميع التطبيق Debug وRelease بنجاح، ثم فشلت مرحلة تجميع Android instrumentation tests قبل بدء الاختبار.
+- الخطأ المحدد في `MigrationBackupFileLockIdentityTest.java` عند السطر 51:
+  `cannot find symbol: OsConstants.O_DIRECTORY`.
+- هذه ليست مشكلة emulator أو Maven أو فشل assertion؛ ثابت `O_DIRECTORY` غير متاح في واجهة `android.system.OsConstants` ضمن compile SDK المستخدم. وبسبب فشل compile لم يبدأ اختبار Owner Auth فعلياً، كما تخطت جميع خطوات الاختبار اللاحقة بما فيها اختبار FileLock على API24 وAPI35.
+- لذلك لا توجد نتيجة runtime لاختبار FileLock من Run 324.
+
+### الإصلاح المحدد وتقليل نطاق CI
+- في commit `3df09b127ff8c5c9ff8acc376cf4ba0893f93b7c` أزيل العلم `O_DIRECTORY` من `Os.open`، مع الإبقاء على `O_RDONLY | O_CLOEXEC`. فتح الدليل للقراءة لا يحتاج هذا العلم الإضافي على Android/Linux، ويظل الاختبار يفحص هوية descriptor بواسطة `Os.fstat`.
+- في commit `fb2fa4ed16e5e863798b3d75428db107da6f98b9` أزيل مسار اختبار FileLock وملف workflow نفسه من path filters الخاصة بالـworkflow الواسع، لمنع إعادة مجموعات التحقق السابقة عند تعديل PoC مستقل.
+- أُنشئ workflow مستقل `.github/workflows/android-filelock-identity-probe.yml` في commit `a4a5fee556bc14264b2d34469a9bb4c72a91760b`. وظيفته الوحيدة تشغيل `MigrationBackupFileLockIdentityTest` على API24 وAPI35.
+
+### تشغيلات ما بعد الإصلاح
+- Run 325: https://github.com/yasser3381/mukhbiri-build/actions/runs/50556208573 — بدأ من commit إصلاح الاختبار قبل اكتمال تعديل path filters؛ لذلك شغّل workflow الواسع مرة أخرى. كان عند توثيق هذا القسم في مرحلة تثبيت Android API35. هذا تكرار غير مقصود، ولا توجد أداة إلغاء متاحة في جلسة GitHub الحالية.
+- التشغيل المخصص: https://github.com/yasser3381/mukhbiri-build/actions/runs/50556223351 — workflow مستقل لاختبار FileLock فقط، بدأ على commit إضافة workflow، وكان عند توثيق هذا القسم في مرحلة تثبيت منصات Android. لم تظهر نتيجة API24 أو API35 بعد.
+- لا تعِد Run 324 أو Run 323، ولا تشغّل workflow الواسع عمداً لهذا الـPoC. اعتمد نتيجة التشغيل المخصص فقط للحكم على اختبار FileLock.
+
+### حدود الاستنتاج والقرار التالي
+- حتى نجاح الاختبار المخصص، يبقى إثبات فحص FileDescriptor غير محسوم عملياً على API24/API35.
+- وحتى عند نجاحه، يثبت الاختبار إمكانية مقارنة device/inode للـFD والمسار، ولا يثبت أن عمليات OwnerData الفعلية تستخدم descriptor المثبت أو أنها محمية من استبدال المجلد.
+- لا يزال ربط OwnerData وAndroid bridge بالقفل/الجيل فجوة مصدرية مفتوحة. لا تخلط FileLock وflock كطبقتين على المورد نفسه، ولا تنقل المرشح إلى المصدر الخاص قبل قرار primitive موحد واختبارات تكامل مستقلة.
+- لا تغيير في كود التطبيق الخاص أو `main`، ولا فتح `integrationEnabled`، ولا APK/Windows installer أو نشر. الإصدار الموزع لا يزال `2.0.39`.
+
+**نقطة الاستئناف:** افحص Run 1 المخصص أولاً، واستخرج نتيجة اختبار FileLock وحده على API24 وAPI35. لا تبدأ تشغيلات أخرى ولا تكرر suites القديمة. بعد النتيجة، قرر إن كان مسار FileLock قابلاً للإثبات أو يجب إيقافه لصالح primitive native واحد.

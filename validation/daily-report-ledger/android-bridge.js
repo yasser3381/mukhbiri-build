@@ -1083,7 +1083,10 @@
     }
   }
   async function migrationBackupStatus(lockContext) {
-    if (!MigrationBackup || typeof MigrationBackup.status !== 'function') return { state: 'UNAVAILABLE', integrationEnabled: false };
+    if (!MigrationBackup || typeof MigrationBackup.status !== 'function'
+        || (!MigrationBackupLock && !(lockContext && typeof lockContext.getNativeToken === 'function'))) {
+      return { state: 'UNAVAILABLE', integrationEnabled: false };
+    }
     return withMigrationLockToken(lockContext, function (lockToken) {
       return MigrationBackup.status({ lockToken: lockToken });
     });
@@ -1235,6 +1238,33 @@
     return LanSync.revokePeer({ hostDeviceId: String(hostDeviceId || '') });
   }
 
+  async function previewDailyReportLedgerMigration() {
+    await requireOwnerIdentitySession();
+    var gate = await migrationBackupStatus();
+    if (!gate || gate.integrationEnabled !== true) {
+      return { ok: false, ready: false, readOnly: true, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
+    var persistence = await ensureLanSyncPersistence();
+    if (!persistence || typeof persistence.previewDailyReportLedgerMigration !== 'function') {
+      return { ok: false, ready: false, readOnly: true, code: 'MIGRATION_PREVIEW_UNAVAILABLE' };
+    }
+    return persistence.previewDailyReportLedgerMigration();
+  }
+  async function commitDailyReportLedgerMigration(preview, confirmed) {
+    await requireOwnerIdentitySession();
+    var gate = await migrationBackupStatus();
+    if (!gate || gate.integrationEnabled !== true) {
+      return { ok: false, committed: false, migrated: false, backupVerified: false, code: 'MIGRATION_INTEGRATION_DISABLED' };
+    }
+    if (confirmed !== true) return { ok: false, committed: false, code: 'MIGRATION_CONFIRMATION_REQUIRED' };
+    if (!preview || typeof preview.previewId !== 'string') return { ok: false, committed: false, code: 'MIGRATION_PREVIEW_INVALID' };
+    var persistence = await ensureLanSyncPersistence();
+    if (!persistence || typeof persistence.commitDailyReportLedgerMigration !== 'function') {
+      return { ok: false, committed: false, code: 'MIGRATION_COMMIT_UNAVAILABLE' };
+    }
+    return persistence.commitDailyReportLedgerMigration(preview, true);
+  }
+
   window.mukhbiriAPI = {
     saveData: saveData, loadData: loadData, preserveDataConflict: preserveDataConflict, resolveDataConflict: resolveDataConflict, listDataConflicts: listDataConflicts, restoreDataConflict: restoreDataConflict, getCalendar: getCalendar, httpGet: httpGet, httpRequest: httpRequest,
     notify: notify, saveFile: saveFile, previewPrint: previewPrint, createDocumentShare: createDocumentShare, publishDocumentPdf: publishDocumentPdf, backupExport: backupExport, backupInfo: backupInfo, cancelNotify: cancelNotify, directPreview: true,
@@ -1251,6 +1281,7 @@
     authSetIdleMinutes: authSetIdleMinutes,
     ownerDataStatus: ownerDataStatus, ownerDataWrite: ownerDataWrite, ownerDataRead: ownerDataRead, ownerDataExists: ownerDataExists, createLanSyncJournalStorage: createLanSyncJournalStorage,
     migrationBackupStatus: migrationBackupStatus, migrationBackupWrite: migrationBackupWrite, migrationBackupRead: migrationBackupRead,
+    previewDailyReportLedgerMigration: previewDailyReportLedgerMigration, commitDailyReportLedgerMigration: commitDailyReportLedgerMigration,
     syncTokenStatus: syncTokenStatus, setSyncToken: setSyncToken, removeSyncToken: removeSyncToken,
     syncGitHubAuthorizeTarget: syncGitHubAuthorizeTarget, syncGitHubRead: syncGitHubRead, syncGitHubWrite: syncGitHubWrite,
     lanSyncPair: lanSyncPair, lanSyncSync: lanSyncSync, lanSyncListPeers: lanSyncListPeers, lanSyncRevokePeer: lanSyncRevokePeer

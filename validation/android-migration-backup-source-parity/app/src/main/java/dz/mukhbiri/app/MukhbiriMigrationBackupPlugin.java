@@ -99,11 +99,11 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         synchronized (lock) {
             lock.assertCurrent();
             File dir = new File(context.getFilesDir(), ROOT);
-            if (!dir.isDirectory() || java.nio.file.Files.isSymbolicLink(dir.toPath())) {
+            if (!dir.isDirectory() || isSymbolicLink(dir)) {
                 throw new IllegalStateException("unsafe migration backup directory");
             }
             File fenceFile = new File(dir, FENCE_FILE);
-            if (java.nio.file.Files.isSymbolicLink(fenceFile.toPath())) throw new IllegalStateException("unsafe fence path");
+            if (isSymbolicLink(fenceFile)) throw new IllegalStateException("unsafe fence path");
             AtomicFile atomic = new AtomicFile(fenceFile);
             long current = 0;
             try (FileInputStream input = atomic.openRead(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {

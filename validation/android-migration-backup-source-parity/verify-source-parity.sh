@@ -42,6 +42,13 @@ if [[ "$actual_app_plugin" != "$expected_candidate_plugin" ]]; then
   exit 1
 fi
 lock_plugin="app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupLockPlugin.java"
+if grep -Fq 'java.nio.file.Files.isSymbolicLink' "$app_plugin" \
+  || ! grep -Fq 'isSymbolicLink(dir)' "$app_plugin" \
+  || ! grep -Fq 'isSymbolicLink(fenceFile)' "$app_plugin"; then
+  echo "Android fencing uses an API-incompatible or missing symbolic-link check." >&2
+  exit 1
+fi
+
 if ! grep -Fq 'reserveFence(PluginCall call)' "$lock_plugin" \
   || ! grep -Fq 'MukhbiriMigrationBackupPlugin.reserveFenceShared' "$lock_plugin" \
   || ! grep -Fq 'UUID.randomUUID().toString().replace("-", "")' "$lock_plugin" \

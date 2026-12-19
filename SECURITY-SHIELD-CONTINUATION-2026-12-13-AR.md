@@ -5325,3 +5325,48 @@
 - لا تعديل على المصدر الخاص أو `main`، ولا فتح `integrationEnabled`، ولا APK/installer أو نشر. الإصدار المنشور ما زال `2.0.39`.
 
 **الحالة:** مراجعة فنية موثقة فقط؛ لا تغيير برمجي ولا CI جديد. Run 323 هو آخر نجاح Android مثبت.
+
+
+## Section 342 — جرد المستودعات والفروع ومنع إعادة أعمال التحقق السابقة (20 ديسمبر 2026)
+
+### خريطة المستودعات التي تمت مراجعتها
+- `yasser3381/mukhbiri-build` (عام): مستودع التحقق والبناء. فرع العمل المرجعي الحالي هو `validation/daily-report-ledger-2026-12-11`. رأسه الموثق عند هذه المراجعة هو commit `29f7defdc1a458fb252e3dcf13bbaca6db9bfe8b`، وهو تحديث توثيقي فقط يضيف Section 341؛ لا تغيير كود بعد آخر مرشح ناجح.
+- `yasser3381/mukhbiri` (خاص): مصدر التطبيق. فرع المصدر المعني `feature/daily-report-backup-gate-contract-2026-12-13`، وآخر لقطة مصدر مثبتة في المذكرة هي `f596e8ba30f684c17b69ab76fb4546befd2997bb`. جرى قراءة ملفات Java الفعلية من الفرع: `MukhbiriMigrationBackupPlugin.java` و`MukhbiriOwnerDataPlugin.java` و`MukhbiriOwnerSession.java`، وكذلك `android-bridge.js`.
+- `yasser3381/mukhbiri-vault` (خاص): فهرس وإجراءات الأسرار فقط، وليس مخزن القيم السرية أو ملفات التطبيق. أحدث commit ظاهر في سجل المستودع هو `9b784b1963c8e6e8300bb7d04b5cbfbeebb7f06c` لتجاهل مواد الأسرار المحلية.
+- `yasser3381/mukhbiri-continuity` (خاص): مستودع الاستمرارية. أحدث commit ظاهر هو `2f0b3c5a7b0274da6e24cce03b47a8ea48697717`، لكن ملف `مواصلة العمل.md` الذي فُحص ينتهي بتحديثات 15 ديسمبر ولا يحتوي على متابعة أحدث من مذكرة التحقق الحالية؛ لا نعتمد عليه لتحديد آخر حالة Android.
+- `yasser3381/mukhbiri-updates` (عام): مستودع التوزيع. ملف `android-latest.json` ما زال يعلن versionName `2.0.39` وversionCode `29947702`، وآخر commit ظاهر `dbf840518547b3bedf7f43db7a4e85c7bf588271`.
+- `mukhbiri-lab/mukhbiri` (خاص): نسخة/مرآة إضافية يظهر سجلها متوافقاً مع commits المصدر الأساسية؛ لا يوجد سبب لبدء عمل مستقل عليها قبل تحديد دورها التشغيلي.
+- `mukhbiri-lab/mukhbiri-mukhbiri-empty-backup.` (خاص): لا تظهر له commits في سجل البحث؛ لا توجد أعمال تحقق سابقة يمكن استئنافها منه.
+
+### مقارنة فروع التحقق
+- الفرع `validation/android-shared-lock-authority-2026-12-19` ليس الفرع الأحدث. مقارنةً بفرع `validation/daily-report-ledger-2026-12-11`، هو متأخر بـ12 commit.
+- لذلك يعتمد الاستئناف على `validation/daily-report-ledger-2026-12-11` فقط، ولا تُعاد التغييرات أو الاختبارات الموجودة في الفرع الأقدم.
+- آخر commit في رأس الفرع النشط `29f7def...` يغير المذكرة فقط. لا يوجد في هذا التحديث تغيير كود جديد يبرر إعادة CI.
+
+### ما وجدناه موجوداً بالفعل — لا يُعاد إنشاؤه
+- يوجد harness مستقل `validation/android-migration-backup-compile` مع `NativeDirectoryOps` وعمليات JNI descriptor-relative مثل openat/mkdirat/renameat2/fsync/unlinkat، واختبار `MigrationBackupDirectoryProbeTest` لتنافس الحجز، ومزامنة الدليل، والروابط الرمزية، وحالات النشر غير المكتملة، وإغلاق descriptors.
+- يوجد مرشح `DirectoryFlockLockCandidate` واختبار `MigrationBackupDirectoryFlockTest` يغطي تنافس handles مستقلة، واستبدال مسار مجلد الابن والأب، وإغلاق أقفال الإضافة، ومنافسة عملية Android أخرى.
+- هذه الاختبارات تثبت سلوك مرشح flock والعمليات descriptor-relative المحددة، لكنها لا تثبت تكافؤ `flock` مع `FileLock`، ولا تربط inode ملف `FileChannel` في مصدر Android الفعلي بهوية مجلد النسخ الاحتياطي. لا نكرر اختبارات flock أو directory probe لمجرد إعادة إثباتها.
+
+### الفجوة التي بقيت بعد الجرد
+- مصدر Android الفعلي عند اللقطة الموثقة يستخدم `RandomAccessFile/FileChannel/FileLock` وregistry محلياً داخل إضافة النسخ الاحتياطي.
+- `MukhbiriOwnerDataPlugin` الفعلي لا يطلب lock token في `status/writeEncrypted/readEncrypted/existsEncrypted`، و`android-bridge.js` الفعلي لا يمرر lock context إلى تلك العمليات.
+- `MukhbiriOwnerSession` الفعلي process-local ولا يثبت fencing generation مرتبطاً بقفل النظام.
+- المرشح العام الناجح في Run 323 يستخدم DirectoryFlock مع هوية مجلد مثبتة وجيل جلسة؛ نجاحه لا يغلق اختلاف primitive المصدر الفعلي.
+- يوجد في تاريخ المصدر الخاص commit `9fe10feba1864fa93e7b9c16256d5ba41974cb02` أضاف ملف Android migration adapter على مستوى الجذر، ثم commit `f30fac1279ab65d0de176bf53ea538c1e5c7805a` أزاله باعتباره استهدافاً خاطئاً. لا نعيد إنشاء ذلك الملف أو نعتبره تكاملاً قائماً.
+- مقارنة فرع المصدر الخاص بـ`main` تُظهر تاريخاً متفرعاً كبيراً؛ لا ندمج أو نعيد توجيه الفروع اعتماداً على عدد commits وحده. تبقى لقطة `f596e8...` هي مرجع التدقيق المثبت في هذه المذكرة، ولا أدّعي أن أداة الجرد أعادت SHA رأس الفرع الحالي.
+
+### نتائج التحقق والإصدار — تثبيت حدود ما ثبت
+- [Android Run 323 — 50549060528](https://github.com/yasser3381/mukhbiri-build/actions/runs/50549060528) هو آخر نجاح Android مثبت للمرشح. لا يُعاد تشغيله على SHA نفسه.
+- لا يوجد في هذه المراجعة كود جديد أو تشغيل CI جديد.
+- مستودع التوزيع ما زال على `2.0.39` / `29947702`. لم يُنشأ APK أو Windows installer جديد، ولم يُنفذ publish.
+- لا تغيير على `main` أو المصدر الخاص أو manifests أو بوابة الترحيل؛ `integrationEnabled=false` تظل كما هي.
+
+### قاعدة الاستئناف التالية
+1. استمر من فرع `validation/daily-report-ledger-2026-12-11`، ولا تستخدم فرع `validation/android-shared-lock-authority-2026-12-19` القديم.
+2. لا تكرر directory probe أو flock tests أو Run 323.
+3. الخطوة الجديدة الوحيدة المبررة هي PoC مستقل ومحدد لـ`FileLock` مع إثبات هوية الملف/الدليل المفتوح، أو إثبات تعذر هذا الربط على Android ثم اتخاذ قرار primitive موحد. قبل الكتابة يجب مراجعة harness الحالي لتحديد أقل إضافة اختبارية ممكنة.
+4. بعد أي تغيير كود ذي صلة فقط، شغّل الاختبار الجديد/المتغير على commit جديد؛ لا تشغل المجموعات السابقة دون سبب.
+5. لا تنقل التنفيذ إلى المصدر الخاص، ولا تفتح بوابة الترحيل، ولا تنشر قبل إغلاق OwnerData/bridge/source parity وقبول Android وWindows.
+
+**الحالة:** جرد المستودعات ذات الصلة ومقارنة فرعي التحقق وتثبيت آخر حالة للتوزيع مكتمل. هذا القسم توثيقي؛ لا تعديل كود ولا CI ولا نشر.

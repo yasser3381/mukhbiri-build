@@ -8,13 +8,13 @@ const path = require('node:path');
 const root = __dirname;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const bridge = read('android-bridge-source.js');
-const html = read('index.html');
+const html = read('index-source-snapshot.html');
 const postSync = read('post-sync.js');
 const provider = read('lan-sync-v2-android-migration-lock-provider-source.js');
 const plugin = read('MukhbiriMigrationBackupPlugin.java');
 
 test('source Android WebView loads the shared-lock provider before persistence', () => {
-  const providerTag = '<script src="android-migration-lock-provider.js"></script>';
+  const providerTag = '<script src="lan-sync-v2-android-migration-lock-provider.js"></script>';
   const persistenceTag = '<script src="lan-sync-v2-persistence.js"></script>';
   const providerIndex = html.indexOf(providerTag);
   const persistenceIndex = html.indexOf(persistenceTag);

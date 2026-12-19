@@ -4989,3 +4989,29 @@
 **الخطوة التالية:**
 - يلزم حل سبب عدم تخصيص GitHub-hosted `windows-latest` runner على المستودع الخاص أو انتظار عودة خدمة التخصيص، ثم تشغيل workflow المصدر مرة واحدة على HEAD المعتمد. إذا بدأ runner، نتابع من أول خطوة فعلية ونصلح فقط أي فشل برمجي مثبت.
 - تبقى `integrationEnabled=false`، ولا merge ولا نشر ولا ترحيل بيانات. لا يوجد بعد APK أو Windows installer مبني من source HEAD الحالي.
+
+
+## Section 329 — تشخيص فشل تمرير lockToken في اختبار جسر Android وتثبيت إصلاح تجهيز الـWebView (19 ديسمبر 2026)
+
+**الخلل التاريخي الذي أعيد فتحه من سجلات Run 257:**
+- التشغيل [Run 257](https://github.com/yasser3381/mukhbiri-build/actions/runs/50393925935) على commit `bbb65fb779c3040cddde6706f2ffe4c72002bbf6` وصل إلى اختبار `AndroidBridgePersistenceCandidateTest.bridgeMigrationGateRejectsDirectRequestsWithoutChangingEncryptedOwnerData` ثم فشل عند مرحلة `owner-data-status`.
+- رسالة الرفض كانت `LOCK_TOKEN_FIELD_ABSENT_METHOD:status_KEYS:null`، رغم أن مسارات القراءة والكتابة في الاختبار كانت تمرر `lockToken`. لذلك كان المطلوب فحص نسخة الجسر التي حُمّلت فعلياً داخل WebView، لا الاكتفاء بمراجعة الملف المرشح منفرداً.
+
+**السبب المثبت في Workflow:**
+- خطوة staging كانت تنسخ `validation/daily-report-ledger/android-bridge.js` المرشح إلى WebView assets.
+- بعدها كانت خريطة `source_map` تعيد نسخ `android-bridge-source.js` فوق `android-bridge.js` نفسه؛ أي أن الاختبار لم يكن يستخدم الجسر المرشح الذي فُحصت واجهاته، بل نسخة source snapshot مختلفة.
+- commit [`f316b10bba6be82a399753025865ca3818c5f440`](https://github.com/yasser3381/mukhbiri-build/commit/f316b10bba6be82a399753025865ca3818c5f440) أزال هذا الاستبدال من خريطة النسخ، وأبقى ملف الجسر المرشح lock-aware في assets.
+- في [Run 268](https://github.com/yasser3381/mukhbiri-build/actions/runs/50414505000)، تجاوز الاختبار مرحلة تمرير OwnerData والقفل، ووصل إلى استدعاء preview؛ ثم كشف نقصاً مستقلاً هو غياب `previewDailyReportLedgerMigration` من الجسر المرشح.
+- commit [`133e24a254b8ba4222515928c2f8f76e84a31e3d`](https://github.com/yasser3381/mukhbiri-build/commit/133e24a254b8ba4222515928c2f8f76e84a31e3d) أعاد واجهتي preview/commit مع إبقاء الرفض الصريح ما دامت `integrationEnabled !== true`. لم يفتح الترحيل.
+
+**التحقق النهائي المتاح دون إعادة تشغيل:**
+- على HEAD التحقق `5af5a954b5efe2058ce5adb10687b6d2b17f49b6`، نجح [Run 318](https://github.com/yasser3381/mukhbiri-build/actions/runs/50495918413).
+- سجل Android يثبت نجاح اختبار جسر OwnerData المشفر (اختبار واحد) ثم نجاح اختبارات Capacitor lock bridge الثلاثة، مع نجاح بناء Debug وRelease وتشغيل بقية خطوات Android المدرجة في workflow.
+- اختبار الجسر الحالي يميز بين OwnerData.status المباشر، وتمرير lock context إلى `ownerDataStatus(wrapperContext)`، والاستدعاء التلقائي دون context؛ ويجمع تشخيصات arguments عند الفشل. لا حاجة لإعادة Run 318 أو أي اختبار ناجح على commit نفسه.
+- هذا النجاح يثبت مرشح التكامل المعزول وعقد WebView المرشح فقط. لا يثبت أن المصدر الفعلي يستخدم إضافة القفل المنفصلة؛ المصدر الخاص ما زال يعتمد إضافة `MukhbiriMigrationBackup` الواحدة، ويُفحص عقدها بصورة مستقلة في source parity.
+
+**الوضع والحدود:**
+- لا تغيير في مصدر الإنتاج أو `main`، ولا دمج أو نشر أو بناء إصدار نهائي من source HEAD.
+- `integrationEnabled=false` ما زالت شرطاً قائماً؛ لا preview/commit فعلي ولا ترحيل بيانات.
+- بقي عائق تشغيل source workflow على Windows runner كما وثق Section 328؛ لا نعيد تشغيله على نفس HEAD بلا دليل جديد على عودة تخصيص runner.
+- الخطوة التالية: مواصلة حل تشغيل بناء المصدر الفعلي من runner صالح، ثم قبول runtime منفصل على Android وWindows. لا تكرر اختبارات Run 318 الناجحة.

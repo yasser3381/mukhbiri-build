@@ -14,7 +14,7 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-expected_candidate_plugin="6202726ec2b7451e48e668f91c0a8bd1d545a218"
+expected_candidate_plugin="13fa707b18fe3718f01d0dbcf63242f9aab1ce3d"
 expected_session="ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"

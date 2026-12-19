@@ -449,8 +449,12 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         boolean temporaryMayExist = false;
         boolean published = false;
         boolean readBackVerified = false;
+        boolean directoryLocked = false;
         Exception primaryError = null;
         try {
+            int directoryLockError = NativeRenameNoReplace.acquireDirectoryFlock(directoryFd);
+            if (directoryLockError != 0) throw new java.io.IOException("acquire backup publication directory lock errno=" + directoryLockError);
+            directoryLocked = true;
             int createResult = NoReplacePublicationProbe.createAndSyncTracked(directoryFd, temporaryName, bytes);
             if (createResult != 0) {
                 temporaryMayExist = createResult > 0;
@@ -460,28 +464,15 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
 
             int publishError = NoReplacePublicationProbe.renameNoReplace(directoryFd, temporaryName, targetName);
             if (publishError == OsConstants.ENOSYS) {
-                // API 24 kernels may not implement renameat2. linkat creates the
-                // final name atomically with no-replace semantics; unlinking the
-                // temporary hard link then leaves the same durable inode at target.
-                int linkError = NativeRenameNoReplace.linkAt(directoryFd, temporaryName, targetName);
-                if (linkError != 0) {
-                    publishError = linkError;
-                } else {
-                    int unlinkTempError = NoReplacePublicationProbe.unlinkAt(directoryFd, temporaryName);
-                    if (unlinkTempError == 0) {
-                        publishError = 0;
-                        published = true;
-                        temporaryMayExist = false;
-                    } else {
-                        int rollbackError = NoReplacePublicationProbe.unlinkAt(directoryFd, targetName);
-                        if (rollbackError == 0) {
-                            publishError = unlinkTempError;
-                        } else {
-                            published = true;
-                            throw new java.io.IOException("linkat fallback created target but temporary unlink failed errno="
-                                + unlinkTempError + "; target rollback failed errno=" + rollbackError);
-                        }
-                    }
+                // API 24 kernels may not implement renameat2 and SELinux may reject
+                // hard-link publication. The app-private directory is protected by
+                // a pinned-inode flock held across the existence check and rename;
+                // every in-process publisher must take this same lock.
+                publishError = NativeRenameNoReplace.renameNoReplaceUnderDirectoryLock(
+                    directoryFd, temporaryName, targetName);
+                if (publishError == 0) {
+                    published = true;
+                    temporaryMayExist = false;
                 }
             } else if (publishError == 0) {
                 published = true;
@@ -524,6 +515,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             }
             throw error;
         } finally {
+            if (directoryLocked) {
+                int unlockError = NativeRenameNoReplace.releaseDirectoryFlock(directoryFd);
+                if (unlockError != 0) {
+                    java.io.IOException unlockFailure = new java.io.IOException("release backup publication directory lock errno=" + unlockError);
+                    if (primaryError != null) primaryError.addSuppressed(unlockFailure);
+                    else throw unlockFailure;
+                }
+            }
             int closeError = NoReplacePublicationProbe.closeDirectory(directoryFd);
             if (closeError != 0) {
                 java.io.IOException closeFailure = new java.io.IOException("close backup directory descriptor errno=" + closeError);

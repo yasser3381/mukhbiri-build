@@ -6,9 +6,7 @@ import android.security.keystore.KeyProperties;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
-import android.util.AtomicFile;
 import android.util.Log;
-import java.io.FileOutputStream;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -20,7 +18,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyStore;
@@ -195,24 +192,13 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         }
     }
 
-    private static byte[] readAll(FileInputStream input) throws Exception {
-        try (FileInputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[64]; int count;
-            while ((count = in.read(buffer)) != -1) {
-                if (out.size() + count > 32) throw new IllegalStateException("fence too large");
-                out.write(buffer, 0, count);
-            }
-            return out.toByteArray();
-        }
-    }
-
     @PluginMethod
     public synchronized void status(PluginCall call) {
         if (!requireOwner(call)) return;
         if (!requireMigrationLockCall(call)) return;
         try {
-            File dir = backupDirectory();
-            boolean files = PinnedMigrationBackupFiles.containsBackupFiles(requireMigrationLock(call.getString("lockToken")));
+            DirectoryFlockLockCandidate lock = requireMigrationLock(call.getString("lockToken"));
+            boolean files = PinnedMigrationBackupFiles.containsBackupFiles(lock);
             KeyStore store = keyStore();
             boolean hasKey = store.containsAlias(KEY_ALIAS);
             boolean keyUsable = false;
@@ -247,9 +233,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             JSONObject envelope = validateEnvelope(text, null);
             String operationId = envelope.getString("operationId");
             if (plain.length > MAX_PLAIN_BYTES) throw new IllegalArgumentException("backup too large");
-            File dir = backupDirectory();
             DirectoryFlockLockCandidate lock = requireMigrationLock(call.getString("lockToken"));
-            SecretKey key = getOrCreateKey(dir, lock);
+            SecretKey key = getOrCreateKey(lock);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] iv = cipher.getIV();
@@ -356,20 +341,13 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return true;
     }
 
-    private File backupDirectory() throws Exception {
-        File dir = new File(getContext().getFilesDir(), ROOT);
-        if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("backup directory unavailable");
-        if (isSymbolicLink(dir) || !dir.isDirectory()) throw new IllegalStateException("unsafe backup directory");
-        return dir;
-    }
-
     private KeyStore keyStore() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
         return store;
     }
 
-    private synchronized SecretKey getOrCreateKey(File dir, DirectoryFlockLockCandidate lock) throws Exception {
+    private synchronized SecretKey getOrCreateKey(DirectoryFlockLockCandidate lock) throws Exception {
         KeyStore store = keyStore();
         if (store.containsAlias(KEY_ALIAS)) {
             Key key = store.getKey(KEY_ALIAS, null);
@@ -594,39 +572,6 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             super("backup was published and read-back verified, but directory close failed: " + cause.getMessage());
             initCause(cause);
         }
-    }
-
-    private static byte[] readStoredFile(File file) throws Exception {
-        if (isSymbolicLink(file) || !file.isFile() || file.length() < MAGIC.length + 1 + 16 + IV_BYTES + 16
-            || file.length() > MAX_STORED_BYTES) throw new IllegalArgumentException("invalid migration backup file");
-        FileInputStream input = new FileInputStream(file);
-        ByteArrayOutputStream output = new ByteArrayOutputStream((int) file.length());
-        byte[] buffer = new byte[8192];
-        int total = 0;
-        try {
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_STORED_BYTES) throw new IllegalArgumentException("migration backup too large");
-                output.write(buffer, 0, count);
-            }
-        } finally {
-            input.close();
-            Arrays.fill(buffer, (byte) 0);
-        }
-        return output.toByteArray();
-    }
-
-    private static boolean containsBackupFiles(File dir) {
-        File[] files = dir.listFiles();
-        if (files == null) return false;
-        for (File file : files) {
-            String name = file.getName();
-            // Treat bundle directories and even malformed/symlinked artifact names
-            // as existing backup state: key regeneration must never erase recovery evidence.
-            if (name.endsWith(".mgbak") || name.endsWith(".tmp") || name.endsWith(".bundle")) return true;
-        }
-        return false;
     }
 
     static boolean isSymbolicLink(File file) throws Exception {

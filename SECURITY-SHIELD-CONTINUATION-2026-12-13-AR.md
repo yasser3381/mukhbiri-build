@@ -6033,3 +6033,25 @@
 - المقارنة العكسية أظهرت أن التغييرات الثلاثة الموجودة فقط في feature تمس ملفاً واحداً: `SECURITY-SHIELD-HANDOFF-2026-11-28-002141-AR.md`، ولا تظهر ملفات مصدر إضافية في قائمة diff لهذه الجهة.
 - لا يزال الدمج ممنوعاً في هذه المرحلة: يجب مراجعة محتوى مذكرة handoff الثلاثة commits وحفظ ما يلزم منها، ثم مراجعة كل ملفات فرق validation بعد نجاح Android وWindows. لا merge أعمى ولا تغيير main.
 - جرى فتح مذكرة handoff على feature branch ومراجعة ذيلها: commits الثلاثة هي `ba71279a` (Section 391)، `373d0830` (Section 392)، و`129713ae` (Section 393). جميعها تغييرات توثيقية على الملف نفسه؛ لا تغييرات مصدر إضافية في هذه الثلاثة commits. المذكرة تحتوي سياق التصميم source-compatible، حالة الإصدار 2.0.39، وخطة الاستئناف السابقة، ويجب الاحتفاظ بها أو نقل أقسامها عند الدمج بعد المراجعة.
+
+
+## Section 367 — تصحيح ترتيب مزامنة واجهة Windows ومتابعة instrumentation (20 ديسمبر 2026)
+
+### التوضيح الدقيق لنتيجة Run 50688138176
+- Run [50688138176](https://github.com/yasser3381/mukhbiri-build/actions/runs/50688138176) اختبر source SHA `a9c96c730c05b305b5f416e5657e276af9c3c673`.
+- دفعات الاختبار الفرعية الأولى في `npm test` نجحت: 222/222 و118/118 و39/39.
+- الدفعة الأخيرة من root npm test سجلت 550 اختباراً: 549 نجاحاً واختباراً واحداً فاشلاً هو `Windows packaged auth UI is synchronized from the canonical shared auth UI` (الاختبار 233).
+- سبب أن المزامنة لم تُنفذ ليس فشل script: خطوة `Synchronize canonical shared UI assets` كانت بعد root npm test، ولذلك skipped تلقائياً عند فشل root test. كما أن `npm ci` واختبارات Windows المنفصلة تخطّاها workflow للسبب نفسه.
+- Android تجاوز إعداد SDK وnpm وprepare-www وCapacitor sync وبناء المشروع؛ انتقلت الوظيفة إلى خطوة `Run focused OwnerData shared-lock instrumentation on API 35`. لا توجد نتيجة نهائية للاختبار بعد.
+
+### إصلاح ترتيب workflow
+- نُقلت خطوة `node sync-ui-assets.js` إلى ما قبل root `npm test` حتى تُجهز ملفات Windows المشتركة قبل اختبار التطابق الذي يجريه root suite.
+- أزيلت خطوة المزامنة المتأخرة بعد `npm ci` لتجنب تكرارها.
+- commit workflow العام الجديد: `adc5aafa9bc5aeefce4cf11eed2b9c49a0a6a7af`.
+- التشغيل الناتج [50688335872](https://github.com/yasser3381/mukhbiri-build/actions/runs/50688335872) اصطف خلف Run 50688138176 بسبب concurrency group؛ لم يبدأ بعد، ولا ينبغي إنشاء تشغيل ثالث.
+
+### نقطة الاستئناف
+1. انتظر نهاية Run 50688138176 واقرأ logcat/exit-info إذا فشل instrumentation؛ لا تعِد هذا التشغيل.
+2. بعد انتهائه، تابع Run 50688335872. يجب أن ينجح root npm test بعد مزامنة UI ثم يصل إلى npm ci واختبارات Windows المنفصلة.
+3. لا تعتمد Android حتى ينجح `OwnerDataSharedLockTokenTest` نفسه، وليس build فقط.
+4. لا merge إلى feature/main ولا build-and-publish ولا تغيير version/manifest أو نشر.

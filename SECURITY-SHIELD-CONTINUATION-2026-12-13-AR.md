@@ -5584,3 +5584,31 @@
 - لا نقل إلى المصدر الخاص، لا main، لا gate، لا APK/installer، لا نشر. الإصدار `2.0.39`.
 
 **نقطة الاستئناف:** تابع Run3 [50565233299](https://github.com/yasser3381/mukhbiri-build/actions/runs/50565233299) أولاً، ثم تابع Section 349 الخاص بمراجعة المسارات legacy وFD ownership بعد نتيجة الاختبار.
+
+
+## Section 351 — تشخيص Run3 وتصحيح هدف اختبار استبدال مجلد النسخ الاحتياطي (20 ديسمبر 2026)
+
+### نتيجة مراجعة Run3
+- Run3 [50565233299](https://github.com/yasser3381/mukhbiri-build/actions/runs/50565233299) أكمل إعداد Java/Gradle وSDK/NDK، واجتاز فحص بصمة المرشح، ونجح في تجميع Android candidate.
+- المحاكي API35 أقلع ووصل إلى `sys.boot_completed=1`. لذلك لم يعد سبب التعطل إعداد TCG أو boot.
+- فشل التشغيل عند استدعاء Gradle لأن emulator-runner نفذ `cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"` كسطر منفصل عن أمر Gradle. خطوة الأمر التالية بدأت من جذر المستودع، فظهر `Directory .../mukhbiri-build does not contain a Gradle build`.
+- هذا فشل في working directory داخل workflow، وليس نتيجة فشل من `PinnedMigrationBackupFilesTest`: الاختبار لم يبدأ إطلاقاً.
+- عند مقارنة workflow عند commit إصلاح TCG [a3ae193b9613ac7d48847458ba389a36edeb080b](https://github.com/yasser3381/mukhbiri-build/commit/a3ae193b9613ac7d48847458ba389a36edeb080b) بالنسخة الحالية، ثبت أن صيغة script القديمة كانت تفصل cd عن gradle. النسخة الحالية أصبحت تربط الأوامر في script بسلسلة واحدة، وتضيف فحص جاهزية Package Manager وتشخيصات المحاكي.
+
+### تدقيق هدف الاختبار وتصحيحه
+- ملف الاختبار الحالي `PinnedMigrationBackupFilesTest.java` يحتوي اختباراً محدداً اسمه `fenceAndBackupReadbackUsePinnedDirectoryAndRejectPathReplacement`. وهو الاختبار الذي يغطي كتابة fence وbackup وقراءتهما عبر FD مثبت، ثم نقل مجلد backup وإنشاء مجلد بديل والتحقق من رفض read/publish/replace على المسار البديل.
+- اكتُشف أن workflow الحالي كان يشغّل بدلاً منه `MigrationBackupSourceParityTest#pinnedDirectoryHelperDetectsBundleBeforeKeyCreation`؛ وهذا لا يطابق هدف Run3 الأصلي الخاص باختبار استبدال مجلد backup.
+- صُحح selector فقط في workflow المعزول، دون تغيير Java أو C أو مصدر التطبيق، في commit [469b0a22f4971f27cdf44df8acdd78df8d855d9b](https://github.com/yasser3381/mukhbiri-build/commit/469b0a22f4971f27cdf44df8acdd78df8d855d9b)، ليشغّل:
+  `PinnedMigrationBackupFilesTest#fenceAndBackupReadbackUsePinnedDirectoryAndRejectPathReplacement`.
+- فحص ربط التشغيل بالـcommit مباشرة بعد الدفع لم يُظهر workflow run بعد؛ لذلك لا توجد نتيجة اختبار جديدة ولا يجوز تسجيله pass. يجب التحقق من ظهور تشغيل commit 469b0a2 ومتابعته قبل أي تغيير آخر.
+
+### Run 50640062287
+- [Run 50640062287](https://github.com/yasser3381/mukhbiri-build/actions/runs/50640062287) توقف في source-parity قبل Gradle لأن `android-bridge.js` غير موجود في المسار المرحلي.
+- سجل خطوات التشغيل لم يحتوِ على خطوة staging الموجودة في النسخة الحالية من workflow؛ كما اختلف اسم خطوة التحقق عن اسمها في النسخة الحالية. هذا يثبت أن التشغيل استخدم تعريف workflow أقدم من التعريف الحالي، ولا يبرر إعادة تشغيله أو تغيير staging الحالي عشوائياً.
+- النسخة الحالية من source-parity workflow تتضمن خطوة نسخ `android-bridge.js` من `validation/daily-report-ledger` إلى assets المعزولة قبل التحقق. لا يُعاد Run 50640062287 على SHA نفسه.
+
+### حدود التنفيذ ونقطة الاستئناف
+- التغيير الوحيد في هذه الجولة هو selector اختبار CI في فرع `validation/daily-report-ledger-2026-12-11`. لا تغيير على `main` أو المصدر الخاص أو manifests أو الإصدار المنشور `2.0.39`.
+- لا فتح لـ`integrationEnabled` ولا migration على بيانات حقيقية ولا APK/installer أو نشر.
+- لا تعاد اختبارات القفل وOwnerData السابقة الناجحة.
+- الخطوة التالية: التأكد من ظهور Actions run على commit `469b0a22f4971f27cdf44df8acdd78df8d855d9b`، ثم فحص هذا الاختبار المحدد فقط. إذا لم يظهر التشغيل، افحص إعداد workflow/trigger دون إعادة اختبار ناجح أو إنشاء تشغيل مكرر.

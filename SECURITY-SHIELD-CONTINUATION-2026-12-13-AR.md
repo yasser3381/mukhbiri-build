@@ -5448,3 +5448,37 @@
 - بوابة الترحيل تبقى مغلقة إلى أن يكتمل تكامل OwnerData/bridge/source parity وتثبت دورة المعاملة على Android وWindows.
 
 **نقطة الاستئناف:** إجراء مراجعة مصدرية مقارنة ومحددة لآلية قفل Android الحالية (`FileLock`) مقابل الـnative `flock` والـdescriptor-relative IO الموجودة في harness، ثم كتابة قرار primitive واحد وخطة ربط OwnerData/bridge/generation قبل تعديل أي مصدر إنتاجي.
+
+
+## Section 346 — مراجعة مصدر Android بعد إثبات هوية FileDescriptor (20 ديسمبر 2026)
+
+### الملفات الفعلية التي تمت مراجعتها
+- `android-bridge.js` على فرع `feature/daily-report-backup-gate-contract-2026-12-13`، blob `aec8e0b7b97e1f5d2ec2f8cdd40663ad5797d111`.
+- `lan-sync-v2-android-migration-lock-provider.js`، blob `77eb8b69ce5f65faf4370f4987881df46da5550c`.
+- `lan-sync-v2-android-migration-backup-adapter.js`، blob `c95df9d5cbb29436dc16696b5b54552923ae4bc2`.
+- `lan-sync-v2-android-snapshot-storage.js`، blob `9c2b3e9c890002a372b2f577f11d3d58ff9f09cb`.
+- `lan-sync-v2-persistence.js`، blob `592acbc058579882945217647508e4253ccf577e`.
+- `daily-report-migration-transaction.js`، blob `29d6ad1be5e831305d1b017d2bcd05a4fab020ae`.
+- `index.html` يحمل فعلياً ملفات migration backup adapter وlock provider وpersistence؛ إذن هذه ليست مجرد ملفات غير موصولة.
+
+### ما يفعله المصدر فعلياً
+1. جسر Android ينفذ `ownerDataStatus()`, `ownerDataWrite()`, `ownerDataRead()`, و`ownerDataExists()` عبر استدعاءات مباشرة إلى `OwnerData.*` دون lock token أو lock context.
+2. `createLanSyncJournalStorage()` و`createAndroidSnapshotStorage()` يمرران هذه الدوال نفسها إلى مخزن journal وsnapshot. بالتالي عمليات OwnerData الاعتيادية التي تغذي persistence لا تدخل ضمن القفل الذي يكتسبه مسار الترحيل.
+3. بالمقابل، `withMigrationBackupLock()` يكتسب القفل من `MukhbiriAndroidMigrationLockProvider`، يستدعي `assertCurrent()`، ثم يمرر native token إلى عمليات `MigrationBackup.write/read`.
+4. `lan-sync-v2-android-migration-lock-provider.js` يغلّف `acquireLock/assertLock/reserveFence/releaseLock` ويوفر token وfencing value.
+5. `lan-sync-v2-android-migration-backup-adapter.js` يشترط lockContext حيّاً ويعيد التحقق قبل/بعد قراءة أو كتابة النسخة الاحتياطية.
+6. `daily-report-migration-transaction.js` يمسك قفل الترحيل طوال المعاملة، يعيد التحقق من المصدر والجيل قبل النسخ وبعدها، ثم يستدعي `commitAtomic` مع lockContext وfence.
+7. `lan-sync-v2-android-snapshot-storage.js` يستدعي OwnerData عبر callbacks مباشرة، ولا يستقبل lockContext أو fence. هذا يترك التزامن بين عمليات الحفظ الاعتيادية ومعاملة الترحيل غير مثبت في طبقة التخزين.
+
+### الاستنتاج الدقيق
+- فجوة الجسر التي كانت ظاهرة في سجل OwnerData لا تزال موجودة في المصدر المقروء: عمليات OwnerData العادية لا تحمل lock token.
+- في الوقت نفسه، لا ينبغي إضافة `withMigrationBackupLock` حول كل OwnerData call بشكل ساذج: معاملة الترحيل تمسك القفل بالفعل ثم تقرأ/تكتب snapshot عبر OwnerData؛ إعادة الاستحواذ قد تسبب قفلاً متداخلاً أو deadlock. التصميم الصحيح يحتاج مشاركة lock context الحالي مع عمليات OwnerData داخل المعاملة، مع آلية واضحة لعمليات الحفظ الاعتيادية التي لا تملك القفل، وبدون إعادة دخول القفل.
+- المطلوب هو primitive موحد واحد مع عقد صريح للـshared/exclusive ownership وgeneration/fencing، وتمرير السياق نفسه عبر الجسر وsnapshot/journal/OwnerData. يجب أن تكون العمليات filesystem الفعلية descriptor-relative إلى الدليل المثبت؛ مجرد فحص inode ثم العودة إلى path string لا يكفي.
+- لا يمكن حسم اختيار `FileLock` أو native `flock` من الاختبار الجديد وحده؛ الاختبار يثبت فحص هوية FD فقط. يلزم ربط هذا الاختيار بتنفيذ plugin الأصلي واختبارات cross-process وdirectory replacement.
+
+### ما لم يتم
+- لم يتم تعديل أي من ملفات المصدر أعلاه، ولم يتم تعديل المستودع الخاص أو `main` برمجياً. هذا تدقيق قراءة فقط.
+- لم تُفتح `integrationEnabled`، ولم يتم إنشاء APK أو Windows installer أو نشر.
+- لا تعِد Run325 الناجح أو اختبارات القفل والـbridge الناجحة على SHA نفسه.
+
+**نقطة الاستئناف:** مراجعة تنفيذ Capacitor الأصلي `MukhbiriOwnerData` و`MukhbiriMigrationBackup` لتحديد primitive القفل الحقيقي ومسارات filesystem المستخدمة، ثم صياغة عقد lock-context واحد يمرر عبر OwnerData والجسر وsnapshot/journal دون قفل متداخل. لا يبدأ تعديل المصدر الإنتاجي قبل إكمال هذه المقارنة.

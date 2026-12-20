@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           SOURCE="validation/daily-report-ledger"
           TARGET="validation/android-migration-backup-source-parity/app/src/main/assets/public"
-          for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js document-numbering.js daily-report-ledger.js daily-report-migration.js daily-report-ledger-adapter.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-android-storage.js lan-sync-v2-android-snapshot-storage.js lan-sync-v2-persistence.js android-migration-lock-provider.js lan-sync-v2-android-bootstrap.js data-recovery-core.js android-bridge.js; do
+          for file in backup-core.js lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js document-numbering.js daily-report-ledger.js daily-report-migration.js daily-report-ledger-adapter.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-android-storage.js lan-sync-v2-android-snapshot-storage.js lan-sync-v2-persistence.js android-migration-lock-provider.js lan-sync-v2-android-bootstrap.js data-recovery-core.js android-bridge.js; do
             test -s "$SOURCE/$file"
             cp "$SOURCE/$file" "$TARGET/$file"
           done
@@ -60,7 +60,7 @@ jobs:
           cp "$SOURCE/lan-sync-v2-android-storage.js" "$TARGET/lan-sync-v2-android-storage-lock-context.js"
           cp "$SOURCE/lan-sync-v2-android-snapshot-storage.js" "$TARGET/lan-sync-v2-android-snapshot-storage-lock-context.js"
           cp "$SOURCE/lan-sync-v2-persistence.js" "$TARGET/lan-sync-v2-persistence-lock-context.js"
-          for file in lan-sync-v2-core-lock-context.js lan-sync-v2-journal-lock-context.js lan-sync-v2-transaction-coordinator-lock-context.js lan-sync-v2-android-storage-lock-context.js lan-sync-v2-android-snapshot-storage-lock-context.js lan-sync-v2-persistence-lock-context.js; do
+          for file in backup-core.js lan-sync-v2-core-lock-context.js lan-sync-v2-journal-lock-context.js lan-sync-v2-transaction-coordinator-lock-context.js lan-sync-v2-android-storage-lock-context.js lan-sync-v2-android-snapshot-storage-lock-context.js lan-sync-v2-persistence-lock-context.js; do
             test -s "$TARGET/$file"
           done
           echo "ANDROID_WEBVIEW_REAL_PERSISTENCE_ASSETS_STAGED=PASS"

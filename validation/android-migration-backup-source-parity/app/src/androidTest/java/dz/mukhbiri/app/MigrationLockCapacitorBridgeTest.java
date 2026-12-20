@@ -652,13 +652,15 @@ public final class MigrationLockCapacitorBridgeTest {
                     + " && window.MukhbiriLanSyncV2Journal"
                     + " && window.MukhbiriAndroidMigrationLockProvider"
                     + " && window.MukhbiriAndroidMigrationBackupAdapter"
+                    + " && window.MukhbiriBackup"
+                    + " && window.MukhbiriDailyReportMigrationBackup"
                     + " && window.MukhbiriDailyReportMigrationTransaction"
                     + " && window.MukhbiriDailyReportLedgerAdapter)");
                 if (Boolean.TRUE.equals(value)) { ready = true; break; }
                 Thread.sleep(100);
             }
             Object diagnostics = evaluate(instrumentation, webView,
-                "JSON.stringify({url:location.href,ownerData:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriOwnerData),backup:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackup),persistence:typeof window.MukhbiriLanSyncV2Persistence,transaction:typeof window.MukhbiriDailyReportMigrationTransaction,backupAdapter:typeof window.MukhbiriAndroidMigrationBackupAdapter,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
+                "JSON.stringify({url:location.href,ownerData:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriOwnerData),backup:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackup),persistence:typeof window.MukhbiriLanSyncV2Persistence,transaction:typeof window.MukhbiriDailyReportMigrationTransaction,backupAdapter:typeof window.MukhbiriAndroidMigrationBackupAdapter,backupCore:typeof window.MukhbiriBackup,backupEnvelope:typeof window.MukhbiriDailyReportMigrationBackup,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
             assertTrue("WebView loads the staged migration facade and both registered native plugins; diagnostics=" + diagnostics, ready);
 
             evaluate(instrumentation, webView, "window.__migrationLockResult='';");

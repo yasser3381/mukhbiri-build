@@ -5541,3 +5541,26 @@
 - لا تعديل على `main`، لا فتح `integrationEnabled`، لا APK/installer ولا نشر. الإصدار المنشور لا يزال `2.0.39`.
 
 **نقطة الاستئناف:** تعديل مرشح MigrationBackup في فرع التحقق العام فقط لسد فجوات fence وbackup read/write/status descriptor-relative، مع إعادة استخدام القفل وOwnerData الحاليين دون تكرار الاختبارات القديمة. أول تغيير يجب أن يكون في المرشح لا المصدر الخاص.
+
+
+## Section 349 — أول نقل لمسارات MigrationBackup إلى واصف المجلد المثبت (20 ديسمبر 2026)
+
+### التغييرات في فرع التحقق العام فقط
+- أضيف PinnedMigrationBackupFiles.java في commit fd8c58c00441d7ea9909bf939128b5df0e3ac13d. يوفر listing/read/publish-no-replace/atomic-replace نسبية إلى DirectoryFlockLockCandidate.directoryFd()، ولا يملك هذا الـFD ولا يغلقه.
+- عُدّل MukhbiriMigrationBackupPlugin.java في commit 5c619568bceeaec77110885307d7db55d06f3e8c: reserveFence، وقراءة/كتابة النسخ، وstatus/recovery scan أصبحت تستدعي طبقة descriptor-relative وتعيد فحص هوية القفل قبل/بعد عمليات القراءة والتحقق.
+- أضيف اختبار مركز PinnedMigrationBackupFilesTest في commit bfb4df39c447ac0dac06a1e0a8559c8efc9394aa. ينشئ fence وbackup ويقرأهما عبر FD المثبت، ثم يستبدل مسار مجلد backup ويتأكد من رفض القراءة والكتابة وتحديث fence عبر المسار البديل، مع بقاء المجلد البديل دون ملفات.
+- جرى فصل هذه الدفعة عن workflow التحقق الواسع: commit 7a78858340eec45ea8f151256ec51b52146a506f أزال ملفات plugin وsource-parity من محفزات workflow الواسع لتجنب إعادة suites غير المطلوبة.
+- تم تحديث verify-source-parity.sh ليتحقق من استعمال fence للـFD المثبت، وتحديث hash المرشح في commit da6c24e3eae8ecc082bb22f89f209bd55a16b8e2.
+- أضيف workflow مستقل android-pinned-migration-backup-files.yml في commit fe99730a79c322245748629d597cef6b6301fd8a؛ يستهدف تجميع المرشح واختبار استبدال مجلد backup فقط على API 35.
+
+### CI
+- Run 326: [50561978663](https://github.com/yasser3381/mukhbiri-build/actions/runs/50561978663) فشل عند خطوة source-parity لأن التشغيل بدأ على commit سابق لتحديث hash المرشح في verifier؛ لم يصل إلى Gradle build أو أي Instrumentation. لا يدل هذا على فشل الكود، ولا يُعاد تشغيله.
+- Run 1 للـworkflow المعزول: [50562088618](https://github.com/yasser3381/mukhbiri-build/actions/runs/50562088618) بدأ، وما زال قيد التنفيذ عند تثبيت Android SDK/NDK وقت كتابة هذا القسم. لم تظهر نتيجة تجميع أو اختبار بعد.
+
+### حدود واستكمال مطلوب
+- هذه تغييرات مرشح تحقق في mukhbiri-build فقط. لم يتغير مستودع التطبيق الإنتاجي mukhbiri أو main أو بوابة التكامل.
+- لا تزال هناك دوال legacy path-based داخل ملف المرشح لم تُحذف بعد، وإن لم تعد هي المسارات المستدعاة في write/read/fence/status. يجب إزالتها أو حصرها بعد مراجعة المراجع، وكذلك تدقيق بقايا backupDirectory()، قبل اعتبار إغلاق الفجوة نهائياً.
+- لا تعتبر هذا الإصلاح مثبتاً حتى ينجح Run 1 المعزول، ثم تُراجع سجلات الاختبار ونتيجة Gradle النهائية. لا تعِد Run 325 أو اختبارات القفل وOwnerData السابقة.
+- لا نقل إلى المصدر الخاص، لا APK/installer، لا نشر. الإصدار المستقر لا يزال 2.0.39.
+
+**نقطة الاستئناف:** تابع Run 1 أولاً. عند نجاحه، نفّذ تدقيقاً نهائياً للمسارات القديمة غير المستخدمة وملكية flock/FD، ثم أضف فقط ما يلزم من اختبار جديد. إذا فشل، أصلح السبب المحدد وأعد تشغيل الـworkflow المعزول فقط.

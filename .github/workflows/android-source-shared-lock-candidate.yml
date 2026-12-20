@@ -99,20 +99,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           working-directory: source/android
-          script: |
-            if ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest; then
-              exit 0
-            else
-              test_status=$?
-              echo "=== Android instrumentation failure diagnostics ==="
-              adb devices -l || true
-              adb shell pm list instrumentation || true
-              adb shell pm path dz.mukhbiri.app.test || true
-              adb logcat -d -v threadtime -t 10000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app|TestRunner' | tail -n 400 || true
-              echo "=== App process exit information ==="
-              adb shell dumpsys activity exit-info dz.mukhbiri.app || true
-              adb shell dumpsys activity exit-info dz.mukhbiri.app.test || true
-              exit "$test_status"
-            fi
+          script: >-
+            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest || { test_status=$?; echo "=== Android instrumentation failure diagnostics ==="; adb devices -l || true; adb shell pm list instrumentation || true; adb shell pm path dz.mukhbiri.app.test || true; adb logcat -d -v threadtime -t 10000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app|TestRunner' | tail -n 400 || true; echo "=== App process exit information ==="; adb shell dumpsys activity exit-info dz.mukhbiri.app || true; adb shell dumpsys activity exit-info dz.mukhbiri.app.test || true; exit "$test_status"; }
         env:
           ANDROID_I_WANT_MY_TCG: "yes"

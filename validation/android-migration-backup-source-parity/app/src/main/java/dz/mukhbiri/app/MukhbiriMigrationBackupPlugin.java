@@ -147,49 +147,33 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         DirectoryFlockLockCandidate lock = requireMigrationLock(token);
         synchronized (lock) {
             lock.assertCurrent();
-            File dir = new File(context.getFilesDir(), ROOT);
-            if (!dir.isDirectory() || isSymbolicLink(dir)) {
-                throw new IllegalStateException("unsafe migration backup directory");
+            long current = 0L;
+            boolean found = false;
+            for (String name : PinnedMigrationBackupFiles.list(lock)) {
+                if (FENCE_FILE.equals(name)) { found = true; break; }
             }
-            File fenceFile = new File(dir, FENCE_FILE);
-            if (isSymbolicLink(fenceFile)) throw new IllegalStateException("unsafe fence path");
-            AtomicFile atomic = new AtomicFile(fenceFile);
-            long current = 0;
-            try (FileInputStream input = atomic.openRead(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[64]; int count;
-                while ((count = input.read(buffer)) != -1) {
-                    if (bytes.size() + count > 32) throw new IllegalStateException("fence too large");
-                    bytes.write(buffer, 0, count);
+            if (found) {
+                byte[] currentBytes = PinnedMigrationBackupFiles.read(lock, FENCE_FILE, 32);
+                try {
+                    String value = new String(currentBytes, StandardCharsets.US_ASCII);
+                    if (!value.matches("0|[1-9][0-9]*")) throw new IllegalStateException("fence corrupt");
+                    current = Long.parseLong(value);
+                } finally {
+                    Arrays.fill(currentBytes, (byte) 0);
                 }
-                String value = new String(bytes.toByteArray(), StandardCharsets.US_ASCII);
-                if (!value.matches("0|[1-9][0-9]*")) throw new IllegalStateException("fence corrupt");
-                current = Long.parseLong(value);
-            } catch (java.io.FileNotFoundException missing) { current = 0; }
-            if (current >= 9007199254740991L) throw new IllegalStateException("fence exhausted");
-            long next = current + 1;
-            FileOutputStream output = null;
-            try {
-                output = atomic.startWrite();
-                output.write(Long.toString(next).getBytes(StandardCharsets.US_ASCII));
-                atomic.finishWrite(output); output = null;
-            } catch (Exception error) { if (output != null) atomic.failWrite(output); throw error; }
-            int directoryFd = NoReplacePublicationProbe.openDirectory(dir.getAbsolutePath());
-            if (directoryFd < 0) throw new IllegalStateException("open migration fence directory errno=" + (-directoryFd));
-            int directorySyncError = NoReplacePublicationProbe.syncDirectory(directoryFd);
-            int directoryCloseError = NoReplacePublicationProbe.closeDirectory(directoryFd);
-            Exception directoryFailure = null;
-            if (directorySyncError != 0) directoryFailure = new IllegalStateException("migration fence directory fsync errno=" + directorySyncError);
-            if (directoryCloseError != 0) {
-                Exception closeFailure = new IllegalStateException("migration fence directory close errno=" + directoryCloseError);
-                if (directoryFailure == null) directoryFailure = closeFailure;
-                else directoryFailure.addSuppressed(closeFailure);
             }
-            if (directoryFailure != null) throw directoryFailure;
-            lock.assertCurrent();
-            byte[] checkBytes = readAll(atomic.openRead());
-            String check = new String(checkBytes, StandardCharsets.US_ASCII);
-            if (!Long.toString(next).equals(check)) throw new IllegalStateException("fence readback mismatch");
-            JSObject out = new JSObject(); out.put("ok", true); out.put("fence", next);
+            if (current >= 9007199254740991L) throw new IllegalStateException("fence exhausted");
+            long next = current + 1L;
+            byte[] nextBytes = Long.toString(next).getBytes(StandardCharsets.US_ASCII);
+            try {
+                PinnedMigrationBackupFiles.replaceAtomically(lock, FENCE_FILE, nextBytes, 32);
+                lock.assertCurrent();
+            } finally {
+                Arrays.fill(nextBytes, (byte) 0);
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("fence", next);
             return out;
         }
     }
@@ -228,7 +212,7 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         if (!requireMigrationLockCall(call)) return;
         try {
             File dir = backupDirectory();
-            boolean files = containsBackupFiles(dir);
+            boolean files = PinnedMigrationBackupFiles.containsBackupFiles(requireMigrationLock(call.getString("lockToken")));
             KeyStore store = keyStore();
             boolean hasKey = store.containsAlias(KEY_ALIAS);
             boolean keyUsable = false;
@@ -264,7 +248,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             String operationId = envelope.getString("operationId");
             if (plain.length > MAX_PLAIN_BYTES) throw new IllegalArgumentException("backup too large");
             File dir = backupDirectory();
-            SecretKey key = getOrCreateKey(dir);
+            DirectoryFlockLockCandidate lock = requireMigrationLock(call.getString("lockToken"));
+            SecretKey key = getOrCreateKey(dir, lock);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] iv = cipher.getIV();
@@ -276,8 +261,8 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             } finally {
                 Arrays.fill(ciphertext, (byte) 0);
             }
-            File target = writeExclusiveDurable(dir, operationId, stored);
-            readBack = readStoredFile(target);
+            PinnedMigrationBackupFiles.publishNoReplace(lock, fileName(operationId), stored, MAX_STORED_BYTES);
+            readBack = PinnedMigrationBackupFiles.read(lock, fileName(operationId), MAX_STORED_BYTES);
             if (!MessageDigest.isEqual(stored, readBack)) throw new IllegalStateException("stored bytes differ");
             verifiedPlain = decryptStored(readBack, operationId, key);
             if (!MessageDigest.isEqual(plain, verifiedPlain)) throw new IllegalStateException("read-back plaintext differs");
@@ -313,23 +298,19 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         byte[] stored = null;
         byte[] plain = null;
         try {
-            File dir = backupDirectory();
-            File target = new File(dir, fileName(operationId));
-            // lstat before exists(): a dangling symlink must never be mistaken for an absent backup.
-            if (isSymbolicLink(target)) {
-                throw new IllegalStateException("unsafe migration backup symbolic link");
+            DirectoryFlockLockCandidate lock = requireMigrationLock(call.getString("lockToken"));
+            boolean found = false;
+            for (String name : PinnedMigrationBackupFiles.list(lock)) {
+                if (fileName(operationId).equals(name)) { found = true; break; }
             }
-            if (!target.exists()) {
+            if (!found) {
                 JSObject missing = new JSObject();
                 missing.put("state", "NOT_FOUND");
                 missing.put("errorCode", "BACKUP_NOT_FOUND");
                 call.reject("لا توجد نسخة ترحيل محفوظة لهذا المعرّف.", "BACKUP_NOT_FOUND", missing);
                 return;
             }
-            if (!target.isFile()) {
-                throw new IllegalStateException("unsafe migration backup target");
-            }
-            stored = readStoredFile(target);
+            stored = PinnedMigrationBackupFiles.read(lock, fileName(operationId), MAX_STORED_BYTES);
             SecretKey key = getExistingKey();
             plain = decryptStored(stored, operationId, key);
             String text = new String(plain, StandardCharsets.UTF_8);
@@ -388,14 +369,14 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
         return store;
     }
 
-    private synchronized SecretKey getOrCreateKey(File dir) throws Exception {
+    private synchronized SecretKey getOrCreateKey(File dir, DirectoryFlockLockCandidate lock) throws Exception {
         KeyStore store = keyStore();
         if (store.containsAlias(KEY_ALIAS)) {
             Key key = store.getKey(KEY_ALIAS, null);
             if (!(key instanceof SecretKey)) throw new IllegalStateException("invalid migration backup key");
             return (SecretKey) key;
         }
-        if (containsBackupFiles(dir)) {
+        if (PinnedMigrationBackupFiles.containsBackupFiles(lock)) {
             throw new IllegalStateException("RECOVERY_REQUIRED: backup files exist but the Keystore key is missing");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");

@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: b440b18fa9f4ceef1b3e298e3bd35c8becb4165f
+          ref: a9c96c730c05b305b5f416e5657e276af9c3c673
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -38,11 +38,15 @@ jobs:
       - name: Run complete root regression suite
         working-directory: source
         run: npm test
-      - name: Install and test Windows application
+      - name: Install Windows application dependencies
         working-directory: source/desktop-windows
-        run: |
-          npm ci
-          npm test
+        run: npm ci
+      - name: Synchronize canonical shared UI assets
+        working-directory: source/desktop-windows
+        run: node sync-ui-assets.js
+      - name: Run Windows application regression suite
+        working-directory: source/desktop-windows
+        run: npm test
 
   android-shared-lock:
     name: Android API 35 shared-lock build and instrumentation
@@ -53,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: b440b18fa9f4ceef1b3e298e3bd35c8becb4165f
+          ref: a9c96c730c05b305b5f416e5657e276af9c3c673
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -88,11 +92,22 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           disable-animations: true
           working-directory: source/android
-          script: ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
+          script: |
+            set +e
+            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
+            test_status=$?
+            if [ "$test_status" -ne 0 ]; then
+              echo "=== Filtered Android crash diagnostics ==="
+              adb logcat -d -v threadtime -t 5000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app' | tail -n 250 || true
+              echo "=== App process exit information ==="
+              adb shell dumpsys activity exit-info dz.mukhbiri.app || true
+              adb shell dumpsys activity exit-info dz.mukhbiri.app.test || true
+            fi
+            exit "$test_status"
         env:
           ANDROID_I_WANT_MY_TCG: "yes"

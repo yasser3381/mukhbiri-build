@@ -626,4 +626,146 @@ public final class MigrationLockCapacitorBridgeTest {
         String raw = result.get();
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }
+
+    @Test
+    public void stagedMigrationUsesOneNativeLockForBackupAndOwnerDataCommit() throws Exception {
+        android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        android.content.Context context = instrumentation.getTargetContext();
+        MukhbiriOwnerSession.unlock(1);
+
+        Intent intent = new Intent(context, MigrationLockBridgeTestActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity launched = instrumentation.startActivitySync(intent);
+        assertTrue("test host must be a Capacitor BridgeActivity", launched instanceof BridgeActivity);
+        BridgeActivity activity = (BridgeActivity) launched;
+        try {
+            WebView webView = activity.getBridge().getWebView();
+            assertNotNull("Capacitor WebView is available", webView);
+            boolean ready = false;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+            while (System.nanoTime() < deadline) {
+                Object value = evaluate(instrumentation, webView,
+                    "Boolean(window.Capacitor && window.Capacitor.Plugins"
+                    + " && window.Capacitor.Plugins.MukhbiriMigrationBackup"
+                    + " && window.Capacitor.Plugins.MukhbiriOwnerData"
+                    + " && window.MukhbiriLanSyncV2Persistence"
+                    + " && window.MukhbiriLanSyncV2Journal"
+                    + " && window.MukhbiriAndroidMigrationLockProvider"
+                    + " && window.MukhbiriAndroidMigrationBackupAdapter"
+                    + " && window.MukhbiriDailyReportMigrationTransaction"
+                    + " && window.MukhbiriDailyReportLedgerAdapter)");
+                if (Boolean.TRUE.equals(value)) { ready = true; break; }
+                Thread.sleep(100);
+            }
+            Object diagnostics = evaluate(instrumentation, webView,
+                "JSON.stringify({url:location.href,ownerData:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriOwnerData),backup:!!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MukhbiriMigrationBackup),persistence:typeof window.MukhbiriLanSyncV2Persistence,transaction:typeof window.MukhbiriDailyReportMigrationTransaction,backupAdapter:typeof window.MukhbiriAndroidMigrationBackupAdapter,errors:window.__assetErrors||[],scripts:Array.from(document.scripts).map(s=>s.src)})");
+            assertTrue("WebView loads the staged migration facade and both registered native plugins; diagnostics=" + diagnostics, ready);
+
+            evaluate(instrumentation, webView, "window.__migrationLockResult='';");
+            String script = String.join("\n",
+                "(async()=>{",
+                " try {",
+                "  const nativeOwnerData=window.Capacitor.Plugins.MukhbiriOwnerData;",
+                "  const nativeBackup=window.Capacitor.Plugins.MukhbiriMigrationBackup;",
+                "  const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');",
+                "  const backupTokens=[];",
+                "  const ownerDataTokens=[];",
+                "  let activeNativeToken=null;",
+                "  const backupPlugin={",
+                "   async acquireLock(){return nativeBackup.acquireLock();},",
+                "   async assertLock(input){return nativeBackup.assertLock(input);},",
+                "   async reserveFence(input){return nativeBackup.reserveFence(input);},",
+                "   async releaseLock(input){return nativeBackup.releaseLock(input);},",
+                "   async write(input){backupTokens.push(input.lockToken);if(input.lockToken!==activeNativeToken)throw new Error('backup write did not reuse the active native lock');return nativeBackup.write(input);},",
+                "   async read(input){backupTokens.push(input.lockToken);if(input.lockToken!==activeNativeToken)throw new Error('backup read did not reuse the active native lock');return nativeBackup.read(input);}",
+                "  };",
+                "  const baseLockProvider=window.MukhbiriAndroidMigrationLockProvider.createAndroidMigrationLockProvider(backupPlugin);",
+                "  const lockProvider={async acquire(){",
+                "   if(activeNativeToken!==null)throw new Error('nested native migration lock acquisition');",
+                "   const handle=await baseLockProvider.acquire();",
+                "   const token=handle.getNativeToken();",
+                "   activeNativeToken=token;",
+                "   return {getNativeToken(){return handle.getNativeToken();},async assertCurrent(){await handle.assertCurrent();},async reserveFence(){return handle.reserveFence();},async close(){await handle.close();if(activeNativeToken===token)activeNativeToken=null;}};",
+                "  }};",
+                "  function mappedFileId(fileType,fileId){if(fileType==='journal')return 'migration-journal-'+nonce;if(fileType==='snapshot')return 'migration-snapshot-'+nonce;return fileId;}",
+                "  async function checkedToken(lockContext){",
+                "   if(!lockContext||typeof lockContext.assertCurrent!=='function'||typeof lockContext.getNativeToken!=='function')throw new Error('OwnerData IO did not receive the active lock context');",
+                "   await lockContext.assertCurrent();",
+                "   const token=lockContext.getNativeToken();",
+                "   if(token!==activeNativeToken)throw new Error('OwnerData IO used a different native lock token');",
+                "   ownerDataTokens.push(token);",
+                "   return token;",
+                "  }",
+                "  const ownerData={",
+                "   async ownerDataExists(fileType,fileId,lockContext){const token=await checkedToken(lockContext);const result=await nativeOwnerData.existsEncrypted({lockToken:token,fileType,fileId:mappedFileId(fileType,fileId)});await lockContext.assertCurrent();return result.exists===true;},",
+                "   async ownerDataRead(fileType,fileId,lockContext){const token=await checkedToken(lockContext);const result=await nativeOwnerData.readEncrypted({lockToken:token,fileType,fileId:mappedFileId(fileType,fileId)});await lockContext.assertCurrent();return result;},",
+                "   async ownerDataWrite(fileType,fileId,data,lockContext){const token=await checkedToken(lockContext);const result=await nativeOwnerData.writeEncrypted({lockToken:token,fileType,fileId:mappedFileId(fileType,fileId),data});await lockContext.assertCurrent();return result;}",
+                "  };",
+                "  const journalStorage=window.MukhbiriLanSyncAndroidStorage.createAndroidJournalStorage(ownerData);",
+                "  const journal=window.MukhbiriLanSyncV2Journal.createJournalStore({deviceId:'device_MIGRATE01',storage:journalStorage,now:()=>new Date('2026-12-20T00:00:00.000Z')});",
+                "  const snapshotStorage=window.MukhbiriLanSyncAndroidSnapshotStorage.createAndroidSnapshotStorage(ownerData);",
+                "  const migrationBackup=window.MukhbiriAndroidMigrationBackupAdapter.createAndroidMigrationBackupAdapter(backupPlugin);",
+                "  const emptyState={damageReports:[],materialRequests:[],emailContacts:[],supplyRequests:[],exitDocuments:[],loanDocuments:[],triFolds:[],customExperiments:[],dailyReports:[],inventory:{materials:{}},settings:{},reference:{}};",
+                "  const persistence=window.MukhbiriLanSyncV2Persistence.createPersistence({journal,snapshotStorage,emptyState,lockProvider,lockContextTargets:[journalStorage,snapshotStorage],migrationBackup});",
+                "  const initialState=Object.assign({},emptyState,{",
+                "   settings:{year:'2027/2026',academicPeriod:{academicYear:'2027/2026',startDate:'2026-07-01',endDate:'2027-06-30'}},",
+                "   reference:{teachers:[]},",
+                "   dailyReports:[{id:'migration-activity-a',date:'2026-12-10',no:'2027/2026-057',title:'first'},{id:'migration-activity-b',date:'2026-12-10',no:'2027/2026-057',title:'second'}],",
+                "   dailyReportNumbers:{'2026-12-10':'2027/2026-057'},",
+                "   dailyReportSequences:{'2027/2026':58,'2028/2027':1},",
+                "   dailyReportReservationLedgerVersion:1,",
+                "   dailyReportReservationLedgerComplete:true,",
+                "   dailyReportReservations:[{date:'2026-12-10',academicYear:'2027/2026',number:'2027/2026-057',status:'active'},{date:'2026-12-09',academicYear:'2027/2026',number:'2027/2026-056',status:'deleted'}],",
+                "   migrationTestNonce:nonce",
+                "  });",
+                "  await persistence.ensureReady();",
+                "  await persistence.save(JSON.stringify(initialState));",
+                "  const before=JSON.parse(await persistence.load());",
+                "  if(Object.prototype.hasOwnProperty.call(before,'dailyReportLedger'))throw new Error('test fixture was already migrated');",
+                "  const preview=await persistence.previewDailyReportLedgerMigration();",
+                "  if(!preview||preview.ready!==true||preview.readOnly!==true||typeof preview.previewId!=='string')throw new Error('staged migration preview was not read-only and ready: '+JSON.stringify(preview));",
+                "  if(backupTokens.length!==0)throw new Error('preview performed backup IO before explicit confirmation');",
+                "  let confirmationCode='';",
+                "  try{await persistence.commitDailyReportLedgerMigration(preview,false);}catch(error){confirmationCode=error&&error.code;}",
+                "  if(confirmationCode!=='MIGRATION_CONFIRMATION_REQUIRED')throw new Error('explicit confirmation was not enforced: '+confirmationCode);",
+                "  const ownerStart=ownerDataTokens.length;",
+                "  const backupStart=backupTokens.length;",
+                "  const committed=await persistence.commitDailyReportLedgerMigration(preview,true);",
+                "  const migrationOwnerTokens=ownerDataTokens.slice(ownerStart);",
+                "  const migrationBackupTokens=backupTokens.slice(backupStart);",
+                "  const commitToken=migrationBackupTokens[0];",
+                "  const sameLock=!!commitToken&&migrationBackupTokens.every(token=>token===commitToken)&&migrationOwnerTokens.length>0&&migrationOwnerTokens.every(token=>token===commitToken);",
+                "  if(!committed||committed.ok!==true||committed.code!=='DAILY_REPORT_LEDGER_MIGRATED'||committed.backupVerified!==true)throw new Error('staged migration commit did not confirm a verified backup: '+JSON.stringify(committed));",
+                "  if(!sameLock)throw new Error('backup and OwnerData journal/snapshot IO did not use one identical native lock token');",
+                "  if(activeNativeToken!==null)throw new Error('migration left a native lock handle active after commit');",
+                "  const migrated=JSON.parse(await persistence.load());",
+                "  const activities=migrated.dailyReportLedger&&migrated.dailyReportLedger.activities;",
+                "  if(!migrated.dailyReportLedger||migrated.dailyReportLedger.schemaVersion!==2||!Array.isArray(activities)||activities.length!==2)throw new Error('migrated ledger aggregate is incomplete');",
+                "  const first=activities.find(item=>item.id==='migration-activity-a');",
+                "  const second=activities.find(item=>item.id==='migration-activity-b');",
+                "  if(!first||!second||first.reservationId!==second.reservationId)throw new Error('same-date activities did not preserve their shared reservation');",
+                "  const gateLock=await lockProvider.acquire();",
+                "  let gate;",
+                "  try{gate=await nativeBackup.status({lockToken:gateLock.getNativeToken()});}finally{await gateLock.close();}",
+                "  if(!gate||gate.integrationEnabled!==false)throw new Error('test migration unexpectedly opened the native integration gate');",
+                "  window.__migrationLockResult=JSON.stringify({ok:true,sameLock:true,gateClosed:true,backupCalls:migrationBackupTokens.length,ownerDataCalls:migrationOwnerTokens.length,activityCount:activities.length,generation:committed.generation});",
+                " }catch(error){window.__migrationLockResult='ERROR:'+String(error&&(error.stack||error.message)||error);}",
+                "})();"
+            );
+            evaluate(instrumentation, webView, script);
+            Object value = awaitResult(instrumentation, webView, 60);
+            JSONObject result = new JSONObject((String) value);
+            assertTrue("staged migration committed only after verified backup", result.optBoolean("ok"));
+            assertTrue("backup and OwnerData IO reused one native lock token", result.optBoolean("sameLock"));
+            assertTrue("native integration gate remains closed", result.optBoolean("gateClosed"));
+            assertTrue("native backup read/write path executed", result.optInt("backupCalls") >= 2);
+            assertTrue("native OwnerData journal/snapshot IO executed", result.optInt("ownerDataCalls") > 0);
+            assertEquals("both legacy activities are preserved in the aggregate", 2, result.optInt("activityCount"));
+        } finally {
+            MukhbiriOwnerSession.lock();
+            instrumentation.runOnMainSync(launched::finish);
+        }
+    }
+
+
 }

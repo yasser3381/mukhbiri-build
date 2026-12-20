@@ -5658,3 +5658,29 @@
 - أنجز reference audit في فرع التحقق العام للدوال legacy غير المستعملة قبل إزالتها، ثم راجع root acquisition وparent-path assumptions كعمل مستقل.
 - جهّز مقارنة ملفية دقيقة بين المرشح العام والمصدر الخاص، مع تتبع تسجيل Capacitor وOwnerData وAndroid bridge وJS transaction؛ لا تنقل تغييرات ولا تفتح gate.
 - لا تعديل على `main` أو manifests أو مستودع التحديثات؛ لا APK/EXE ولا نشر. الإصدار المستقر يبقى `2.0.39`.
+
+
+## Section 354 — تدقيق المسارات legacy وتهيئة قفل الدليل (20 ديسمبر 2026)
+
+### تصحيح مسارات الملفات التي جرى فحصها
+- المسار الفعلي لمرشح Java هو:
+  `validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/`.
+- الملف الفعلي `MukhbiriMigrationBackupPlugin.java` بصمة blob الخاصة به `6fa38027d2c2914b8434eb1c6a8e72ca483cc031`، وملفا المساعد هما `PinnedMigrationBackupFiles.java` ببصمة `329a0edf3ee42539f0552f5e6f992515f490ef24` و`DirectoryFlockLockCandidate.java` ببصمة `de9d1f936d528adcbbe17505d40e39dff1b6a69e`.
+- لقطة المصدر الخاص الموجودة في فرع التحقق العام `source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot` بصمتها `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3)، وهي مطابقة لبصمة ملف المصدر على فرع الخاص feature؛ هذا يؤكد أن snapshot المعتمد ما زال يعكس المصدر القديم لا المرشح descriptor-relative.
+
+### نتيجة تدقيق legacy داخل ملف Plugin المرشح
+- في الملف الحالي، `writeExclusiveDurable(File,...)` لا يظهر إلا تعريفه عند السطر 521، و`isSymbolicLink(File)` لا يظهر إلا تعريفها عند السطر 637. المسارات الفعلية الحالية لـ`write/read/status/reserveFence` تستخدم `PinnedMigrationBackupFiles` كما سبق توثيقه.
+- لم تُحذف الدوال ولا أنواع الاستثناء المرتبطة بها. نتيجة البحث داخل الملف وحده ليست إثباتاً بعدم وجود استدعاءات انعكاسية أو إحالات من ملفات أخرى في كامل المستودع؛ لذلك يبقى قرار الحذف معلقاً حتى استكمال reference audit على جميع مصادر Java والاختبارات ومواضع الاستدعاء.
+- لا يوجد تغيير مصدر أو اختبار جديد في هذه الجولة، ولا حاجة لإعادة Run 26.
+
+### مراجعة تهيئة القفل وحدود الثقة
+- `acquireSharedLock` يقرأ generation جلسة المالك، ثم ينشئ/يتحقق من مجلد backup عبر `File.exists()/mkdirs()`، وبعد ذلك يستدعي `DirectoryFlockLockCandidate.acquire(directory,generation)`.
+- داخل acquire: يُفتح parent directory، ثم يُؤخذ `flock(LOCK_EX)` على parent FD، ثم يُفتح child relative إلى parent FD، ثم تُراجع هوية child قبل حفظ FDين. أثناء الاستعمال، `assertCurrent` يتحقق من generation المالك وهوية parent path وهوية child entry، وعند الإغلاق يُغلق child ثم يحرر قفل parent ثم يغلق parent.
+- توجد اختبارات قائمة في `MigrationBackupDirectoryFlockTest` لاستبدال child، واستبدال parent، والتسلسل بين عمليتين، وتحرير القفل عند تدمير plugin/موت العملية، وتنافس عملية منفصلة على قفل OwnerData. هذه اختبارات موجودة في المرشح؛ لا تُعاد لمجرد التوثيق.
+- الملاحظة المتبقية ليست فشلاً مثبتاً: إنشاء child والتحقق الأولي من parent path يحصلان قبل تثبيت parent flock. الحماية اللاحقة تثبت inode وتتحقق من الهوية، لكن نموذج الأمان يعتمد على كون `context.getFilesDir()` parent موثوقاً داخل app-private sandbox، وعلى عدم وجود جهة غير متعاونة تملك صلاحية تعديل parent. كما أن C helper يوضح أن `O_NOFOLLOW` يحمي المكوّن النهائي فقط. يجب تثبيت هذا الافتراض صراحة في threat model، أو تصميم تهيئة أشد إذا كان النموذج المطلوب يشمل مهاجماً قادراً على تعديل parent.
+- لم أجد من هذه المراجعة دليلاً يبرر تعديل مسار التهيئة الآن؛ لذلك لم أغير Java أو C ولم أضف اختباراً تكرارياً.
+
+### الحالة والخطوة التالية
+- Run 26 [50673086168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50673086168) يبقى نتيجة PASS المعتمدة للمرشح المعزول API35 فقط، ولا يعاد على SHA نفسه.
+- الخطوة التالية: استكمال reference audit شامل للدوال legacy على مستوى كامل شجرة Java/الاختبارات، ثم تحديد ما إذا كان حذفها آمناً. بعد ذلك تُراجع مطابقة تسجيل Capacitor وOwnerData والـbridge وJS transaction بين المرشح والفرع الخاص؛ لا نقل آلي ولا فتح للبوابة.
+- لا تغيير على main أو المصدر الخاص أو manifests أو الإصدار 2.0.39؛ لا APK/EXE ولا نشر ولا ترحيل بيانات حقيقية.

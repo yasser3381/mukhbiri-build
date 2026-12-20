@@ -5666,7 +5666,7 @@
 - المسار الفعلي لمرشح Java هو:
   `validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/`.
 - الملف الفعلي `MukhbiriMigrationBackupPlugin.java` بصمة blob الخاصة به `6fa38027d2c2914b8434eb1c6a8e72ca483cc031`، وملفا المساعد هما `PinnedMigrationBackupFiles.java` ببصمة `329a0edf3ee42539f0552f5e6f992515f490ef24` و`DirectoryFlockLockCandidate.java` ببصمة `de9d1f936d528adcbbe17505d40e39dff1b6a69e`.
-- لقطة المصدر الخاص الموجودة في فرع التحقق العام `source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot` بصمتها `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3)، وهي مطابقة لبصمة ملف المصدر على فرع الخاص feature؛ هذا يؤكد أن snapshot المعتمد ما زال يعكس المصدر القديم لا المرشح descriptor-relative.
+- لقطة المصدر الخاص الموجودة في فرع التحقق العام `source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot` بصمتها `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3`، وهي مطابقة لبصمة ملف المصدر على فرع الخاص feature؛ هذا يؤكد أن snapshot المعتمد ما زال يعكس المصدر القديم لا المرشح descriptor-relative.
 
 ### نتيجة تدقيق legacy داخل ملف Plugin المرشح
 - في الملف الحالي، `writeExclusiveDurable(File,...)` لا يظهر إلا تعريفه عند السطر 521، و`isSymbolicLink(File)` لا يظهر إلا تعريفها عند السطر 637. المسارات الفعلية الحالية لـ`write/read/status/reserveFence` تستخدم `PinnedMigrationBackupFiles` كما سبق توثيقه.

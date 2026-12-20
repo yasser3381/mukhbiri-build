@@ -5834,3 +5834,37 @@
 - عُدّل شرط Windows job على فرع التحقق فقط.
 - شُغّل CI تلقائياً بسبب commit التعديل، ثم فشل كلا الـjobs قبل تخصيص Runner؛ لم تبدأ الاختبارات.
 - لم تُعد أي suite ناجحة، ولم تُغير ملفات التطبيق أو رقم الإصدار أو manifest أو workflow النشر.
+
+
+## Section 360 — نتائج أول تشغيل شامل لمرشح Android shared-lock على runners العامة (20 ديسمبر 2026)
+
+### التشغيل الفعلي
+- Run [50676344093](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676344093) شُغّل على commit المستودع العام 5dafae7df8da79b82a0310a755544cc93b05e4c2، وسحب من المستودع الخاص commit المرشح 54601741b080ae78f9349a29a667084ac688546f.
+- Android job حصل على runner فعلياً، وأكمل بنجاح: checkout، إعداد Node وJava، تثبيت SDK، تثبيت الاعتماديات، إعداد web assets، توليد مشروع Capacitor وتسجيل الإضافات الأصلية، وبناء Debug APK وinstrumentation APK.
+- عند آخر فحص، Android job كان ينفذ خطوة OwnerDataSharedLockTokenTest على API35؛ لم تكن النتيجة النهائية متاحة بعد. لا تسجل نجاحاً قبل اكتمال هذه الخطوة.
+- Windows job بدأ فعلياً، لكن npm test فشل: 187 PASS و35 FAIL من أصل 222، ولذلك تخطى اختبار تطبيق Windows اللاحق. هذه نتيجة مصدر/اختبارات فعلية وليست مشكلة تخصيص runner.
+
+### تصنيف أبرز فشل Windows
+- الاختبارات 98 و137–159 تأثرت باستدعاء coordinator.refresh() بينما commit المصدر الذي اختبره Run 50676344093 لم يكن يصدّر واجهتي refresh وrefreshJournal من transaction coordinator.
+- الاختبارات 169–173 و193 تستخدم fixtures قديمة تنشئ createPersistence دون lockProvider أو تحاول إجراء IO مباشر على Android storage دون lock context؛ العقد الجديد يرفض ذلك عمداً. يجب تحديث fixtures إلى مزود قفل اختباري موثوق وتمرير السياق النشط بدلاً من تخفيف شرط الحماية في الإنتاج.
+- الاختبارات 94–95 فيها توقعات غير مطابقة لتسلسل استدعاءات lock provider ورسالة الخطأ الحالية.
+- الاختبار 5 في android-migration-backup-contract.test.cjs ما زال يتوقع اسم اختبار قديم MigrationBackupStorageTest.java رغم تغيّر staging الحالي.
+- الاختبار 154 لديه اختلاف مستقل في شكل الخطأ/المقارنة عند اختبار batch conflict resolution.
+- لا تُعامل هذه المجموعة كفشل واحد؛ أصلح كل فئة في fixture أو assertion المناسب، ولا تضعف شروط القفل في كود الإنتاج لمجرد تمرير الاختبارات.
+
+### التغيير اللاحق الذي يجب عدم إغفاله
+- بعد أن بدأ Run 50676344093 على commit 54601741، تقدم فرع المصدر الخاص validation/android-source-shared-lock-2026-12-20 إلى commit 51dccdab5616dcceea023ce55e688c7c766ea812 برسالة fix(persistence): add coordinator refresh APIs for shared lock.
+- هذا commit أضاف refresh وrefreshJournal إلى transaction coordinator؛ وهو يعالج سبب مجموعة من إخفاقات Run 506763، لكنه لم يكن ضمن المصدر الذي سحبه ذلك التشغيل. لا تنسب إصلاحه إلى نتيجة التشغيل السابق.
+- يجب أن يكون أي تحقق لاحق مثبتاً صراحة على commit 51dccdab أو أحدث بعد مراجعة تغييرات الاختبارات والـfixtures. لا تعِد تشغيل commit 54601741 نفسه.
+
+### نقطة الاستئناف
+1. انتظر النتيجة النهائية لخطوة Android instrumentation في Run 50676344093 وسجلها بدقة.
+2. راجع أحدث HEAD لفرع المصدر المعزول قبل أي تعديل؛ لا تفترض أنه بقي عند 51dccdab.
+3. أصلح fixtures والاختبارات القديمة لتوفير lock provider/context صالح، وحدّث assertions المتقادمة في اختبارات provider وpost-sync وbatch conflict resolution. لا تضعف native token checks أو lock requirement.
+4. بعد اكتمال إصلاحات الاختبارات، حدّث workflow العام ليشير إلى commit خاص ثابت ومراجع، ثم شغّل تحققاً جديداً على ذلك commit. لا تكرر نجاح Android/Windows السابق على نفس SHA.
+5. لا تشغّل workflow الإصدار build-and-publish.yml، ولا تغيّر main أو manifest أو versionCode أو tag، ولا تنشر APK/EXE الآن. مسار الإصدار الحالي ما زال مثبتاً على مصدر أقدم ويحتاج تحديثاً مستقلاً بعد اعتماد المرشح.
+
+### ما تم في هذه الجولة
+- فُحصت خطوات Run 50676344093 وسجلات فشل Windows، ولم تُعد أي اختبارات.
+- تأكد انتقال Android من مرحلة البناء إلى instrumentation، وتأكد فشل Windows regression suite بنتيجة 187/222.
+- رُصد commit 51dccdab اللاحق في فرع المصدر؛ لم يتم تعديل ملفات التطبيق أو workflow الإصدار أو manifest في هذه الجولة.

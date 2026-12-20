@@ -1,0 +1,96 @@
+name: Validate private Android shared-lock candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - validation/daily-report-ledger-2026-12-11
+    paths:
+      - .github/workflows/android-source-shared-lock-candidate.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-source-shared-lock-candidate
+  cancel-in-progress: false
+
+jobs:
+  windows-regression:
+    name: Windows shared-lock regression suite
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact private candidate
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: 54601741b080ae78f9349a29a667084ac688546f
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install root runtime dependencies
+        working-directory: source
+        run: npm install --omit=dev
+      - name: Run complete root regression suite
+        working-directory: source
+        run: npm test
+      - name: Install and test Windows application
+        working-directory: source/desktop-windows
+        run: |
+          npm ci
+          npm test
+
+  android-shared-lock:
+    name: Android API 35 shared-lock build and instrumentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact private candidate
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: 54601741b080ae78f9349a29a667084ac688546f
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK packages
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 emulator
+      - name: Install root runtime dependencies
+        working-directory: source
+        run: npm install --omit=dev
+      - name: Prepare Android web assets
+        working-directory: source
+        run: npm run prepare-www
+      - name: Generate Android project and register native plugins
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes --package=@capacitor/cli@6.1.2 cap add android
+          npx --yes --package=@capacitor/cli@6.1.2 cap sync android
+      - name: Build Android debug APK and instrumentation APK
+        working-directory: source/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+      - name: Run focused OwnerData shared-lock instrumentation on API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          working-directory: source/android
+          script: ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest

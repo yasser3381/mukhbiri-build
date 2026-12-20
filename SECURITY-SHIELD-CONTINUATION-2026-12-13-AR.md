@@ -6121,3 +6121,28 @@
 2. في Android تحقق أولاً من فحص ملف test source وrunner، ثم راجع خرج instrumentation والـdiagnostics. إذا ظهر `Starting 0 tests` مجدداً، استخرج سبب crash من logcat/exit-info قبل تعديل Java أو الاختبارات.
 3. لا تعتبر بناء APK نجاحاً لاختبار instrumentation. ولا تكرر اختباراً ناجحاً على SHA نفسه.
 4. لا merge إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر 2.0.39 أو manifest أو versionCode أو تنشر حتى اكتمال تحقق Android وWindows على المصدر نفسه ومراجعة الفروقات واعتماد المستخدم.
+
+
+## Section 371 — تشخيص Run 506914 وتصحيح الاختبار وWorkflow (21 ديسمبر 2026)
+
+### نتيجة Run 50691443087
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50691443087
+- استخدم المصدر الخاص SHA `eb138c5d0a1d7ce1d33b850d5477541eb16c9f94`، وانتهت وظيفتا Windows وAndroid بالفشل.
+- Windows: نجحت الاختبارات حتى تحميل `lan-sync-v2-platform-storage.test.cjs`، ثم فشل تحميل الملف نفسه عند السطر 131 بسبب `SyntaxError: Invalid regular expression flags`. السبب ليس إخفاق assertion في منطق المنصة؛ أنماط regex الخاصة بوسوم script كانت تحتوي على backslash مزدوج قبل النقطة وقبل slash الإغلاق، ما جعل slash يغلق regex مبكراً. لهذا لم تصل الوظيفة إلى `desktop-windows npm ci` أو `desktop-windows npm test`.
+- Android: نجح فحص ملف الاختبار المولّد وإعداد AndroidJUnitRunner، ونجح بناء Debug APK وinstrumentation APK، كما اكتمل إقلاع محاكي API 35. فشل تشغيل Gradle instrumentation قبل بدء الاختبارات بسبب `/usr/bin/sh: Syntax error: end of file unexpected (expecting "fi")` في غلاف `if/else` داخل script الخاص بـ emulator-runner. لذلك لم يكن هذا فشل Java test ولا نتيجة instrumentation.
+
+### التصحيحات المنفذة
+- في المستودع الخاص، فرع `validation/android-source-shared-lock-2026-12-20`:
+  - commit `2923f48938521943d5ca0d544ad86e2a01276a13`.
+  - صحّح regex في `lan-sync-v2-platform-storage.test.cjs` لتستخدم escape واحداً صحيحاً: `\.js` و`<\/script>`.
+- في المستودع العام، فرع `validation/daily-report-ledger-2026-12-11`:
+  - commit `74bdec2b49edb8e162046e8f6c50c64f5061a05a` بدّل غلاف Android إلى صيغة command grouping لتفادي مشكلة `if/fi`.
+  - commit `0b2941380a7408033abcb18dcd748fde0a16d6ca` ثبّت source pin في وظيفتي Windows وAndroid على SHA الخاص المصحح `2923f48938521943d5ca0d544ad86e2a01276a13`.
+  - أُعيد فحص الملفين بعد التعديل وتأكد وجود regex المصحح وتطابق source pin في الوظيفتين.
+
+### التشغيل التالي
+- أنشأ push العام Run [50692827009](https://github.com/yasser3381/mukhbiri-build/actions/runs/50692827009) (Run number 12)، وكان `pending` عند تسجيل هذه النقطة.
+- لا تبدأ تشغيلًا آخر. تابع هذا التشغيل فقط:
+  1. تحقق من Windows root suite؛ يجب أن يتجاوز الآن تحميل platform-storage test. إذا نجح، تحقق من وصوله إلى `desktop-windows npm ci` ثم `desktop-windows npm test`.
+  2. تحقق من Android أن Gradle instrumentation بدأ فعلياً. إذا فشل، راجع diagnostics وlogcat وexit-info؛ لا تستنتج سبباً غير ظاهر في السجل.
+  3. لا تكرر اختبارات ناجحة على SHA نفسه، ولا تدمج إلى feature/main، ولا تشغل build-and-publish أو تغير manifest/versionCode أو تنشر قبل اكتمال تحقق المنصتين على المصدر نفسه واعتماد المستخدم.

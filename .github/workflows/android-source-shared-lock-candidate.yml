@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 0edc0c8899153a0927efefb4e709fec09d60f085
+          ref: b440b18fa9f4ceef1b3e298e3bd35c8becb4165f
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -53,7 +53,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 0edc0c8899153a0927efefb4e709fec09d60f085
+          ref: b440b18fa9f4ceef1b3e298e3bd35c8becb4165f
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -92,5 +92,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          env:
+            ANDROID_I_WANT_MY_TCG: "yes"
           working-directory: source/android
           script: ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest

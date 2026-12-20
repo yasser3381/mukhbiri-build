@@ -5571,3 +5571,16 @@
 - عُدّل workflow في commit f4493963a4432ca04ac0f77e2c65226c164e5c13 ليقتصر فحصه على hash لقطة Java الخاصة وhash المرشح وفحص استعمال fence للـFD المثبت.
 - Run 2 [50562215205](https://github.com/yasser3381/mukhbiri-build/actions/runs/50562215205) تجاوز تثبيت SDK/NDK، وفحص بصمات المصدر، وإعداد Maven mirror بنجاح؛ كان في خطوة Compile isolated Android candidate قيد التنفيذ عند آخر فحص. لم تظهر نتيجة build أو Instrumentation بعد.
 - لا تفسر فشلي Run326 وRun1 على أنهما فشل في منطق القفل: الأول hash verifier قديم، والثاني اعتماد على ملف staging مفقود. لا تعِد أي اختبار سابق ناجح.
+
+## Section 350 — Run2: سبب فشل المحاكي وإصلاح إعداد TCG (20 ديسمبر 2026)
+
+- Run2 [50562215205](https://github.com/yasser3381/mukhbiri-build/actions/runs/50562215205) اكتمل فيه compile المرشح بنجاح، لكن اختبار API35 لم يبدأ.
+- سجل emulator 37.3.10.0 يثبت أن الإقلاع تعطل بسبب تعطيل التسريع: `Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required (or set ANDROID_I_WANT_MY_TCG=yes to force TCG software emulation).` ثم فشل adb في العثور على `emulator-5554` وانتهت الخطوة بمهلة الإقلاع.
+- هذا فشل إعداد/تشغيل المحاكي، وليس فشل اختبار PinnedMigrationBackupFiles أو منطق Java/C. لا تسجل الاختبار fail ولا pass؛ هو لم ينفذ.
+- إصلاح workflow فقط في commit [a3ae193b9613ac7d48847458ba389a36edeb080b](https://github.com/yasser3381/mukhbiri-build/commit/a3ae193b9613ac7d48847458ba389a36edeb080b): أضيف `ANDROID_I_WANT_MY_TCG: "yes"` إلى خطوة emulator runner وحدها. لم يتغير المرشح أو الاختبار أو source snapshot.
+- Run3 [50565233299](https://github.com/yasser3381/mukhbiri-build/actions/runs/50565233299) بدأ على commit الإصلاح، وحالته قيد التنفيذ عند التوثيق.
+- لا تعِد Run325 أو suites القفل وOwnerData والاختبارات القديمة. لا تعِد compile منفصلاً؛ هو جزء من job الحالي.
+- إذا أقلع emulator في Run3، افحص نتيجة `PinnedMigrationBackupFilesTest` فقط. إذا تكرر boot failure، عالج بيئة المحاكي، لا كود backup.
+- لا نقل إلى المصدر الخاص، لا main، لا gate، لا APK/installer، لا نشر. الإصدار `2.0.39`.
+
+**نقطة الاستئناف:** تابع Run3 [50565233299](https://github.com/yasser3381/mukhbiri-build/actions/runs/50565233299) أولاً، ثم تابع Section 349 الخاص بمراجعة المسارات legacy وFD ownership بعد نتيجة الاختبار.

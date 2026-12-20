@@ -23,6 +23,43 @@ jobs:
     steps:
       - name: Check out isolated validation repository
         uses: actions/checkout@v4
+      - name: Stage current ledger persistence modules into isolated Capacitor WebView assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE="validation/daily-report-ledger"
+          TARGET="validation/android-migration-backup-source-parity/app/src/main/assets/public"
+          for file in lan-sync-sha256.js lan-sync-v2-core.js lan-sync-v2-journal.js document-numbering.js daily-report-ledger.js daily-report-migration.js daily-report-ledger-adapter.js lan-sync-v2-state-adapter.js lan-sync-v2-transaction-coordinator.js lan-sync-v2-android-storage.js lan-sync-v2-android-snapshot-storage.js lan-sync-v2-persistence.js android-migration-lock-provider.js lan-sync-v2-android-bootstrap.js data-recovery-core.js android-bridge.js; do
+            test -s "$SOURCE/$file"
+            cp "$SOURCE/$file" "$TARGET/$file"
+          done
+          declare -A source_map=(
+            [lan-sync-v2-core.js]=lan-sync-v2-core-source.js
+            [lan-sync-v2-journal.js]=lan-sync-v2-journal-source.js
+            [lan-sync-v2-transaction-coordinator.js]=lan-sync-v2-transaction-coordinator-source.js
+            [lan-sync-v2-android-storage.js]=lan-sync-v2-android-storage-source.js
+            [lan-sync-v2-android-snapshot-storage.js]=lan-sync-v2-android-snapshot-storage-source.js
+            [lan-sync-v2-persistence.js]=lan-sync-v2-persistence-source.js
+            [daily-report-migration-transaction.js]=daily-report-migration-transaction.js
+            [daily-report-migration-backup.js]=daily-report-migration-backup-source.js
+            [lan-sync-v2-android-migration-backup-adapter.js]=lan-sync-v2-android-migration-backup-adapter-source.js
+            [lan-sync-v2-android-migration-lock-provider.js]=lan-sync-v2-android-migration-lock-provider-source.js
+          )
+          for target_file in "${!source_map[@]}"; do
+            source_file="${source_map[$target_file]}"
+            test -s "$SOURCE/$source_file"
+            cp "$SOURCE/$source_file" "$TARGET/$target_file"
+          done
+          cp "$SOURCE/lan-sync-v2-core.js" "$TARGET/lan-sync-v2-core-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-journal.js" "$TARGET/lan-sync-v2-journal-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-transaction-coordinator.js" "$TARGET/lan-sync-v2-transaction-coordinator-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-android-storage.js" "$TARGET/lan-sync-v2-android-storage-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-android-snapshot-storage.js" "$TARGET/lan-sync-v2-android-snapshot-storage-lock-context.js"
+          cp "$SOURCE/lan-sync-v2-persistence.js" "$TARGET/lan-sync-v2-persistence-lock-context.js"
+          for file in lan-sync-v2-core-lock-context.js lan-sync-v2-journal-lock-context.js lan-sync-v2-transaction-coordinator-lock-context.js lan-sync-v2-android-storage-lock-context.js lan-sync-v2-android-snapshot-storage-lock-context.js lan-sync-v2-persistence-lock-context.js; do
+            test -s "$TARGET/$file"
+          done
+          echo "ANDROID_WEBVIEW_REAL_PERSISTENCE_ASSETS_STAGED=PASS"
       - name: Enable KVM access for Android emulator
         shell: bash
         run: |
@@ -90,7 +127,7 @@ jobs:
       - name: Compile isolated Android candidate
         working-directory: validation/android-migration-backup-source-parity
         run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug
-      - name: Run focused Capacitor backup plugin write/read/status instrumentation on API 35
+      - name: Run focused Capacitor persistence facade and native shared-lock instrumentation on API 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -101,4 +138,4 @@ jobs:
           emulator-boot-timeout: 1200
           disable-animations: true
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && ready=0 && attempt=1 && while [ "$attempt" -le 60 ]; do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then ready=1; echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"; echo "ANDROID_SYSTEM_SERVER_STATE=$(adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true)"; break; fi; echo "Waiting for Android package manager service (attempt $attempt/60)"; sleep 5; attempt=$((attempt + 1)); done && if [ "$ready" -ne 1 ]; then echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell getprop init.svc.system_server || true; exit 1; fi && adb -s emulator-5554 logcat -c && if gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationLockCapacitorBridgeTest#registeredCapacitorPluginAcquiresAssertsAndReleasesAfterSessionExpiry' :app:connectedDebugAndroidTest; then echo "MIGRATION_BACKUP_PLUGIN_INSTRUMENTATION=PASS"; else status=$?; echo "MIGRATION_BACKUP_PLUGIN_INSTRUMENTATION=FAIL exit=$status"; echo "=== ANDROID CRASH BUFFER ==="; adb -s emulator-5554 logcat -d -b crash -v threadtime || true; echo "=== ANDROID RUNTIME / TEST RUNNER LOG ==="; adb -s emulator-5554 logcat -d -v threadtime | grep -E 'AndroidRuntime|FATAL EXCEPTION|INSTRUMENTATION|Instrumentation|TestRunner|Process:|UnsatisfiedLinkError|SIG(SEGV|ABRT)|Fatal signal|am_crash' || true; echo "=== ANDROID SYSTEM SERVICE STATE AFTER FAILURE ==="; adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true; adb -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true; echo "=== FULL ANDROID LOGCAT (ALL BUFFERS, LAST 2500 LINES) ==="; adb -s emulator-5554 logcat -d -b all -v threadtime 2>&1 | tail -n 2500 || true; echo "=== INSTRUMENTATION XML REPORTS ==="; find app/build/outputs/androidTest-results -type f -name '*.xml' -print -exec sed -n '1,220p' {} \; 2>/dev/null || true; exit "$status"; fi
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && ready=0 && attempt=1 && while [ "$attempt" -le 60 ]; do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then ready=1; echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"; echo "ANDROID_SYSTEM_SERVER_STATE=$(adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true)"; break; fi; echo "Waiting for Android package manager service (attempt $attempt/60)"; sleep 5; attempt=$((attempt + 1)); done && if [ "$ready" -ne 1 ]; then echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell getprop init.svc.system_server || true; exit 1; fi && adb -s emulator-5554 logcat -c && if gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationLockCapacitorBridgeTest#persistenceFacadeUsesRegisteredNativeFlockForSaveLoadImportAndConflictResolution' :app:connectedDebugAndroidTest; then echo "MIGRATION_BACKUP_PERSISTENCE_INSTRUMENTATION=PASS"; else status=$?; echo "MIGRATION_BACKUP_PERSISTENCE_INSTRUMENTATION=FAIL exit=$status"; echo "=== ANDROID CRASH BUFFER ==="; adb -s emulator-5554 logcat -d -b crash -v threadtime || true; echo "=== ANDROID RUNTIME / TEST RUNNER LOG ==="; adb -s emulator-5554 logcat -d -v threadtime | grep -E 'AndroidRuntime|FATAL EXCEPTION|INSTRUMENTATION|Instrumentation|TestRunner|Process:|UnsatisfiedLinkError|SIG(SEGV|ABRT)|Fatal signal|am_crash' || true; echo "=== ANDROID SYSTEM SERVICE STATE AFTER FAILURE ==="; adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true; adb -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true; echo "=== FULL ANDROID LOGCAT (ALL BUFFERS, LAST 2500 LINES) ==="; adb -s emulator-5554 logcat -d -b all -v threadtime 2>&1 | tail -n 2500 || true; echo "=== INSTRUMENTATION XML REPORTS ==="; find app/build/outputs/androidTest-results -type f -name '*.xml' -print -exec sed -n '1,220p' {} \; 2>/dev/null || true; exit "$status"; fi

@@ -5906,3 +5906,37 @@
 - تم تحديث workflow العام ليختبر هذا الـSHA تحديداً. التشغيل الجديد [50676898775](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676898775) اصطف للتحقق على Windows وAndroid.
 - Run 50676344093 ما زال قيد تشغيل اختبار Android instrumentation على API35؛ نتيجة Android لهذا الالتزام القديم لم تظهر بعد. Windows في هذا التشغيل فشل في suite المصدر قبل الوصول إلى installer tests، بعد 187 نجاحاً و35 فشلاً. الإصلاحات اللاحقة موثقة في Section 360/361 وتنتظر إعادة التحقق في Run 50676898775.
 - لا تعتبر أي من هاتين النتيجتين دليلاً على جاهزية الإصدار. لا تعديل على feature/main أو manifest أو الإصدار 2.0.39 ولا نشر.
+
+## Section 362 — تحديد سبب إخفاقات Run 50676898775 وإصلاح تصدير Journal (20 ديسمبر 2026)
+
+### نتيجة التشغيل المثبتة
+- Run [50676898775](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676898775) اختبر المصدر الخاص 35fca175b32bf1c3bde7229920dcaa17e00f9721.
+- Windows: فشل 31 اختباراً من 222؛ تركزت غالبية الإخفاقات حول JOURNAL_REFRESH_UNAVAILABLE الصادر من transaction-coordinator.js، مع إخفاقات محدودة في fixtures لاختبارات Android snapshot.
+- Android: نجح assembleDebug وassembleDebugAndroidTest، لكن المحاكي لم يبدأ الاختبار؛ انتهت الخطوة برسالة Timeout waiting for emulator to boot وadb: device emulator-5554 not found. هذا عطل تهيئة محاكي وليس نتيجة فشل OwnerDataSharedLockTokenTest.
+- Run 50676344093 أقدم من إصلاحات journal والـfixtures، ولا يستخدم لتقييم المصدر الأحدث.
+
+### السبب الجذري المؤكد
+- lan-sync-v2-journal.js كان يحتوي الدالة refresh() فعلياً، لكن createJournalStore() لم يكن يصدّرها ضمن الكائن النهائي.
+- لذلك لم يستطع transaction-coordinator.js استدعاء journal.refresh()، رغم وجود الدالة الداخلية؛ ونتج JOURNAL_REFRESH_UNAVAILABLE في عمليات persistence التي تعيد تحميل الحالة تحت القفل.
+- هذا نقص تصدير API في المصدر، وليس مجرد توقع اختبار قديم. يجب كشف API إعادة التحميل الموجودة دون تغيير تنسيق journal أو آلية التشفير.
+
+### إصلاحات المصدر المحفوظة على فرع التحقق الخاص
+- commit 1213ca406b5b1fd0a1d968d0d700029e2e9da041: إضافة refresh إلى الواجهات المصدّرة من createJournalStore().
+- commit 0edc0c8899153a0927efefb4e709fec09d60f085: تحديث حالتي اختبار Android snapshot اللتين كانتا تستدعيان IO دون lock context، باستخدام helper الاختبار الموجود؛ لم يتم تخفيف شرط القفل في adapters.
+- HEAD المصدر الخاص المثبت للاختبار التالي: 0edc0c8899153a0927efefb4e709fec09d60f085.
+
+### تعديل بيئة Android CI
+- أظهرت السجلات أن runner كان Ubuntu 26.04 وأن ADB لم يرَ emulator device طوال مهلة الإقلاع.
+- تم تثبيت وظيفة Android على ubuntu-24.04 بدلاً من ubuntu-latest لتجنب الانتقال إلى صورة Ubuntu 26.04 أثناء اختبار المحاكي. هذا تعديل workflow فقط.
+- تم تحديث source pin في workflow العام إلى SHA 0edc0c8899153a0927efefb4e709fec09d60f085، ثم تثبيت Ubuntu 24.04 لوظيفة Android. التعديلات محصورة في فرع التحقق العام validation/daily-report-ledger-2026-12-11.
+
+### ما يجب فحصه في التشغيل التالي
+1. تأكيد أن Windows suite تتجاوز JOURNAL_REFRESH_UNAVAILABLE بعد تصدير journal.refresh()، ثم حصر أي إخفاقات متبقية.
+2. تأكيد أن Android API35 emulator يقلع على Ubuntu 24.04، ثم قراءة نتيجة OwnerDataSharedLockTokenTest الفعلية. نجاح APK build وحده لا يثبت نجاح instrumentation.
+3. إذا بقيت إخفاقات Windows، أصلح السبب المحدد فقط؛ لا تعد تشغيل اختبارات مستقلة ناجحة ولا تضعف lock-context/native-token checks.
+4. لا تدمج فرع التحقق الخاص إلى feature/main، ولا تشغّل build-and-publish.yml، ولا تغيّر 2.0.39 أو manifest أو versionCode، ولا تنشر APK/EXE قبل نجاح Android وWindows واعتماد المصدر.
+
+### قيود النشر
+- لم يتم إنتاج إصدار نهائي أو تحديث منشور من هذا التحقق.
+- الإصدار الحالي ما زال 2.0.39، وملفات التحديث لم تتغير.
+- workflow النشر العام خارج نطاق هذه الجولة؛ لا يُشغّل حتى اعتماد SHA المصدر النهائي وتحديث source pin الخاص به بصورة مستقلة.

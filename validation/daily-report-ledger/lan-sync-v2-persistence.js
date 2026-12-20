@@ -6,11 +6,27 @@
   var migrationAdapter = typeof module === 'object' && module.exports
     ? require('./daily-report-ledger-adapter')
     : (root && root.MukhbiriDailyReportLedgerAdapter);
-  var api = factory(coordinatorApi, migrationAdapter);
+  var sha256Api = typeof module === 'object' && module.exports
+    ? require('./lan-sync-sha256')
+    : (root && root.MukhbiriSha256);
+  var androidBackupAdapter = typeof module === 'object' && module.exports
+    ? require('./android-migration-backup-adapter-source')
+    : (root && root.MukhbiriAndroidMigrationBackupAdapter);
+  var migrationTransactionApi = typeof module === 'object' && module.exports
+    ? require('./daily-report-migration-transaction')
+    : (root && root.MukhbiriDailyReportMigrationTransaction);
+  var api = factory(coordinatorApi, migrationAdapter, sha256Api, androidBackupAdapter, migrationTransactionApi, root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.MukhbiriLanSyncV2Persistence = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (coordinatorApi, migrationAdapter) {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (coordinatorApi, migrationAdapter, sha256Api, androidBackupAdapter, migrationTransactionApi, root) {
   'use strict';
+
+  function createOperationId(sourceText) {
+    if (!sha256Api || typeof sha256Api.digest !== 'function' || typeof sourceText !== 'string') {
+      throw new Error('A SHA-256 implementation and exact source text are required for migration operation IDs.');
+    }
+    return sha256Api.digest('mukhbiri-daily-report-migration-operation-v1\\0' + sourceText).slice(0, 32);
+  }
 
   function createPersistence(options) {
     var opts = options || {};
@@ -19,6 +35,15 @@
     var lockProvider = opts.lockProvider;
     var lockContextTargets = Array.isArray(opts.lockContextTargets) ? opts.lockContextTargets.slice() : [];
     var activeLockContext = null;
+    var migrationBackup = opts.migrationBackup || null;
+    if (!migrationBackup && androidBackupAdapter
+        && typeof androidBackupAdapter.createAndroidMigrationBackupAdapter === 'function') {
+      var capacitorPlugins = root && root.Capacitor && root.Capacitor.Plugins;
+      var nativeBackupPlugin = capacitorPlugins && capacitorPlugins.MukhbiriMigrationBackup;
+      if (nativeBackupPlugin) {
+        migrationBackup = androidBackupAdapter.createAndroidMigrationBackupAdapter(nativeBackupPlugin);
+      }
+    }
     if (!journal || typeof journal.open !== 'function' || typeof journal.status !== 'function'
         || !snapshotStorage || typeof snapshotStorage.read !== 'function'
         || typeof snapshotStorage.writeAtomic !== 'function'
@@ -40,6 +65,19 @@
     var opening = null;
     var hasData = false;
     var tail = Promise.resolve();
+    var stagedMigration = null;
+    if (migrationBackup && lockProvider && migrationTransactionApi
+        && typeof migrationTransactionApi.createMigrationTransaction === 'function'
+        && migrationAdapter && typeof migrationAdapter.adaptLegacyDailyReportState === 'function') {
+      stagedMigration = migrationTransactionApi.createMigrationTransaction({
+        readSnapshot: function (lockContext) { return readMigrationSnapshot(lockContext); },
+        adaptLegacyState: migrationAdapter.adaptLegacyDailyReportState,
+        backup: migrationBackup,
+        lockProvider: lockProvider,
+        commitAtomic: function (input) { return commitMigration(input); },
+        createOperationId: opts.createMigrationOperationId || createOperationId
+      });
+    }
 
     function enqueue(task) {
       var result = tail.then(task);
@@ -160,34 +198,79 @@
       }); });
     }
 
+    async function readMigrationSnapshot(lockContext) {
+      var previous = activeLockContext;
+      if (lockContext) activeLockContext = lockContext;
+      var current = activeLockContext;
+      if (!current || typeof current.assertCurrent !== 'function') {
+        activeLockContext = previous;
+        var missing = new Error('A live shared lock is required to read the migration source snapshot.');
+        missing.code = 'MIGRATION_LOCK_REQUIRED';
+        throw missing;
+      }
+      try {
+        await current.assertCurrent();
+        if (typeof coordinator.refresh !== 'function') {
+          throw new Error('The transaction coordinator cannot refresh its durable state under the migration lock.');
+        }
+        opening = null;
+        await coordinator.refresh();
+        var text = await coordinator.load();
+        var snapshotStatus = coordinator.status();
+        if (typeof text !== 'string' || !Number.isSafeInteger(snapshotStatus.generation)) {
+          throw new Error('The authoritative migration snapshot generation is unavailable.');
+        }
+        await current.assertCurrent();
+        return { text: text, generation: snapshotStatus.generation };
+      } finally {
+        activeLockContext = previous;
+      }
+    }
+
+    async function commitMigration(input) {
+      var previous = activeLockContext;
+      if (input && input.lockContext) activeLockContext = input.lockContext;
+      var current = activeLockContext;
+      if (!current || typeof current.assertCurrent !== 'function') {
+        activeLockContext = previous;
+        var missing = new Error('A live shared lock is required for the migration commit.');
+        missing.code = 'MIGRATION_LOCK_REQUIRED';
+        throw missing;
+      }
+      try {
+        await current.assertCurrent();
+        var result = await coordinator.commitMigration(input);
+        if (result && result.status === 'COMMITTED') hasData = true;
+        return result;
+      } finally {
+        activeLockContext = previous;
+      }
+    }
+
+    function previewDailyReportLedgerMigration() {
+      if (!stagedMigration) {
+        return Promise.resolve({ ok: false, ready: false, readOnly: true, code: 'MIGRATION_TRANSACTION_UNAVAILABLE' });
+      }
+      return enqueue(function () {
+        return withExclusiveLock(async function () {
+          if (!await ensureReadyInternal()) return { ok: false, ready: false, readOnly: true, code: 'NO_STATE' };
+          return stagedMigration.preview();
+        });
+      });
+    }
+
+    function commitDailyReportLedgerMigration(preview, explicitlyConfirmed) {
+      if (!stagedMigration) {
+        return Promise.resolve({ ok: false, committed: false, code: 'MIGRATION_TRANSACTION_UNAVAILABLE' });
+      }
+      // Hold the persistence queue for the whole staged transaction. The migration
+      // transaction acquires the shared native lock itself and passes that same
+      // handle into source revalidation, backup verification, and atomic commit.
+      return enqueue(function () { return stagedMigration.commitPreview(preview, explicitlyConfirmed); });
+    }
+
     function migrateDailyReportLedger() {
-      return enqueue(function () { return withExclusiveLock(async function () {
-        if (!await ensureReadyInternal()) {
-          return { ok: false, code: 'NO_STATE', migrated: false };
-        }
-        var currentText = await coordinator.load();
-        var current = JSON.parse(currentText);
-        if (Object.prototype.hasOwnProperty.call(current, 'dailyReportLedger')) {
-          return { ok: true, code: 'ALREADY_MIGRATED', migrated: false, ledger: current.dailyReportLedger };
-        }
-        if (!migrationAdapter || typeof migrationAdapter.adaptLegacyDailyReportState !== 'function') {
-          return { ok: false, code: 'MIGRATION_ADAPTER_UNAVAILABLE', migrated: false };
-        }
-        var adapted = migrationAdapter.adaptLegacyDailyReportState(current);
-        if (!adapted || adapted.ok !== true) {
-          return Object.assign({ migrated: false }, adapted || { ok: false, code: 'MIGRATION_REJECTED' });
-        }
-        var next = Object.assign({}, current, { dailyReportLedger: adapted.state });
-        var saved = await coordinator.save(JSON.stringify(next));
-        hasData = true;
-        return {
-          ok: true,
-          code: 'DAILY_REPORT_LEDGER_MIGRATED',
-          migrated: true,
-          generation: saved.generation,
-          ledger: adapted.state
-        };
-      }); });
+      return Promise.resolve({ ok: false, code: 'STAGED_MIGRATION_REQUIRED', migrated: false });
     }
 
     function resolveConflict(change) {
@@ -223,7 +306,11 @@
       return Object.assign({ hasData: hasData, opening: !!opening }, coordinator.status());
     }
 
-    return Object.freeze({ load: load, save: save, exportEnvelope: exportEnvelope, importEnvelope: importEnvelope, migrateDailyReportLedger: migrateDailyReportLedger, resolveConflict: resolveConflict, resolveConflicts: resolveConflicts, status: status, ensureReady: ensureReady });
+    return Object.freeze({ load: load, save: save, exportEnvelope: exportEnvelope, importEnvelope: importEnvelope,
+      previewDailyReportLedgerMigration: previewDailyReportLedgerMigration,
+      commitDailyReportLedgerMigration: commitDailyReportLedgerMigration,
+      migrateDailyReportLedger: migrateDailyReportLedger, resolveConflict: resolveConflict,
+      resolveConflicts: resolveConflicts, status: status, ensureReady: ensureReady });
   }
 
   return Object.freeze({ createPersistence: createPersistence });

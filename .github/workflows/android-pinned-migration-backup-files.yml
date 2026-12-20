@@ -106,7 +106,7 @@ jobs:
           SNAPSHOT="$(git hash-object source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot)"
           CANDIDATE="$(git hash-object app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java)"
           test "$SNAPSHOT" = "e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-          test "$CANDIDATE" = "3da7897033ee99d4ad20eb01a9a4bc9c04e29d53"
+          test "$CANDIDATE" = "6fa38027d2c2914b8434eb1c6a8e72ca483cc031"
           ! grep -Fq 'backupDirectory()' app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java
           ! grep -Fq 'readStoredFile(' app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java
           ! grep -Fq 'containsBackupFiles(File dir)' app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java

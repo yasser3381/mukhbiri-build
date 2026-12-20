@@ -5747,3 +5747,41 @@
 - لم يُعد أي اختبار ناجح سابق، ولم يُنشأ تشغيل Actions جديد.
 - لم تُعدّل ملفات التطبيق أو workflow الإصدار أو manifest أو الإصدار.
 - أُضيف هذا القسم لتثبيت اكتشاف مسار الإصدار القديم ومنع بناء مصدر غير مقصود في الجولة التالية.
+
+
+## Section 358 — العثور على مرشح الربط المشترك في فرع التحقق الخاص (20 ديسمبر 2026)
+
+### تصحيح مهم لنتيجة Section 356/357
+- بعد توسيع الفحص إلى فرع المصدر الخاص `validation/android-source-shared-lock-2026-12-20`، تبيّن أن تنفيذ الربط المشترك موجود بالفعل في هذا الفرع المعزول، وليس في فرع feature الذي فُحص في الأقسام السابقة.
+- HEAD الفرع المعزول هو `54601741b080ae78f9349a29a667084ac688546f`. مقارنةً بفرع feature عند `129713ae5638253dcf30e40c42143ea9ca599120`، يحتوي الفرع المعزول 28 commit إضافياً و3 commits خلفية؛ لذلك لا يُعامل كأنه دمج نهائي أو فرع متزامن مع feature.
+- التغييرات الـ28 تشمل: ربط OwnerData ببوابة token من MigrationBackup، تمرير lockContext عبر Android bridge وjournal/snapshot adapters وpersistence، ربط migration بالـsource snapshot lock، إضافة generation لOwnerSession، واختبارات عقدية وتكاملية وموجهة للـAndroid.
+- الملفات المحورية التي تغيرت على فرع التحقق الخاص:
+  - `MukhbiriOwnerDataPlugin.java` — كل نقاط دخول OwnerData تتحقق من shared lock token.
+  - `MukhbiriMigrationBackupPlugin.java` — سجل tokens مشترك static ومقيد بجيل جلسة المالك، وواجهة `assertActiveLockToken`.
+  - `android-bridge.js` — تمرير token نفسه إلى status/write/read/exists، وتمرير lock context إلى adapters.
+  - `lan-sync-v2-android-storage.js` و`lan-sync-v2-android-snapshot-storage.js` — رفض IO دون lock context.
+  - `lan-sync-v2-persistence.js` و`daily-report-migration-transaction.js` — استخدام القفل نفسه لعمليات persistence ومرحلة الترحيل.
+  - `post-sync.js` و`OwnerDataSharedLockTokenTest.java` — إدراج اختبار Instrumentation الجديد في عملية staging.
+- هذا يصحح الاستنتاج السابق بأن التنفيذ غير موجود إطلاقاً: التنفيذ موجود كمرشح مصدر معزول في الفرع الخاص، لكن لم يثبت بعد نجاح تشغيل CI فعلي له. كما أنه لم يُنقل إلى فرع feature ولا إلى مسار الإصدار العام.
+
+### تغطية الاختبارات المضافة
+- `android-ownerdata-shared-lock-contract.test.cjs` يراجع عقد token registry وOwnerData وAndroid bridge وadapters وpersistence.
+- `lan-sync-v2-persistence-migration-integration.test.cjs` يضيف اختبار تكامل persistence مع staged migration تحت lock provider.
+- `OwnerDataSharedLockTokenTest.java` يضيف اختبارات generation/session invalidation ورفض token مجهول.
+- هذه التغطية واعدة، لكنها لا تعادل بعد نتيجة تشغيل Android instrumentation ناجحاً على هذا HEAD.
+
+### CI والإجراء الحالي
+- Run 1368 [50660808989](https://github.com/yasser3381/mukhbiri/actions/runs/50660808989) كان على HEAD `54601741`، لكن وظيفة Android فشلت بعد 7 ثوانٍ دون أي steps أو runner_name؛ ووظيفة Windows كانت skipped. لا يوجد دليل أن build أو tests بدأت.
+- بعد اكتشاف أن هذا الفرع يحتوي تنفيذ الربط المطلوب، أُعيد تشغيل **وظيفة Android الفاشلة وحدها**، لا الوظائف الناجحة ولا Windows. المحاولة الثانية أصبحت `queued` وقت تحديث هذا القسم. الرابط نفسه: https://github.com/yasser3381/mukhbiri/actions/runs/50660808989
+- لا تسجل نتيجة نجاح أو فشل مصدرية حتى تظهر steps فعلية ونتيجة Gradle/AndroidJUnitRunner. لا تكرر Run 26 أو اختبارات المرشح العام الناجحة.
+
+### نقطة الاستئناف
+1. راقب محاولة Android الثانية في Run 1368. إذا بدأت steps، افحص نتيجة assembleDebug ثم Android instrumentation ونتائج الاختبارات؛ وإذا فشلت قبل تخصيص runner، وثّقها كعائق بنية تحتية لا كفشل مصدر.
+2. إذا نجحت، لا تنقل التغييرات مباشرة إلى feature أو main؛ راجع commits الـ28 وتعارضها مع الـ3 commits الخلفية، ثم نفّذ مقارنة/دمجاً واعياً إلى فرع feature مع الحفاظ على آخر التغييرات.
+3. بعد تثبيت HEAD متزامن، شغّل فقط الاختبارات التي لم تُثبت بعد على ذلك HEAD، ثم حدّث source snapshots في المستودع العام ومسار الإصدار ليشير إلى commit معتمد محدد.
+4. لا تغيّر الإصدار 2.0.39 أو manifest ولا تنشر APK/EXE قبل اكتمال البناء النهائي للمنصتين ومراجعة مخرجاته.
+
+### ما تم في هذه الجولة
+- لم تُعد أي suite ناجحة.
+- أُعيدت وظيفة Android الفاشلة التي لم تبدأ خطواتها، وحدها، بهدف الحصول على تنفيذ فعلي للمرشح؛ المحاولة الثانية ما زالت queued وقت التوثيق.
+- لم تُعدّل ملفات التطبيق أو فرع feature أو main أو manifest أو workflow الإصدار.

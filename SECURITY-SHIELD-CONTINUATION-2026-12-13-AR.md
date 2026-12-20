@@ -5785,3 +5785,16 @@
 - لم تُعد أي suite ناجحة.
 - أُعيدت وظيفة Android الفاشلة التي لم تبدأ خطواتها، وحدها، بهدف الحصول على تنفيذ فعلي للمرشح؛ المحاولة الثانية ما زالت queued وقت التوثيق.
 - لم تُعدّل ملفات التطبيق أو فرع feature أو main أو manifest أو workflow الإصدار.
+
+
+## Section 359 — نقل تحقق مرشح القفل المشترك إلى runners المستودع العام (20 ديسمبر 2026)
+
+- محاولة إعادة تشغيل Android الخاصة Run 1368 انتهت مرة أخرى بالفشل بعد نحو 8 ثوانٍ، مع `runner_name` فارغ و`steps=[]`. لا يوجد تنفيذ build أو test يمكن تقييمه، لذلك لا تُصنف النتيجة كفشل مصدر.
+- لتجاوز اعتماد التحقق على runner المستودع الخاص، أُضيف workflow معزول في المستودع العام:
+  `.github/workflows/android-source-shared-lock-candidate.yml`
+- الـworkflow يثبت checkout على commit المصدر الخاص المحدد `54601741b080ae78f9349a29a667084ac688546f`، ويعمل دون نشر أو رفع artifacts:
+  - Windows: تثبيت Node، تشغيل مجموعة اختبارات المصدر الكاملة `npm test`، ثم اختبارات تطبيق Windows.
+  - Android: إعداد Java 17 وAndroid API35، تجهيز Capacitor plugins عبر `post-sync.js`، بناء Debug APK وinstrumentation APK، ثم تشغيل اختبار `OwnerDataSharedLockTokenTest` على محاكي API35.
+- بدأ التشغيل العام Run [50676344093](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676344093) على commit workflow `5dafae7df8da79b82a0310a755544cc93b05e4c2`.
+- عند كتابة هذا القسم: Windows job حصل على runner ونجح checkout للمصدر الخاص، وكان في خطوة إعداد Node؛ Android job ما زال queued. لا توجد نتيجة نهائية حتى الآن.
+- هذا workflow تحقق فقط؛ لا يغير إصدار التطبيق ولا manifest ولا ينشر APK/EXE. لا تعِد أي suite سابقة ناجحة على نفس commit.

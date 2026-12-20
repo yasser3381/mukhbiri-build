@@ -84,5 +84,4 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1200
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
-            gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.PinnedMigrationBackupFilesTest' :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.PinnedMigrationBackupFilesTest' :app:connectedDebugAndroidTest

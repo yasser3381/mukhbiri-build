@@ -84,22 +84,4 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1200
           script: |
-            set -eu
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
-            PACKAGE_MANAGER_READY=0
-            for attempt in $(seq 1 60); do
-              if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then
-                PACKAGE_MANAGER_READY=1
-                echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"
-                break
-              fi
-              echo "Waiting for Android package manager service (attempt $attempt/60)"
-              sleep 5
-            done
-            if [ "$PACKAGE_MANAGER_READY" -ne 1 ]; then
-              echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"
-              adb -s emulator-5554 shell getprop sys.boot_completed || true
-              adb -s emulator-5554 shell getprop init.svc.system_server || true
-              exit 1
-            fi
-            gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.PinnedMigrationBackupFilesTest' :app:connectedDebugAndroidTest
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && ready=0 && attempt=1 && while [ "$attempt" -le 60 ]; do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then ready=1; echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"; break; fi; echo "Waiting for Android package manager service (attempt $attempt/60)"; sleep 5; attempt=$((attempt + 1)); done && if [ "$ready" -ne 1 ]; then echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell getprop init.svc.system_server || true; exit 1; fi && gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.PinnedMigrationBackupFilesTest' :app:connectedDebugAndroidTest

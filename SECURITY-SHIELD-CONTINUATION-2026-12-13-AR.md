@@ -5988,3 +5988,40 @@
 2. تحقق أن Android Emulator يبدأ بعد تفعيل ANDROID_I_WANT_MY_TCG، ثم سجّل نتيجة OwnerDataSharedLockTokenTest نفسها.
 3. إذا ظهر فشل جديد، حلل السجل المحدد فقط وعدّل السبب الجذري على فرع validation الخاص.
 4. لا تدمج إلى feature/main، ولا تشغّل build-and-publish.yml، ولا تغيّر 2.0.39 أو manifest أو versionCode، ولا تنشر APK/EXE حتى نجاح Android وWindows على المصدر نفسه واعتماد المستخدم.
+
+
+## Section 365 — إصلاح تحميل موفّر القفل المشترك وتدقيق Run 50685805607 (20 ديسمبر 2026)
+
+### النتيجة النهائية للتشغيل السابق
+- Run [50685805607](https://github.com/yasser3381/mukhbiri-build/actions/runs/50685805607) اختبر source SHA `b440b18fa9f4ceef1b3e298e3bd35c8becb4165f` وانتهى بالفشل.
+- Windows root suite: 222/222 نجاح.
+- Windows application suite: 539/549 نجاح، و10 إخفاقات.
+- Android: نجح تجهيز SDK وprepare-www وCapacitor sync وassembleDebug وassembleDebugAndroidTest. المحاكي أقلع بعد نحو 560 ثانية، لكن AndroidJUnitRunner أعلن `Starting 0 tests` ثم `Instrumentation run failed due to Process crashed`. لا توجد نتيجة اختبار OwnerDataSharedLockTokenTest؛ البناء وحده لا يثبت نجاح الاختبار.
+
+### تصنيف إخفاقات Windows العشرة
+- ثمانية إخفاقات bridge.test.js: الاختبارات 60 و61 و68 و69 و72 و73 و87 و98 كانت تفشل لأن WebView لا يملك موفّر `MukhbiriAndroidMigrationLockProvider`. فحص `prepare-www.js` أثبت أن الملف كان يُنسخ إلى www لكنه لم يكن يُحمّل في index.html قبل `android-bridge.js`. هذا خلل فعلي في bootstrap Android، وليس مجرد fixture.
+- الاختبار 232 في `desktop-windows/owner-ipc-security.test.js`: ملف `desktop-windows/extras-ui.js` لم يكن متزامناً مع المصدر المشترك `extras-ui.js`. سكربتا start/build يزامنان الأصول، لكن workflow التحقق كان يشغّل npm test مباشرة دون خطوة المزامنة.
+- الاختبار 356 في `post-sync-security.test.js`: توقعات قديمة تبحث عن `OsConstants.O_CREAT|O_EXCL` و`Os.link` في Java. التنفيذ الفعلي الحالي نقل النشر الحصري إلى JNI عبر `openat(O_CREAT|O_EXCL|O_NOFOLLOW)` و`renameat2(RENAME_NOREPLACE)` مع fsync وقراءة راجعة descriptor-relative. جرى تحديث الاختبار ليتحقق من مسار Java/JNI الفعلي بدلاً من API قديم؛ لم يتم تخفيف ضمانات النشر.
+
+### إصلاحات المصدر على الفرع الخاص
+على `validation/android-source-shared-lock-2026-12-20`:
+- `673bbd1018fa147312955867e39c43d2d401beaf`: تحميل `lan-sync-v2-android-migration-lock-provider.js` في prepare-www قبل android-bridge.
+- `f52993e55d034ad1adc0eef415df62d46363fc13`: تحديث bridge.test.js ليحمّل موفّر القفل الحقيقي، ويوفر mock native plugin يفرض صلاحية lock token بدلاً من تجاوزها.
+- `a9c96c730c05b305b5f416e5657e276af9c3c673`: تحديث اختبار النشر الحصري للتحقق من JNI publisher الحالي في `android-native/renameat2_parity.c`.
+- source SHA المثبت في التحقق الجديد: `a9c96c730c05b305b5f416e5657e276af9c3c673`.
+
+### تحسينات workflow العام
+- workflow الآن يشغّل `node sync-ui-assets.js` بعد npm ci وقبل Windows application tests.
+- تم تحويل صورة المحاكي من `google_apis` إلى `default` لتقليل مكونات الصورة غير اللازمة لاختبارات OwnerData/Keystore.
+- أضيفت diagnostics عند فشل instrumentation: logcat مفلتر ورسائل `dumpsys activity exit-info` لحزمتَي التطبيق والاختبار، حتى لا يتكرر فشل Process crashed بلا سجل تشخيصي.
+- commit workflow العام: `e84e16e05a2915bc0cdea0590c24d50a4b2161c7`.
+
+### التحقق الحالي
+- Run [50688138176](https://github.com/yasser3381/mukhbiri-build/actions/runs/50688138176) بدأ على source SHA `a9c96c730c05b305b5f416e5657e276af9c3c673`.
+- عند آخر فحص: Windows وAndroid jobs بدأتا؛ Windows في إعداد Node، وAndroid في تثبيت Android SDK. لا توجد نتائج اختبارات جديدة حتى الآن.
+
+### نقطة الاستئناف
+1. تابع Run 50688138176 فقط، ولا تعِد Run 50685805607 أو أي اختبار ناجح على source SHA نفسه.
+2. تحقق أن root suite وWindows application suite يمران بعد تحميل provider ومزامنة extras-ui؛ افحص أي إخفاقات جديدة بالاسم والـstack فقط.
+3. في Android، انتظر build ثم emulator API35؛ إذا انهار instrumentation، استخرج logcat وexit-info من الخطوة التشخيصية قبل تغيير الإعدادات.
+4. لا تدمج فرع التحقق إلى feature/main، ولا تشغّل build-and-publish.yml، ولا تغيّر 2.0.39 أو manifest أو versionCode أو تنشر APK/EXE قبل نجاح Android وWindows على المصدر نفسه واعتماد المستخدم.

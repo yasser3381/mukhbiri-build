@@ -5600,7 +5600,7 @@
 - اكتُشف أن workflow الحالي كان يشغّل بدلاً منه `MigrationBackupSourceParityTest#pinnedDirectoryHelperDetectsBundleBeforeKeyCreation`؛ وهذا لا يطابق هدف Run3 الأصلي الخاص باختبار استبدال مجلد backup.
 - صُحح selector فقط في workflow المعزول، دون تغيير Java أو C أو مصدر التطبيق، في commit [469b0a22f4971f27cdf44df8acdd78df8d855d9b](https://github.com/yasser3381/mukhbiri-build/commit/469b0a22f4971f27cdf44df8acdd78df8d855d9b)، ليشغّل:
   `PinnedMigrationBackupFilesTest#fenceAndBackupReadbackUsePinnedDirectoryAndRejectPathReplacement`.
-- ظهر التشغيل المرتبط بالـcommit مباشرة بعد التحقق اللاحق: Run 26 [50673086168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50673086168). عند آخر فحص كان job `pinned-backup-descriptor` قيد التنفيذ؛ checkout وstaging وKVM وJava وGradle اكتملت بنجاح، وكان تثبيت Capacitor جارياً. لم يصل بعد إلى compile أو instrumentation، لذلك لا توجد نتيجة اختبار حتى الآن.
+- ظهر التشغيل المرتبط بالـcommit مباشرة بعد التحقق اللاحق: Run 26 [50673086168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50673086168). عند آخر فحص لاحق اكتمل checkout وstaging وKVM وJava وGradle وتثبيت Capacitor وSDK/NDK وفحص بصمات المرشح وإعداد Maven mirror بنجاح. أصبح `Compile isolated Android candidate` قيد التنفيذ، ولم يبدأ instrumentation بعد؛ لذلك لا توجد نتيجة اختبار حتى الآن.
 
 ### Run 50640062287
 - [Run 50640062287](https://github.com/yasser3381/mukhbiri-build/actions/runs/50640062287) توقف في source-parity قبل Gradle لأن `android-bridge.js` غير موجود في المسار المرحلي.

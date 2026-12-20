@@ -1,12 +1,7 @@
 name: Android app-private hard-link capability diagnostic
 
+# Manual-only: this capability probe is independent of routine candidate test-file edits.
 on:
-  push:
-    branches:
-      - validation/daily-report-ledger-2026-12-11
-    paths:
-      - ".github/workflows/android-hardlink-capability-diagnostic.yml"
-      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
   workflow_dispatch:
 
 permissions:

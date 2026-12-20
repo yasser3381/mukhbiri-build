@@ -5482,3 +5482,33 @@
 - لا تعِد Run325 الناجح أو اختبارات القفل والـbridge الناجحة على SHA نفسه.
 
 **نقطة الاستئناف:** مراجعة تنفيذ Capacitor الأصلي `MukhbiriOwnerData` و`MukhbiriMigrationBackup` لتحديد primitive القفل الحقيقي ومسارات filesystem المستخدمة، ثم صياغة عقد lock-context واحد يمرر عبر OwnerData والجسر وsnapshot/journal دون قفل متداخل. لا يبدأ تعديل المصدر الإنتاجي قبل إكمال هذه المقارنة.
+
+
+## Section 347 — تدقيق تنفيذ Android الأصلي: القفل والـOwnerData وعمليات الملفات (20 ديسمبر 2026)
+
+### الملفات الأصلية المؤكدة في رأس الفرع
+- `MukhbiriMigrationBackupPlugin.java` blob `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3`.
+- `MukhbiriOwnerDataPlugin.java` blob `bc94304146e2804f6b74431a914ce3cd1b5bcea3`.
+- `MukhbiriOwnerSession.java` blob `ee2fc26f20be36db3e8ae9cc9d2514ed741c2fb2`.
+- `NoReplacePublicationProbe.java` و`android-native/renameat2_parity.c`، حيث توجد عمليات native محددة للنشر والقراءة descriptor-relative.
+
+### نتائج التدقيق التفصيلي
+1. **قفل الترحيل الحالي ليس native flock.** الإضافة الأصلية تفتح `daily-report-migration.lock` عبر `RandomAccessFile` وتستخدم Java `FileChannel.tryLock()`. الرمز موجود في `migrationLocks` map محلية داخل instance الإضافة. `requireMigrationLock` يتحقق من token و`FileLock.isValid()` وفتح القناة، لكنه لا يقارن هوية FD بهوية المسار ولا يربط القفل بهوية directory descriptor أو OwnerSession generation.
+2. **OwnerData مستقل عن قفل الترحيل.** `MukhbiriOwnerDataPlugin` لا يستقبل `lockToken` ولا يستدعي `requireMigrationLock`. عملياته `status/writeEncrypted/existsEncrypted/readEncrypted` تعتمد على `File` و`AtomicFile` ومسارات نصية، مع فحص symlink قبل بعض العمليات؛ لا يوجد descriptor-relative root مثبت مشترك ولا generation fencing.
+3. **جلسة المالك process-local فقط.** `MukhbiriOwnerSession` تحفظ `expiresAtElapsed` ونافذة الخمول static داخل العملية؛ `touch()` يمدد المهلة، و`lock()` يصفرها. لا يوجد generation counter أو ربط بالقفل يمنع طلباً قديماً بعد إغلاق/إعادة فتح الجلسة.
+4. **جسر Android لا ينقل lock context إلى OwnerData.** دوال OwnerData في `android-bridge.js` تستدعي plugin مباشرة، بينما قفل الترحيل يمر عبر `MukhbiriMigrationBackup` فقط. هذا يثبت أن الفجوة ليست مجرد نقص اختبار wrapper؛ إنها غائبة في عقد المصدر الحالي.
+5. **هناك descriptor-relative جزئي في backup publisher، وليس في كامل مسار المعاملة.** `NoReplacePublicationProbe` و`renameat2_parity.c` يفتحان directory FD ويستخدمان `openat` و`renameat2(RENAME_NOREPLACE)` و`fsync` و`unlinkat` و`readFileAt` لكتابة النسخة الاحتياطية والتحقق من بايتاتها. لكن `writeExclusiveDurable` يعيد `File target`، وبعدها `write()` يستدعي `readStoredFile(target)` عبر `FileInputStream(File)`؛ كما أن `read()` يقرأ النسخة عبر `FileInputStream` بعد فحوصات path-based. وقفل الملف وfence عبر `AtomicFile` ما زالا path-based. لذلك لا يصح وصف مسار النسخ الاحتياطي بأكمله بأنه descriptor-relative.
+6. **لا يوجد native flock في مصدر التطبيق الذي تمت مراجعته.** ملف C الموجود هو `renameat2_parity.c` للنشر والقراءة descriptor-relative، وليس implementation لقفل flock. native flock الموجود في validation harness مرشح اختبار منفصل، وليس ما يستعمله التطبيق الفعلي.
+
+### القرار الهندسي
+- لا نضيف token إلى OwnerData وحده قبل إصلاح primitive؛ فذلك يضيف فحص إذن دون أن يجعل عمليات الملفات مرتبطة بالدليل المثبت، ولا يحل سباق تبديل المسار.
+- لا نضيف `flock` بجانب `FileLock`. القرار المطلوب هو استبدال عقد القفل الحالي بعقد native واحد يملك directory FD مثبتاً، ويصدر opaque token مربوطاً بهوية الدليل والـgeneration، مع وظائف descriptor-relative لكل عمليات lock/fence/backup والـOwnerData ذات الصلة. البديل المقبول نظرياً هو إثبات آلية Java واحدة تحقق الشروط نفسها دون رجوع إلى path strings، لكن لا يوجد هذا الإثبات في المصدر الحالي.
+- يجب أن يكون هناك سياق معاملة واحد ينتقل من bridge إلى transaction إلى backup adapter وsnapshot/journal وOwnerData. داخل المعاملة يُعاد استخدام السياق نفسه ولا يعاد الاستحواذ على القفل؛ والعمليات الاعتيادية خارج المعاملة تستخدم نفس سلطة القفل بعقد shared/exclusive واضح.
+- يجب أن يفشل أي طلب قديم عند اختلاف token أو generation أو directory identity، دون تغيير البيانات. ويجب اختبار التنافس بين عملية مستقلة، واستبدال مجلد backup، واستبدال lock file، وانتهاء OwnerSession/إعادة فتحها، وفشل كل خطوة قبل/بعد النشر.
+
+### الحالة التنفيذية
+- هذا تدقيق قراءة فقط؛ لم تتغير ملفات Java أو JS أو C في التطبيق الخاص.
+- لا تعديل على `main`، ولا فتح `integrationEnabled`، ولا بناء APK/installer أو نشر.
+- Run325 يظل مرجع نجاح الاختبارات المنفذة فيه؛ لا يعاد تشغيله على SHA نفسه. التشغيل المستقل Run1 فشل بسبب عدم ظهور `emulator-5554` وانتهاء مهلة إقلاع API24، لكنه لا يلغي نجاح خطوتي FileLock API24/API35 في Run325.
+
+**نقطة الاستئناف:** تحويل هذا القرار إلى تصميم API native واحد محدد (open/lock/assert/reserve-fence/read/write/replace/release/close) مع descriptor ownership وgeneration semantics، ثم بناء PoC في المستودع العام فقط قبل أي تعديل على المصدر الخاص. يجب أن يغطي PoC OwnerData أيضاً، لا lock/backup فقط.

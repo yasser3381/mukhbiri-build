@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: a9c96c730c05b305b5f416e5657e276af9c3c673
+          ref: eb138c5d0a1d7ce1d33b850d5477541eb16c9f94
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: a9c96c730c05b305b5f416e5657e276af9c3c673
+          ref: eb138c5d0a1d7ce1d33b850d5477541eb16c9f94
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -85,6 +85,8 @@ jobs:
           set -euo pipefail
           npx --yes --package=@capacitor/cli@6.1.2 cap add android
           npx --yes --package=@capacitor/cli@6.1.2 cap sync android
+          test -f android/app/src/androidTest/java/dz/mukhbiri/app/OwnerDataSharedLockTokenTest.java
+          grep -q 'androidx.test.runner.AndroidJUnitRunner' android/app/build.gradle
       - name: Build Android debug APK and instrumentation APK
         working-directory: source/android
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
@@ -98,16 +100,19 @@ jobs:
           disable-animations: true
           working-directory: source/android
           script: |
-            set +e
-            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
-            test_status=$?
-            if [ "$test_status" -ne 0 ]; then
-              echo "=== Filtered Android crash diagnostics ==="
-              adb logcat -d -v threadtime -t 5000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app' | tail -n 250 || true
+            if ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest; then
+              exit 0
+            else
+              test_status=$?
+              echo "=== Android instrumentation failure diagnostics ==="
+              adb devices -l || true
+              adb shell pm list instrumentation || true
+              adb shell pm path dz.mukhbiri.app.test || true
+              adb logcat -d -v threadtime -t 10000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app|TestRunner' | tail -n 400 || true
               echo "=== App process exit information ==="
               adb shell dumpsys activity exit-info dz.mukhbiri.app || true
               adb shell dumpsys activity exit-info dz.mukhbiri.app.test || true
+              exit "$test_status"
             fi
-            exit "$test_status"
         env:
           ANDROID_I_WANT_MY_TCG: "yes"

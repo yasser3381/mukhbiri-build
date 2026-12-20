@@ -5868,3 +5868,31 @@
 - فُحصت خطوات Run 50676344093 وسجلات فشل Windows، ولم تُعد أي اختبارات.
 - تأكد انتقال Android من مرحلة البناء إلى instrumentation، وتأكد فشل Windows regression suite بنتيجة 187/222.
 - رُصد commit 51dccdab اللاحق في فرع المصدر؛ لم يتم تعديل ملفات التطبيق أو workflow الإصدار أو manifest في هذه الجولة.
+
+
+## Section 360 — معالجة أول فشل فعلي في تكامل القفل المشترك (20 ديسمبر 2026)
+
+### نتيجة أول تشغيل على runner عام
+- Run [50676344093](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676344093) سحب المصدر الخاص بنجاح وبدأ Windows وAndroid فعلياً.
+- Android على commit المصدر `54601741`: اكتملت تهيئة SDK وNode/Java وCapacitor وpost-sync، واكتمل `assembleDebug assembleDebugAndroidTest` بنجاح؛ اختبار OwnerData shared-lock على API35 كان قيد التنفيذ عند آخر فحص. لا تُعلن نتيجة instrumentation قبل اكتمالها.
+- Windows شغّل `npm test`: 222 اختباراً، 187 نجاحاً و35 فشلاً. لم يصل إلى اختبار Windows المنفصل لأن suite الجذر توقفت عند الفشل.
+
+### السبب الجذري الذي ظهر
+- مجموعة كبيرة من الإخفاقات ليست من runner: `lan-sync-v2-persistence.js` تستدعي `coordinator.refresh()` و`coordinator.refreshJournal()` بعد أخذ القفل، لكن `lan-sync-v2-transaction-coordinator.js` لم يكن يصدّر هاتين الواجهتين، كما أن journal لم يكن يملك API لإعادة تحميل الحالة من التخزين تحت القفل.
+- ظهرت كذلك fixtures قديمة تنشئ persistence أو Android journal/snapshot adapters دون lockProvider/lockContext، رغم أن العقد الجديد يتطلب ذلك صراحة.
+- بقيت اختبارات lock-provider تتوقع تسلسل استدعاءات ورسالة خطأ من العقد القديم، واختبار post-sync استخدم matcher غير صحيح لاسم ملف Java المولد.
+
+### إصلاحات محفوظة على فرع التحقق الخاص
+على `validation/android-source-shared-lock-2026-12-20`:
+- `851736a6d7b389bcebce3740081b58a6486e9708` — إضافة `journal.refresh()` لإعادة تحميل سجل العمليات بعد حيازة القفل.
+- `51dccdab5616dcceea023ce55e688c7c766ea812` — إضافة `coordinator.refresh()` و`coordinator.refreshJournal()` وتصفير الحالة المخبأة قبل إعادة التحميل.
+- `15d4b7d80256be3eedbb0995fd9c1d0b7f336257` — تحديث platform-storage fixtures لتزويد lockProvider وlock contexts.
+- `fb58325d584790facf0059f12b53e4f90a59a5b3` — تزويد state-adapter fixture بقفل اختبار.
+- `8b3facde3fcb2767e300c9b2267284852e530663` — تصحيح matchers لملفات instrumentation المولدة.
+- `e9b974d4f5047cd73b0ed9980f1e4cf8c068ed19` — مواءمة توقعات اختبار Android lock provider مع العقد الحالي.
+- HEAD المصدر الحالي عند توثيق هذا القسم: `e9b974d4f5047cd73b0ed9980f1e4cf8c068ed19`.
+
+### التحقق التالي
+- عُدّل workflow العام ليشير إلى HEAD المصدر الجديد `e9b974d4` بدلاً من `54601741`.
+- التشغيل الجديد [50676776840](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676776840) بدأ/اصطف للتحقق من الإصلاحات على Windows وAndroid. لم تظهر نتيجته النهائية بعد.
+- لا تعِد Run 26 أو أي suite سابقة ناجحة. لا تنقل الإصلاحات إلى feature/main ولا تغيّر الإصدار أو manifest أو تنشر حتى نجاح التشغيل الجديد ومراجعة أي إخفاقات متبقية.

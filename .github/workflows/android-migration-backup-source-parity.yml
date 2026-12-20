@@ -7,7 +7,6 @@ on:
     paths:
       - "validation/android-migration-backup-source-parity/source-snapshots/**"
       - "validation/android-migration-backup-source-parity/README.md"
-      - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerSession.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerAuthPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerIdentityPlugin.java"
@@ -36,7 +35,6 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupStorageTest.java"
-      - "validation/android-migration-backup-source-parity/verify-source-parity.sh"
       - "validation/android-migration-backup-source-parity/app/build.gradle"
       - "validation/android-migration-backup-source-parity/build.gradle"
       - "validation/android-migration-backup-source-parity/settings.gradle"

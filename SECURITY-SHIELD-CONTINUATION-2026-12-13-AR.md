@@ -5638,3 +5638,23 @@
 - لا تغييرات على Java/C في هذه الجولة بعد نجاح الاختبار.
 - لا تغيير على المصدر الخاص أو `main` أو manifests؛ لا تفعيل `integrationEnabled`، ولا APK/installer أو نشر. الإصدار المنشور يبقى `2.0.39`.
 - **نقطة الاستئناف:** نفّذ reference audit شاملاً للدالة legacy ومساعداتها قبل تقرير حذفها، ثم راجع تهيئة root/parent-path race على نحو منفصل. بعد ذلك راجع ربط OwnerData وMigrationBackup بعقد القفل الواحد على المصدر الفعلي، دون تكرار suites التي أثبتت نجاحها.
+
+
+## Section 353 — مقارنة مرشح API35 بالمصدر الخاص وتحديد حدّ النقل (20 ديسمبر 2026)
+
+### المصدر الخاص ليس مطابقاً للمرشح الناجح
+- تمت مراجعة `MukhbiriMigrationBackupPlugin.java` على فرع المصدر الخاص `feature/daily-report-backup-gate-contract-2026-12-13`، وكذلك على فرع التحقق الخاص `validation/android-source-shared-lock-2026-12-20`.
+- بصمة ملف المصدر على فرع feature هي `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3`، وعلى فرع validation الخاص هي `177c518855855e1a88f90c4f5afc9de996b732df`. الملف ما زال يعتمد `RandomAccessFile/FileChannel/FileLock` و`LOCK_FILE`، كما أن `reserveFence/status` يستخدمان مسارات `File` و`AtomicFile`، وعمليات النسخ تقرأ/تكتب عبر مسارات الملفات.
+- المرشح العام الناجح في harness هو ملف مختلف ببصمة `6fa38027d2c2914b8434eb1c6a8e72ca483cc031`، ويستخدم `DirectoryFlockLockCandidate` و`PinnedMigrationBackupFiles` مع parent/child directory descriptors وgeneration checks. نجاح Run26 لا يعني أن هذه التغييرات وصلت إلى التطبيق الخاص.
+- لذلك لا يصح وصف المشروع بأنه جاهز للنشر أو أن قفل Android الإنتاجي أصبح موحداً؛ ما زالت هناك فجوة نقل ومطابقة بين المرشح والمصدر الخاص. لا تنقل الملف كاملاً آلياً؛ يلزم diff واعٍ يراجع التبعيات والتسجيل والـOwnerData والجسر والاختبارات.
+
+### تشغيل المصدر الخاص Run1368
+- Run 1368 [50660808989](https://github.com/yasser3381/mukhbiri/actions/runs/50660808989) مرتبط بالالتزام `54601741b080ae78f9349a29a667084ac688546f`، وانتهى `failure`.
+- وظيفة Android انتهت بالفشل، ووظيفة Windows كانت skipped. لم ترجع GitHub خطوات للوظيفة، كما أن تنزيل سجلها أعاد BlobNotFound؛ لذلك لا يوجد دليل كافٍ لتحديد سبب الفشل أو القول إنه runner allocation أو compile أو test. لا تعِد التشغيل ولا تخمّن السبب.
+- الالتزام `54601741` نفسه يصلح escaping الخاص بالـcanonical JSON digest في ملف Native plugin، ولا يثبت دمج عقد القفل descriptor-relative.
+
+### الخطوة التالية الآمنة
+- أبقِ المرشح العام الناجح كما هو، ولا تكرر Run26.
+- أنجز reference audit في فرع التحقق العام للدوال legacy غير المستعملة قبل إزالتها، ثم راجع root acquisition وparent-path assumptions كعمل مستقل.
+- جهّز مقارنة ملفية دقيقة بين المرشح العام والمصدر الخاص، مع تتبع تسجيل Capacitor وOwnerData وAndroid bridge وJS transaction؛ لا تنقل تغييرات ولا تفتح gate.
+- لا تعديل على `main` أو manifests أو مستودع التحديثات؛ لا APK/EXE ولا نشر. الإصدار المستقر يبقى `2.0.39`.

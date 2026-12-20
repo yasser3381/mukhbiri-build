@@ -14,7 +14,7 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-expected_candidate_plugin="8d311f118c964ba70c524258b6251e03d4b37c76"
+expected_candidate_plugin="3da7897033ee99d4ad20eb01a9a4bc9c04e29d53"
 expected_session="07c4208d3ff5eb767c9bd3856d6a9dc597f6753a"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
@@ -39,6 +39,15 @@ if [[ "$actual_plugin" != "$expected_plugin" ]]; then
 fi
 if [[ "$actual_app_plugin" != "$expected_candidate_plugin" ]]; then
   echo "Compiled Android plugin differs from the pinned shared-lock integration candidate: $actual_app_plugin" >&2
+  exit 1
+fi
+
+if grep -Fq 'backupDirectory()' "$app_plugin" \
+  || grep -Fq 'readStoredFile(' "$app_plugin" \
+  || grep -Fq 'containsBackupFiles(File dir)' "$app_plugin" \
+  || grep -Fq 'FileInputStream' "$app_plugin" \
+  || grep -Fq '.listFiles()' "$app_plugin"; then
+  echo "Legacy path-based migration backup access remains in the live plugin candidate." >&2
   exit 1
 fi
 owner_data_candidate="app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerDataLockCandidatePlugin.java"

@@ -6079,3 +6079,45 @@
 2. تابع Run 50688335872 بعد انتقاله من pending. المطلوب نجاح root npm test بعد المزامنة، ثم نجاح `desktop-windows npm ci` و`desktop-windows npm test`.
 3. إذا نجح Android في Run 50688138176، لا تكرر تقييمه على source SHA نفسه لمجرد أن Run 50688335872 يشغّل job Android مرة أخرى بسبب بنية workflow؛ سجّل التكرار على أنه تشغيل تابع مفروض من workflow، ولا تنشئ تشغيلًا إضافياً.
 4. لا تبدأ دمج المصدر أو build-and-publish أو تحديث manifest والإصدار حتى اكتمال تحقق Android وWindows على المصدر نفسه ومراجعة الفروقات واعتماد المستخدم.
+
+
+
+## Section 369 — نتائج Run 50688335872 وتشخيص فشل Windows/Android (20 ديسمبر 2026)
+
+### Windows
+- Run [50688335872](https://github.com/yasser3381/mukhbiri-build/actions/runs/50688335872) اختبر source SHA `a9c96c730c05b305b5f416e5657e276af9c3c673` بعد تصحيح ترتيب المزامنة في workflow.
+- تجاوز الاختبار 233 الخاص بمزامنة واجهة المصادقة، ما يؤكد أن وضع `sync-ui-assets.js` قبل root npm test عالج ذلك العائق.
+- بقي فشل واحد في الاختبار 167 `platform snapshot adapters are loaded after the coordinator and packaged on their target` داخل `lan-sync-v2-platform-storage.test.cjs`.
+- السبب المحدد من assertion: نسخة Windows لم تتضمن `lan-sync-v2-snapshot-storage.js` بعد منسّق المعاملات. خطوة مزامنة الأصول نسخت `index.html` العام فوق Windows، فاستبدلت محمّل Windows بمحمّل Android وأزالت أيضاً محمّلات Windows الخاصة `data-recovery-core.js` و`desktop-identity.js`. لا يُنسب هذا إلى فشل منطق القفل أو التخزين؛ إنه خلل مزامنة متعدد المنصات.
+- لأن root npm test فشل، لم تصل الوظيفة إلى اختبارات حزمة Windows المستقلة.
+
+### Android
+- في Run 50688138176، انتهت مرحلة المحاكي عند أخطاء ADB/device offline وBroken pipe قبل تشغيل Gradle instrumentation فعلياً.
+- في Run 50688335872، نجح إنشاء APKs وبدأ `connectedDebugAndroidTest`، لكن AndroidJUnitRunner أبلغ `Starting 0 tests` ثم `Instrumentation run failed due to Process crashed`. لا توجد نتيجة ناجحة للاختبارين داخل `OwnerDataSharedLockTokenTest`.
+- لم يظهر في سجل الوظيفة خرج فعلي من logcat أو `dumpsys activity exit-info` رغم وجود أوامر تشخيص في script؛ لذلك لا يمكن الجزم هل الانهيار في التطبيق أو test runner أو عملية المحاكي. لا نعتبر هذا فشل assertion في Java ولا نجاحاً للاختبار.
+
+## Section 370 — إصلاح مزامنة محمّلات Windows وتجهيز تشخيص Android (20 ديسمبر 2026)
+
+### إصلاح المصدر الخاص
+على `validation/android-source-shared-lock-2026-12-20`:
+- commit `bf79d7ddb5b2cbc34a90f7878a18b6b78f0dcdc2`: عدّل `desktop-windows/sync-ui-assets.js` ليحوّل نسخة HTML المشتركة إلى محمّلات Windows الخاصة بعد النسخ:
+  - استبدال Android snapshot adapter بـ `lan-sync-v2-snapshot-storage.js`.
+  - إزالة محمّلات Android migration backup/lock من HTML الخاص بـWindows.
+  - إعادة محمّل `data-recovery-core.js` و`desktop-identity.js` اللذين كانا في صفحة Windows قبل النسخ.
+  - إضافة فحص صريح لترتيب coordinator ثم Windows snapshot adapter، ووجود المحمّلات الخاصة بـWindows.
+- commit `eb138c5d0a1d7ce1d33b850d5477541eb16c9f94`: وسّع `lan-sync-v2-platform-storage.test.cjs` ليتحقق من بقاء محمّلات Windows الخاصة وغياب محمّلات Android من صفحة Windows.
+- source SHA المثبت في workflow العام الآن هو `eb138c5d0a1d7ce1d33b850d5477541eb16c9f94`.
+
+### تحسين تشخيص Android في workflow العام
+- commit `ae623c5b952e394a5c781fb05377a3c9e8350160` في المستودع العام:
+  - حدّث source pin في وظيفتي Windows وAndroid إلى source SHA الجديد.
+  - أضاف فحص وجود ملف `OwnerDataSharedLockTokenTest.java` المولّد بعد Capacitor sync وفحص إعداد AndroidJUnitRunner قبل البناء.
+  - غيّر غلاف أمر instrumentation إلى شرط `if/else` حتى لا يمنع `errexit` أوامر التشخيص بعد فشل Gradle.
+  - أضاف جمع حالة ADB، وقائمة instrumentation، ومسار test APK، وlogcat وexit-info.
+- التشغيل الناتج [50691443087](https://github.com/yasser3381/mukhbiri-build/actions/runs/50691443087) في حالة `queued` عند تسجيل هذه المذكرة. لا تنشئ تشغيلًا آخر؛ تابع هذا التشغيل فقط.
+
+### نقطة الاستئناف
+1. تابع Run 50691443087. في Windows يجب أن ينجح root npm test بعد التحويل المنصّي، ثم تصل الوظيفة إلى `desktop-windows npm ci` و`desktop-windows npm test`.
+2. في Android تحقق أولاً من فحص ملف test source وrunner، ثم راجع خرج instrumentation والـdiagnostics. إذا ظهر `Starting 0 tests` مجدداً، استخرج سبب crash من logcat/exit-info قبل تعديل Java أو الاختبارات.
+3. لا تعتبر بناء APK نجاحاً لاختبار instrumentation. ولا تكرر اختباراً ناجحاً على SHA نفسه.
+4. لا merge إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر 2.0.39 أو manifest أو versionCode أو تنشر حتى اكتمال تحقق Android وWindows على المصدر نفسه ومراجعة الفروقات واعتماد المستخدم.

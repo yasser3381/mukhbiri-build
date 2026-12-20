@@ -60,8 +60,8 @@ function createMigrationTransaction(options) {
     throw new TypeError('Snapshot, migration, backup, lock, and atomic commit adapters are required.');
   }
 
-  async function readValidSnapshot() {
-    const snapshot = await readSnapshot();
+  async function readValidSnapshot(lockContext) {
+    const snapshot = await readSnapshot(lockContext);
     if (!snapshot || typeof snapshot.text !== 'string'
         || !Number.isSafeInteger(snapshot.generation) || snapshot.generation < 0) {
       fail('MIGRATION_SNAPSHOT_INVALID', 'The authoritative snapshot and generation are unavailable.');
@@ -144,7 +144,7 @@ function createMigrationTransaction(options) {
     let committed = false;
     try {
       await lock.assertCurrent();
-      const beforeBackup = await readValidSnapshot();
+      const beforeBackup = await readValidSnapshot(lock);
       if (beforeBackup.generation !== proposal.sourceGeneration || beforeBackup.digest !== proposal.sourceSha256
           || beforeBackup.text !== proposal.sourceText) {
         return { ok: false, code: 'STALE_PREVIEW', committed: false };
@@ -169,7 +169,7 @@ function createMigrationTransaction(options) {
       }
 
       await lock.assertCurrent();
-      const afterBackup = await readValidSnapshot();
+      const afterBackup = await readValidSnapshot(lock);
       if (afterBackup.generation !== proposal.sourceGeneration || afterBackup.digest !== proposal.sourceSha256
           || afterBackup.text !== proposal.sourceText) {
         return { ok: false, code: 'STALE_PREVIEW_AFTER_BACKUP', committed: false, backupVerified: true };

@@ -5952,3 +5952,39 @@
 1. افحص Run 50679542035 حتى تظهر وظائفه؛ عند بدء كل وظيفة راجع logs، وعند النهاية حلل الفشل الفعلي فقط.
 2. إذا ظل pending بلا jobs، افحص قيود Actions/runner allocation في المستودع العام والحساب بدلاً من إعادة التشغيل على SHA نفسه.
 3. بعد Windows success وAndroid instrumentation success فقط، راجع تكامل فرع المصدر المرشح مع feature branch، ثم جهّز build-only workflow لمخرجات Android وWindows؛ لا تنشر قبل اعتماد المستخدم.
+
+## Section 364 — تحليل Run 50679542035 وإصلاح fixture ومحاكي API35 (20 ديسمبر 2026)
+
+### النتيجة الفعلية على المصدر 0edc0c8
+- Run [50679542035](https://github.com/yasser3381/mukhbiri-build/actions/runs/50679542035) انتهى بالفشل بعد تخصيص Windows وAndroid runners؛ لم يعد pending.
+- Windows: اكتمل root suite بنتيجة 218/222، وفشلت أربعة اختبارات داخل lan-sync-v2-platform-storage.test.cjs (169 و170 و171 و173). لم يبدأ اختبار desktop-windows المستقل بسبب فشل root suite.
+- Android: نجح prepare-www وCapacitor sync وassembleDebug وassembleDebugAndroidTest. لم يبدأ OwnerDataSharedLockTokenTest؛ فشل تشغيل المحاكي قبل الاختبار.
+  
+### السبب الجذري في Windows
+- الاختبارات الأربعة فشلت برمز OWNER_DATA_LOCK_REQUIRED من lan-sync-v2-android-snapshot-storage.js.
+- createPersistence يمرر active lock context إلى adapters، لكن test-transaction-lock-provider.cjs كان يعيد handle يحتوي assertCurrent وclose فقط، ولا يعرّف getNativeToken().
+- عقد Android journal/snapshot adapters يشترط assertCurrent وgetNativeToken معاً؛ إذن هذا نقص في test lock fixture وليس مبرراً لتخفيف شرط native token في الإنتاج.
+- تم إصلاح fixture على الفرع الخاص validation/android-source-shared-lock-2026-12-20 بإضافة getNativeToken() يعيد token اختباري ثابت.
+- commit المصدر الجديد: b440b18fa9f4ceef1b3e298e3bd35c8becb4165f.
+
+### السبب الجذري في Android CI
+- المحاكي Android Emulator 37.3.10 رفض الإقلاع على hosted Linux VM عند تمرير -accel off، برسالة: Software CPU emulation (-accel off) is not supported، وطلب صراحة ANDROID_I_WANT_MY_TCG=yes.
+- فشل ADB في رؤية emulator-5554 هو نتيجة مباشرة لخروج عملية المحاكي، وليس فشل اختبار instrumentation أو native bridge.
+- تم تحديث workflow العام لتمرير ANDROID_I_WANT_MY_TCG=yes في env الخاص بخطوة android-emulator-runner، مع إبقاء Ubuntu 24.04 وAPI35.
+- تم تحديث source pin في الوظيفتين إلى b440b18fa9f4ceef1b3e298e3bd35c8becb4165f.
+
+### تشغيل وسيط غير صالح وتصحيحه
+- Run [50685775535](https://github.com/yasser3381/mukhbiri-build/actions/runs/50685775535) على commit 9cb0f1ab988e8c891ecd181f28c40648ac5bfccf انتهى مباشرة بالفشل ولم تظهر له وظائف. عند مراجعة ملف workflow تبين أن env أُدرج أولاً داخل with بدلاً من أن يكون شقيقاً لها في تعريف step.
+- تم تصحيح موضع env في commit العام 6d82a5f7de46e16ba0204aef42ece1637bc3b756. لا تستخدم Run 50685775535 كدليل على فشل كود Android أو Windows؛ لم تنفذ فيه الاختبارات.
+
+### التحقق الجاري
+- commit workflow العام الحالي: 6d82a5f7de46e16ba0204aef42ece1637bc3b756.
+- Run [50685805607](https://github.com/yasser3381/mukhbiri-build/actions/runs/50685805607) بدأ على source SHA b440b18fa9f4ceef1b3e298e3bd35c8becb4165f.
+- عند آخر فحص: وظيفتا Windows وAndroid بدأتا. Android كان في تثبيت SDK packages، وWindows في checkout exact private candidate؛ لم تظهر نتائج اختبارات جديدة بعد.
+- لا تعِد Run 50679542035 أو 50685775535. لا تنشئ تشغيلًا إضافياً قبل قراءة نتيجة Run 50685805607.
+
+### نقطة الاستئناف
+1. تابع Run 50685805607 ووظائفه فقط. تحقق أن Windows root suite تتجاوز إخفاقات OWNER_DATA_LOCK_REQUIRED ثم تصل إلى desktop-windows npm ci/npm test.
+2. تحقق أن Android Emulator يبدأ بعد تفعيل ANDROID_I_WANT_MY_TCG، ثم سجّل نتيجة OwnerDataSharedLockTokenTest نفسها.
+3. إذا ظهر فشل جديد، حلل السجل المحدد فقط وعدّل السبب الجذري على فرع validation الخاص.
+4. لا تدمج إلى feature/main، ولا تشغّل build-and-publish.yml، ولا تغيّر 2.0.39 أو manifest أو versionCode، ولا تنشر APK/EXE حتى نجاح Android وWindows على المصدر نفسه واعتماد المستخدم.

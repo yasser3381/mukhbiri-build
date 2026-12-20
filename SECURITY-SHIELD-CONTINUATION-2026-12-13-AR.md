@@ -5994,8 +5994,7 @@
 
 ### النتيجة النهائية للتشغيل السابق
 - Run [50685805607](https://github.com/yasser3381/mukhbiri-build/actions/runs/50685805607) اختبر source SHA `b440b18fa9f4ceef1b3e298e3bd35c8becb4165f` وانتهى بالفشل.
-- Windows root suite: 222/222 نجاح.
-- Windows application suite: 539/549 نجاح، و10 إخفاقات.
+- Windows root npm test: نجحت دفعات فرعية بنتائج 222/222 و118/118 و39/39، لكن الدفعة الأخيرة ذات 549 اختباراً انتهت 539/549 مع 10 إخفاقات؛ لذلك فشل أمر npm test الكلي ولم يبدأ اختبار حزمة Windows المستقل.
 - Android: نجح تجهيز SDK وprepare-www وCapacitor sync وassembleDebug وassembleDebugAndroidTest. المحاكي أقلع بعد نحو 560 ثانية، لكن AndroidJUnitRunner أعلن `Starting 0 tests` ثم `Instrumentation run failed due to Process crashed`. لا توجد نتيجة اختبار OwnerDataSharedLockTokenTest؛ البناء وحده لا يثبت نجاح الاختبار.
 
 ### تصنيف إخفاقات Windows العشرة

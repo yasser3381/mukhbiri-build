@@ -5704,3 +5704,13 @@
 - راجع HEAD الخاص الجديد `129713ae` لاستخراج MainActivity/Capacitor registration، JS bridge/adapters، وOwnerData initialization، ثم قارنها بنظائر المرشح العام.
 - أكمل reference audit من شجرة الملفات باستخدام دفعات أصغر، مع إثبات كل استدعاء قبل حذف أي legacy helper.
 - لا تنقل تغييرات الآن، ولا تشغّل اختبارات ناجحة سابقة على نفس SHA. لا تعديل على main أو manifests أو الإصدار 2.0.39، ولا APK/EXE أو نشر أو migration حقيقي.
+
+
+## Section 356 — تتبع Android bridge وحقن سياق القفل (20 ديسمبر 2026)
+
+- على HEAD الخاص `129713ae5638253dcf30e40c42143ea9ca599120`، ملف `android-bridge.js` blob `aec8e0b7b97e1f5d2ec2f8cdd40663ad5797d111` يعرّف `ownerDataStatus/Write/Read/Exists` ويستدعي `OwnerData.*` دون `lockToken` أو lock context. في المقابل، `migrationBackupWrite/Read` تستخدم `withMigrationBackupLock` وتحقن native token في طلبات MigrationBackup.
+- `ensureLanSyncPersistence` ينشئ journal وsnapshot adapters من دوال OwnerData ذاتها، ثم يمرر `migrationLockProvider` إلى `createPersistence`. وجود provider في خيارات persistence لا يثبت أن كل عمليات OwnerData تمرر سياق القفل إلى native plugin؛ واجهة bridge الحالية لا تفعل ذلك في دوال OwnerData المذكورة.
+- `post-sync.js` ينشئ MainActivity ويسجل `MukhbiriOwnerDataPlugin` و`MukhbiriMigrationBackupPlugin` منفصلين. لا يوجد تسجيل `MukhbiriOwnerDataLockCandidatePlugin` في المصدر الخاص، كما أن شجرة المصدر الخاصة لا تحتوي ملف MainActivity أصلياً؛ التسجيل يتم توليده عبر post-sync.
+- `daily-report-migration-transaction.js` يمرر `lockContext` إلى backup adapter وcommitAtomic، ويتحقق من snapshot/generation قبل النسخ وبعده. لكن هذا العقد يبقى عند حدود adapters؛ لا يحل وحده فجوة OwnerData native plugin/bridge.
+- النتيجة: صار لدينا دليل متعدد الطبقات على أن عقد shared-lock الذي ينجح في المرشح العام غير موصول بعد إلى مسارات OwnerData في المصدر الخاص. هذا ليس سبباً لتغيير ملفات المصدر الآن؛ يجب أولاً تصميم وتوصيل API واحد يمرر native lock token/context بشكل آمن إلى OwnerData، وتحديث التسجيل وpost-sync والاختبارات معاً.
+- لم يتم تعديل JS أو Java أو إعادة أي اختبار في هذه الجولة. لا نقل للمرشح، ولا فتح للبوابة، ولا تغيير إصدار أو نشر.

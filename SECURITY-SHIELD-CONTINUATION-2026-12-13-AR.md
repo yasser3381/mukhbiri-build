@@ -6055,3 +6055,27 @@
 2. بعد انتهائه، تابع Run 50688335872. يجب أن ينجح root npm test بعد مزامنة UI ثم يصل إلى npm ci واختبارات Windows المنفصلة.
 3. لا تعتمد Android حتى ينجح `OwnerDataSharedLockTokenTest` نفسه، وليس build فقط.
 4. لا merge إلى feature/main ولا build-and-publish ولا تغيير version/manifest أو نشر.
+
+
+
+## Section 368 — نتيجة Windows الجزئية وتصحيح مزامنة الأصول (20 ديسمبر 2026)
+
+### Run 50688138176 — النتيجة المثبتة
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50688138176
+- Workflow commit: `e84e16e05a2915bc0cdea0590c24d50a4b2161c7`، والمصدر الخاص المثبت: `a9c96c730c05b305b5f416e5657e276af9c3c673`.
+- Windows job `156408885071` انتهت بالفشل في root `npm test`: 550 اختباراً، 549 نجاحاً، وإخفاق واحد هو الاختبار 233: `Windows packaged auth UI is synchronized from the canonical shared auth UI` في `desktop-windows/owner-ipc-security.test.js`.
+- سجل الفشل يثبت أن محتوى `desktop-windows/auth-ui.js` لا يطابق المصدر المشترك `auth-ui.js`. خطوة مزامنة الواجهات لم تعمل في هذا التشغيل لأنها كانت تأتي بعد root npm test الذي فشل؛ وبذلك لم تصل الوظيفة إلى تثبيت واعتماديات واختبارات تطبيق Windows المنفصلة. هذه النتيجة لا تثبت وجود عطل في منطق المصادقة؛ إنها تثبت أن ترتيب workflow منع مزامنة الملف قبل فحص التطابق.
+- Android job `156408885304`: نجحت إعدادات SDK وNode/Java وprepare-www وCapacitor sync وبناء Debug APK وAndroid test APK. عند آخر تحقق كانت خطوة `Run focused OwnerData shared-lock instrumentation on API 35` لا تزال `in_progress`; لا توجد بعد نتيجة موثقة للاختبار الفعلي.
+
+### التصحيح والتحقق التالي
+- فُحص workflow العام بعد التعديل، وتأكد أن `node sync-ui-assets.js` أصبح قبل root `npm test`، ثم تأتي بعده خطوات `npm ci` واختبارات Windows المستقلة.
+- commit التصحيح: `adc5aafa9bc5aeefce4cf11eed2b9c49a0a6a7af`.
+- Run [50688335872](https://github.com/yasser3381/mukhbiri-build/actions/runs/50688335872) يستخدم هذا commit، وحالته عند آخر تحقق `pending` بلا jobs؛ ينتظر انتهاء التشغيل السابق بسبب concurrency.
+- لم ننشئ تشغيلًا ثالثًا. لا حاجة لإعادة اختبار Windows على commit `e84e16e`؛ التشغيل التالي هو الذي يتحقق من ترتيب المزامنة المصحح.
+- لم يتغير المصدر الخاص، ولم يحدث merge أو تغيير في main أو manifest أو versionCode أو نشر.
+
+### نقطة الاستئناف
+1. أعد فحص Run 50688138176 حتى تنتهي Android instrumentation. إذا فشل، استخرج سجل الوظيفة بعد انتهائها وخصوصاً logcat وexit-info اللذين أضيفا للتشخيص؛ لا تستنتج السبب من رسالة عامة.
+2. تابع Run 50688335872 بعد انتقاله من pending. المطلوب نجاح root npm test بعد المزامنة، ثم نجاح `desktop-windows npm ci` و`desktop-windows npm test`.
+3. إذا نجح Android في Run 50688138176، لا تكرر تقييمه على source SHA نفسه لمجرد أن Run 50688335872 يشغّل job Android مرة أخرى بسبب بنية workflow؛ سجّل التكرار على أنه تشغيل تابع مفروض من workflow، ولا تنشئ تشغيلًا إضافياً.
+4. لا تبدأ دمج المصدر أو build-and-publish أو تحديث manifest والإصدار حتى اكتمال تحقق Android وWindows على المصدر نفسه ومراجعة الفروقات واعتماد المستخدم.

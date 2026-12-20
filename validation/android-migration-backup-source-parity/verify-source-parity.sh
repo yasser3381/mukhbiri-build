@@ -14,7 +14,7 @@ actual_auth="$(git hash-object "$auth")"
 actual_identity="$(git hash-object "$identity")"
 
 expected_plugin="e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
-expected_candidate_plugin="ad621923bf2335301f194f1dc99d380ec47630d9"
+expected_candidate_plugin="8d311f118c964ba70c524258b6251e03d4b37c76"
 expected_session="07c4208d3ff5eb767c9bd3856d6a9dc597f6753a"
 expected_auth="092720ef7e44dd749178d6ebbaca44baa543e04b"
 expected_identity="27925c7b3c842d0369f3c8c3d3c18f256baf67c5"
@@ -45,9 +45,9 @@ owner_data_candidate="app/src/main/java/dz/mukhbiri/app/MukhbiriOwnerDataLockCan
 directory_lock="app/src/main/java/dz/mukhbiri/app/DirectoryFlockLockCandidate.java"
 activity="app/src/main/java/dz/mukhbiri/app/MigrationLockBridgeTestActivity.java"
 if grep -Fq 'java.nio.file.Files.isSymbolicLink' "$app_plugin" \
-  || ! grep -Fq 'isSymbolicLink(dir)' "$app_plugin" \
-  || ! grep -Fq 'isSymbolicLink(fenceFile)' "$app_plugin"; then
-  echo "Android fencing uses an API-incompatible or missing symbolic-link check." >&2
+  || ! grep -Fq 'PinnedMigrationBackupFiles.replaceAtomically(lock, FENCE_FILE' "$app_plugin" \
+  || ! grep -Fq 'PinnedMigrationBackupFiles.read(lock, FENCE_FILE' "$app_plugin"; then
+  echo "Android migration fencing is not using the pinned directory descriptor." >&2
   exit 1
 fi
 

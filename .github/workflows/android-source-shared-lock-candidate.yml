@@ -92,7 +92,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          env:
-            ANDROID_I_WANT_MY_TCG: "yes"
           working-directory: source/android
           script: ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"

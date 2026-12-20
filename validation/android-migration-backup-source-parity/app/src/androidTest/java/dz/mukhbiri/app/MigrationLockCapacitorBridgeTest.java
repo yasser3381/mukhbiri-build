@@ -712,7 +712,7 @@ public final class MigrationLockCapacitorBridgeTest {
                 "  const initialState=Object.assign({},emptyState,{",
                 "   settings:{year:'2027/2026',academicPeriod:{academicYear:'2027/2026',startDate:'2026-07-01',endDate:'2027-06-30'}},",
                 "   reference:{teachers:[]},",
-                "   dailyReports:[{id:'migration-activity-a',date:'2026-12-10',no:'2027/2026-057',title:'first'},{id:'migration-activity-b',date:'2026-12-10',no:'2027/2026-057',title:'second'}],",
+                "   dailyReports:[{id:'migration-activity-a',date:'2026-12-10',no:'2027/2026-057',title:'تقرير \"أ\"\\\\مراجعة\\n'},{id:'migration-activity-b',date:'2026-12-10',no:'2027/2026-057',title:'second'}],",
                 "   dailyReportNumbers:{'2026-12-10':'2027/2026-057'},",
                 "   dailyReportSequences:{'2027/2026':58,'2028/2027':1},",
                 "   dailyReportReservationLedgerVersion:1,",

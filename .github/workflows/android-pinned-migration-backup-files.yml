@@ -6,6 +6,7 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - ".github/workflows/android-pinned-migration-backup-files.yml"
+      - "validation/android-migration-backup-source-parity/app/src/main/assets/public/index.html"
       - "validation/daily-report-ledger/lan-sync-v2-persistence.js"
       - "validation/daily-report-ledger/lan-sync-v2-persistence.test.cjs"
       - "validation/daily-report-ledger/lan-sync-v2-persistence-migration-integration.test.cjs"

@@ -405,24 +405,84 @@ public class MukhbiriMigrationBackupPlugin extends Plugin {
             if (!(state.opt("settings") instanceof JSONObject) || !(state.opt("reference") instanceof JSONObject)) {
                 throw new IllegalArgumentException("invalid application state schema");
             }
-            JSONObject unsigned = new JSONObject();
-            unsigned.put("app", "mukhbiri");
-            unsigned.put("format", FORMAT);
-            unsigned.put("version", VERSION);
-            unsigned.put("operationId", operationId);
-            unsigned.put("createdAt", createdAt);
-            unsigned.put("sourceEncoding", "utf-8");
-            unsigned.put("sourceBytes", source.length);
-            unsigned.put("sourceSha256", sourceSha);
-            unsigned.put("sourceText", sourceText);
-            String expectedEnvelopeSha = hex(sha256(unsigned.toString().getBytes(StandardCharsets.UTF_8)));
-            if (!expectedEnvelopeSha.equals(value.optString("envelopeSha256"))) {
-                throw new IllegalArgumentException("invalid migration envelope digest");
+            String expectedEnvelopeSha = canonicalEnvelopeDigest(operationId, createdAt, source.length, sourceSha, sourceText);
+            String actualEnvelopeSha = value.optString("envelopeSha256");
+            if (!expectedEnvelopeSha.equals(actualEnvelopeSha)) {
+                throw new IllegalArgumentException("invalid migration envelope digest expected=" + expectedEnvelopeSha + " actual=" + actualEnvelopeSha);
             }
         } finally {
             Arrays.fill(source, (byte) 0);
         }
         return value;
+    }
+
+    private static String canonicalEnvelopeDigest(String operationId, String createdAt, int sourceBytes, String sourceSha, String sourceText) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        updateCanonicalAscii(digest, "{\"app\":\"mukhbiri\",\"format\":");
+        updateCanonicalJsonString(digest, FORMAT);
+        updateCanonicalAscii(digest, ",\"version\":" + VERSION + ",\"operationId\":");
+        updateCanonicalJsonString(digest, operationId);
+        updateCanonicalAscii(digest, ",\"createdAt\":");
+        updateCanonicalJsonString(digest, createdAt);
+        updateCanonicalAscii(digest, ",\"sourceEncoding\":\"utf-8\",\"sourceBytes\":" + sourceBytes + ",\"sourceSha256\":");
+        updateCanonicalJsonString(digest, sourceSha);
+        updateCanonicalAscii(digest, ",\"sourceText\":");
+        updateCanonicalJsonString(digest, sourceText);
+        updateCanonicalAscii(digest, "}");
+        return hex(digest.digest());
+    }
+
+    private static void updateCanonicalAscii(MessageDigest digest, String value) {
+        digest.update(value.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    // Mirrors ECMAScript JSON.stringify string escaping without allocating a second
+    // copy of the full source snapshot; this keeps the digest stable across runtimes.
+    private static void updateCanonicalJsonString(MessageDigest digest, String value) throws Exception {
+        digest.update((byte) '"');
+        StringBuilder chunk = new StringBuilder(4096);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"': chunk.append("\\\""); break;
+                case '\\': chunk.append("\\\\"); break;
+                case '\b': chunk.append("\\b"); break;
+                case '\f': chunk.append("\\f"); break;
+                case '\n': chunk.append("\\n"); break;
+                case '\r': chunk.append("\\r"); break;
+                case '\t': chunk.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        appendCanonicalUnicodeEscape(chunk, c);
+                    } else if (Character.isHighSurrogate(c)) {
+                        if (i + 1 < value.length() && Character.isLowSurrogate(value.charAt(i + 1))) {
+                            chunk.append(c).append(value.charAt(++i));
+                        } else {
+                            appendCanonicalUnicodeEscape(chunk, c);
+                        }
+                    } else if (Character.isLowSurrogate(c)) {
+                        appendCanonicalUnicodeEscape(chunk, c);
+                    } else {
+                        chunk.append(c);
+                    }
+                    break;
+            }
+            if (chunk.length() >= 4096) {
+                digest.update(chunk.toString().getBytes(StandardCharsets.UTF_8));
+                chunk.setLength(0);
+            }
+        }
+        if (chunk.length() > 0) digest.update(chunk.toString().getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '"');
+    }
+
+    private static void appendCanonicalUnicodeEscape(StringBuilder out, char value) {
+        final String hexDigits = "0123456789abcdef";
+        out.append("\\u");
+        out.append(hexDigits.charAt((value >> 12) & 0x0f));
+        out.append(hexDigits.charAt((value >> 8) & 0x0f));
+        out.append(hexDigits.charAt((value >> 4) & 0x0f));
+        out.append(hexDigits.charAt(value & 0x0f));
     }
 
     private static byte[] encodeStored(String operationId, byte[] iv, byte[] ciphertext) throws Exception {

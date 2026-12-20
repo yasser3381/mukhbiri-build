@@ -51,6 +51,7 @@ on:
       - "!validation/daily-report-ledger/daily-report-migration-transaction.js"
       - "!validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationLockCapacitorBridgeTest.java"
       - "!validation/android-migration-backup-source-parity/app/src/main/assets/public/index.html"
+      - "!validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
 
 permissions:
   contents: read

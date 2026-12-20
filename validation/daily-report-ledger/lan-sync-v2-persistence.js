@@ -10,7 +10,7 @@
     ? require('./lan-sync-sha256')
     : (root && root.MukhbiriSha256);
   var androidBackupAdapter = typeof module === 'object' && module.exports
-    ? require('./android-migration-backup-adapter-source')
+    ? require('./lan-sync-v2-android-migration-backup-adapter-source')
     : (root && root.MukhbiriAndroidMigrationBackupAdapter);
   var migrationTransactionApi = typeof module === 'object' && module.exports
     ? require('./daily-report-migration-transaction')

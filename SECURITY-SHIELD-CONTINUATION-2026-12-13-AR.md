@@ -5564,3 +5564,10 @@
 - لا نقل إلى المصدر الخاص، لا APK/installer، لا نشر. الإصدار المستقر لا يزال 2.0.39.
 
 **نقطة الاستئناف:** تابع Run 1 أولاً. عند نجاحه، نفّذ تدقيقاً نهائياً للمسارات القديمة غير المستخدمة وملكية flock/FD، ثم أضف فقط ما يلزم من اختبار جديد. إذا فشل، أصلح السبب المحدد وأعد تشغيل الـworkflow المعزول فقط.
+
+
+### تصحيح متابعة CI بعد Section 349
+- انتهى Run 1 المعزول [50562088618](https://github.com/yasser3381/mukhbiri-build/actions/runs/50562088618) بفشل إعداد workflow فقط: كان يستدعي verify-source-parity.sh الذي يعتمد على android-bridge.js مرحلي غير موجود في المسار المعزول. لم يبدأ التجميع أو الاختبار.
+- عُدّل workflow في commit f4493963a4432ca04ac0f77e2c65226c164e5c13 ليقتصر فحصه على hash لقطة Java الخاصة وhash المرشح وفحص استعمال fence للـFD المثبت.
+- Run 2 [50562215205](https://github.com/yasser3381/mukhbiri-build/actions/runs/50562215205) تجاوز تثبيت SDK/NDK، وفحص بصمات المصدر، وإعداد Maven mirror بنجاح؛ كان في خطوة Compile isolated Android candidate قيد التنفيذ عند آخر فحص. لم تظهر نتيجة build أو Instrumentation بعد.
+- لا تفسر فشلي Run326 وRun1 على أنهما فشل في منطق القفل: الأول hash verifier قديم، والثاني اعتماد على ملف staging مفقود. لا تعِد أي اختبار سابق ناجح.

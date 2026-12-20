@@ -5896,3 +5896,13 @@
 - عُدّل workflow العام ليشير إلى HEAD المصدر الجديد `e9b974d4` بدلاً من `54601741`.
 - التشغيل الجديد [50676776840](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676776840) بدأ/اصطف للتحقق من الإصلاحات على Windows وAndroid. لم تظهر نتيجته النهائية بعد.
 - لا تعِد Run 26 أو أي suite سابقة ناجحة. لا تنقل الإصلاحات إلى feature/main ولا تغيّر الإصدار أو manifest أو تنشر حتى نجاح التشغيل الجديد ومراجعة أي إخفاقات متبقية.
+
+
+## Section 361 — تصحيح اختبار lock-provider وتثبيت مصدر الجولة التالية (20 ديسمبر 2026)
+
+- أظهر تفصيل سجل Windows في Run 50676344093 أن اختبار `lan-sync-v2-android-migration-lock-provider.test.cjs` كان يتوقع assertion إضافياً قبل حجز fence؛ تسلسل التنفيذ الفعلي في provider هو: acquire، assert، assert قبل reserve، reserve، assert بعد reserve، release.
+- صُحح التوقع في commit الخاص `35fca175b32bf1c3bde7229920dcaa17e00f9721`. هذا تعديل اختبار فقط ولا يغير عقد القفل.
+- أصبح HEAD الحالي لفرع المصدر المعزول `validation/android-source-shared-lock-2026-12-20` هو `35fca175b32bf1c3bde7229920dcaa17e00f9721`.
+- تم تحديث workflow العام ليختبر هذا الـSHA تحديداً. التشغيل الجديد [50676898775](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676898775) اصطف للتحقق على Windows وAndroid.
+- Run 50676344093 ما زال قيد تشغيل اختبار Android instrumentation على API35؛ نتيجة Android لهذا الالتزام القديم لم تظهر بعد. Windows في هذا التشغيل فشل في suite المصدر قبل الوصول إلى installer tests، بعد 187 نجاحاً و35 فشلاً. الإصلاحات اللاحقة موثقة في Section 360/361 وتنتظر إعادة التحقق في Run 50676898775.
+- لا تعتبر أي من هاتين النتيجتين دليلاً على جاهزية الإصدار. لا تعديل على feature/main أو manifest أو الإصدار 2.0.39 ولا نشر.

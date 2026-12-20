@@ -627,6 +627,7 @@ public final class MigrationLockCapacitorBridgeTest {
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }
 
+    // Exercises cross-runtime envelope digest escaping with Arabic, quotes, backslash and newline.
     @Test
     public void stagedMigrationUsesOneNativeLockForBackupAndOwnerDataCommit() throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();

@@ -441,7 +441,7 @@ public final class MigrationBackupSourceParityTest {
     }
 
     @Test
-    public void pluginUsesPinnedDirectoryToDetectBundleBeforeKeyCreation() throws Exception {
+    public void pinnedDirectoryHelperDetectsBundleBeforeKeyCreation() throws Exception {
         File parent = newDirectory();
         File dir = new File(parent, "mukhbiri-migration-backups");
         File bundle = new File(dir,
@@ -450,12 +450,8 @@ public final class MigrationBackupSourceParityTest {
             assertTrue("backup directory fixture must be created", dir.mkdir());
             assertTrue("bundle directory fixture must be created", bundle.mkdir());
             try (DirectoryFlockLockCandidate lock = DirectoryFlockLockCandidate.acquire(dir)) {
-                java.lang.reflect.Method method =
-                    MukhbiriMigrationBackupPlugin.class.getDeclaredMethod(
-                        "containsBackupFiles", File.class);
-                method.setAccessible(true);
                 assertTrue("a bundle artifact in the pinned backup directory must prevent silent Keystore key regeneration",
-                    (Boolean) method.invoke(null, dir));
+                    PinnedMigrationBackupFiles.containsBackupFiles(lock));
             }
         } finally {
             removeTree(parent);

@@ -1,4 +1,4 @@
-name: Android bridge OwnerData lock-context candidate
+name: Android pinned-directory helper candidate
 
 on:
   push:
@@ -18,6 +18,7 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/PinnedMigrationBackupFilesTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationLockCapacitorBridgeTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/AndroidBridgePersistenceCandidateTest.java"
+      - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationBackupSourceParityTest.java"
       - "validation/daily-report-ledger/android-bridge.js"
 
 permissions:
@@ -134,7 +135,7 @@ jobs:
       - name: Compile isolated Android candidate
         working-directory: validation/android-migration-backup-source-parity
         run: gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon :app:assembleDebug
-      - name: Run Android bridge OwnerData status lock-context and closed-gate instrumentation on API 35
+      - name: Run descriptor-relative backup directory detection instrumentation on API 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -145,4 +146,4 @@ jobs:
           emulator-boot-timeout: 1200
           disable-animations: true
           script: |
-            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && ready=0 && attempt=1 && while [ "$attempt" -le 60 ]; do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then ready=1; echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"; echo "ANDROID_SYSTEM_SERVER_STATE=$(adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true)"; break; fi; echo "Waiting for Android package manager service (attempt $attempt/60)"; sleep 5; attempt=$((attempt + 1)); done && if [ "$ready" -ne 1 ]; then echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell getprop init.svc.system_server || true; exit 1; fi && adb -s emulator-5554 logcat -c && if gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.AndroidBridgePersistenceCandidateTest#bridgeMigrationGateRejectsDirectRequestsWithoutChangingEncryptedOwnerData' :app:connectedDebugAndroidTest; then echo "ANDROID_BRIDGE_PERSISTENCE_CANDIDATE_INSTRUMENTATION=PASS"; else status=$?; echo "ANDROID_BRIDGE_PERSISTENCE_CANDIDATE_INSTRUMENTATION=FAIL exit=$status"; echo "=== ANDROID CRASH BUFFER ==="; adb -s emulator-5554 logcat -d -b crash -v threadtime || true; echo "=== ANDROID RUNTIME / TEST RUNNER LOG ==="; adb -s emulator-5554 logcat -d -v threadtime | grep -E 'AndroidRuntime|FATAL EXCEPTION|INSTRUMENTATION|Instrumentation|TestRunner|Process:|UnsatisfiedLinkError|SIG(SEGV|ABRT)|Fatal signal|am_crash' || true; echo "=== ANDROID SYSTEM SERVICE STATE AFTER FAILURE ==="; adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true; adb -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true; echo "=== FULL ANDROID LOGCAT (ALL BUFFERS, LAST 2500 LINES) ==="; adb -s emulator-5554 logcat -d -b all -v threadtime 2>&1 | tail -n 2500 || true; echo "=== INSTRUMENTATION XML REPORTS ==="; find app/build/outputs/androidTest-results -type f -name '*.xml' -print -exec sed -n '1,220p' {} \; 2>/dev/null || true; exit "$status"; fi
+            cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity" && ready=0 && attempt=1 && while [ "$attempt" -le 60 ]; do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then ready=1; echo "ANDROID_PACKAGE_MANAGER_READY=PASS attempt=$attempt"; echo "ANDROID_SYSTEM_SERVER_STATE=$(adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true)"; break; fi; echo "Waiting for Android package manager service (attempt $attempt/60)"; sleep 5; attempt=$((attempt + 1)); done && if [ "$ready" -ne 1 ]; then echo "ANDROID_PACKAGE_MANAGER_READY=FAIL"; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell getprop init.svc.system_server || true; exit 1; fi && adb -s emulator-5554 logcat -c && if gradle --init-script "$RUNNER_TEMP/central-mirror.init.gradle" --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.MigrationBackupSourceParityTest#pinnedDirectoryHelperDetectsBundleBeforeKeyCreation' :app:connectedDebugAndroidTest; then echo "MIGRATION_BACKUP_PINNED_DIRECTORY_HELPER_INSTRUMENTATION=PASS"; else status=$?; echo "ANDROID_BRIDGE_PERSISTENCE_CANDIDATE_INSTRUMENTATION=FAIL exit=$status"; echo "=== ANDROID CRASH BUFFER ==="; adb -s emulator-5554 logcat -d -b crash -v threadtime || true; echo "=== ANDROID RUNTIME / TEST RUNNER LOG ==="; adb -s emulator-5554 logcat -d -v threadtime | grep -E 'AndroidRuntime|FATAL EXCEPTION|INSTRUMENTATION|Instrumentation|TestRunner|Process:|UnsatisfiedLinkError|SIG(SEGV|ABRT)|Fatal signal|am_crash' || true; echo "=== ANDROID SYSTEM SERVICE STATE AFTER FAILURE ==="; adb -s emulator-5554 shell getprop init.svc.system_server 2>&1 || true; adb -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true; echo "=== FULL ANDROID LOGCAT (ALL BUFFERS, LAST 2500 LINES) ==="; adb -s emulator-5554 logcat -d -b all -v threadtime 2>&1 | tail -n 2500 || true; echo "=== INSTRUMENTATION XML REPORTS ==="; find app/build/outputs/androidTest-results -type f -name '*.xml' -print -exec sed -n '1,220p' {} \; 2>/dev/null || true; exit "$status"; fi

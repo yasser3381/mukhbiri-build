@@ -89,7 +89,7 @@ function createMigrationTransaction(options) {
         blockers: cloneJson(adapted && adapted.blockers || adapted && adapted.details || [])
       });
     }
-    const operationId = makeOperationId();
+    const operationId = makeOperationId(source.text);
     if (typeof operationId !== 'string' || !/^[a-f0-9]{32}$/.test(operationId)) {
       fail('MIGRATION_OPERATION_ID_INVALID', 'The operation ID generator returned an invalid identifier.');
     }

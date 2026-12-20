@@ -6,6 +6,10 @@ on:
       - validation/daily-report-ledger-2026-12-11
     paths:
       - ".github/workflows/android-pinned-migration-backup-files.yml"
+      - "validation/daily-report-ledger/lan-sync-v2-persistence.js"
+      - "validation/daily-report-ledger/lan-sync-v2-persistence.test.cjs"
+      - "validation/daily-report-ledger/lan-sync-v2-persistence-migration-integration.test.cjs"
+      - "validation/daily-report-ledger/daily-report-migration-transaction.js"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/PinnedMigrationBackupFiles.java"
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java"

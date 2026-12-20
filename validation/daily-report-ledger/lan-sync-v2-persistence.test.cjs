@@ -110,7 +110,8 @@ test('persistence requires and holds one transaction lock across every public op
   await assert.rejects(persistence.resolveConflict({}));
   await assert.rejects(persistence.resolveConflicts([]));
 
-  assert.equal(acquired, 8);
+  assert.equal(migration.code, 'STAGED_MIGRATION_REQUIRED');
+  assert.equal(acquired, 7);
   assert.equal(released, acquired);
 });
 
@@ -610,49 +611,17 @@ function provenLegacyDailyState() {
   });
 }
 
-test('explicit daily report migration commits one aggregate and is idempotent', async () => {
+test('one-phase daily report migration is disabled and leaves the legacy state unchanged', async () => {
   const legacy = provenLegacyDailyState();
   const snapshot = memoryStorage(JSON.stringify(legacy));
   const f = fixture('device_DAILY_MIGRATE', snapshot);
   await f.persistence.ensureReady();
   const before = JSON.parse(await f.persistence.load());
-  assert.equal(Object.prototype.hasOwnProperty.call(before, 'dailyReportLedger'), false);
-
-  const migrated = await f.persistence.migrateDailyReportLedger();
-  assert.equal(migrated.ok, true);
-  assert.equal(migrated.migrated, true);
-  assert.equal(migrated.ledger.highWaterMarks['2027/2026'], 57);
-  assert.equal(f.journal.status().operationCount, 1);
-
-  const after = JSON.parse(await f.persistence.load());
-  assert.equal(after.dailyReportLedger.activities.length, 2);
-  assert.equal(after.dailyReportLedger.activities[0].id, 'legacy-activity-a');
-  assert.equal(after.dailyReportLedger.activities[1].id, 'legacy-activity-b');
-  assert.equal(after.dailyReportLedger.activities[0].reservationId, after.dailyReportLedger.activities[1].reservationId);
-
-  const repeated = await f.persistence.migrateDailyReportLedger();
-  assert.equal(repeated.ok, true);
-  assert.equal(repeated.code, 'ALREADY_MIGRATED');
-  assert.equal(repeated.migrated, false);
-  assert.equal(f.journal.status().operationCount, 1);
-});
-
-test('failed daily report migration leaves the legacy daily data and journal unchanged', async () => {
-  const legacy = state({
-    settings: { year: '2027/2026' },
-    dailyReports: [{ id: 'unproven-activity', date: '2026-12-10', no: '2027/2026-057' }],
-    dailyReportNumbers: { '2026-12-10': '2027/2026-057' },
-    dailyReportSequences: { '2027/2026': 58 }
-  });
-  const snapshot = memoryStorage(JSON.stringify(legacy));
-  const f = fixture('device_DAILY_REJECT', snapshot);
-  await f.persistence.ensureReady();
-  const before = JSON.parse(await f.persistence.load());
   const journalCount = f.journal.status().operationCount;
 
   const result = await f.persistence.migrateDailyReportLedger();
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'HISTORICAL_RESERVATIONS_UNPROVABLE');
+  assert.deepEqual(result, { ok: false, code: 'STAGED_MIGRATION_REQUIRED', migrated: false });
+
   const after = JSON.parse(await f.persistence.load());
   assert.equal(Object.prototype.hasOwnProperty.call(after, 'dailyReportLedger'), false);
   assert.deepEqual(after.dailyReports, before.dailyReports);
@@ -661,23 +630,14 @@ test('failed daily report migration leaves the legacy daily data and journal unc
   assert.equal(f.journal.status().operationCount, journalCount);
 });
 
-test('interrupted daily report migration recovers from the committed journal aggregate', async () => {
-  const snapshot = memoryStorage(JSON.stringify(provenLegacyDailyState()));
-  const backing = journalStorage();
-  const first = fixture('device_DAILY_CRASH', snapshot, backing);
-  await first.persistence.ensureReady();
-  snapshot.failWrite(true);
-  await assert.rejects(first.persistence.migrateDailyReportLedger(), /simulated snapshot write failure/);
-  assert.equal(first.journal.status().operationCount, 1);
-
-  snapshot.failWrite(false);
-  const reopened = fixture('device_DAILY_CRASH', snapshot, backing);
-  const recovered = JSON.parse(await reopened.persistence.load());
-  assert.equal(recovered.dailyReportLedger.schemaVersion, 2);
-  assert.equal(recovered.dailyReportLedger.highWaterMarks['2027/2026'], 57);
-  assert.equal(recovered.dailyReportLedger.activities.length, 2);
+test('staged migration fails closed when the verified backup adapter is absent', async () => {
+  const f = fixture('device_DAILY_NO_BACKUP', memoryStorage(JSON.stringify(provenLegacyDailyState())));
+  await f.persistence.ensureReady();
+  const preview = await f.persistence.previewDailyReportLedgerMigration();
+  assert.equal(preview.code, 'MIGRATION_TRANSACTION_UNAVAILABLE');
+  const commit = await f.persistence.commitDailyReportLedgerMigration({}, true);
+  assert.equal(commit.code, 'MIGRATION_TRANSACTION_UNAVAILABLE');
 });
-
 
 test('browser runtime exposes the explicit migration method after ordered module loading', () => {
   const fs = require('node:fs');
@@ -757,7 +717,7 @@ test('Android native lock adapter encloses every persistence facade operation an
   const acquisitions = events.filter(([kind]) => kind === 'acquire').length;
   const assertions = events.filter(([kind]) => kind === 'assert').length;
   const releases = events.filter(([kind]) => kind === 'release').length;
-  assert.equal(acquisitions, 8);
+  assert.equal(acquisitions, 7);
   assert.equal(assertions, acquisitions * 2 - 3, 'successful operations assert before and after; each of the three rejected operations asserts before failing');
   assert.equal(releases, acquisitions, 'even rejected operations must release their native lock');
   assert.equal(activeToken, null, 'no native lock remains held after the facade operations');

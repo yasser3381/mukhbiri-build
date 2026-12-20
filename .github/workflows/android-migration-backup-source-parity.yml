@@ -45,6 +45,11 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/OwnerAuthIdentityCapacitorBridgeTest.java"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/AndroidBridgePersistenceCandidateTest.java"
       - "validation/daily-report-ledger/**"
+      - "!validation/daily-report-ledger/lan-sync-v2-persistence.js"
+      - "!validation/daily-report-ledger/lan-sync-v2-persistence.test.cjs"
+      - "!validation/daily-report-ledger/lan-sync-v2-persistence-migration-integration.test.cjs"
+      - "!validation/daily-report-ledger/daily-report-migration-transaction.js"
+      - "!validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/MigrationLockCapacitorBridgeTest.java"
 
 permissions:
   contents: read

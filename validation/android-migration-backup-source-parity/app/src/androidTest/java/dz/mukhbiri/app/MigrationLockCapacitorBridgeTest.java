@@ -210,6 +210,28 @@ public final class MigrationLockCapacitorBridgeTest {
         assertTrue("test host must be a Capacitor BridgeActivity", launched instanceof BridgeActivity);
         BridgeActivity activity = (BridgeActivity) launched;
         try {
+            activity.getBridge().addWebViewListener(new com.getcapacitor.WebViewListener() {
+                @Override public void onPageStarted(WebView view) {
+                    android.util.Log.i("MigrationLockBridgeTest", "WEBVIEW_PAGE_STARTED url=" + view.getUrl());
+                }
+                @Override public void onPageLoaded(WebView view) {
+                    android.util.Log.i("MigrationLockBridgeTest", "WEBVIEW_PAGE_LOADED url=" + view.getUrl()
+                        + " progress=" + view.getProgress() + " title=" + view.getTitle());
+                }
+                @Override public void onReceivedError(WebView view) {
+                    android.util.Log.e("MigrationLockBridgeTest", "WEBVIEW_RESOURCE_ERROR url=" + view.getUrl());
+                }
+                @Override public void onReceivedHttpError(WebView view) {
+                    android.util.Log.e("MigrationLockBridgeTest", "WEBVIEW_HTTP_ERROR url=" + view.getUrl());
+                }
+                @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                    android.util.Log.e("MigrationLockBridgeTest", "WEBVIEW_RENDER_PROCESS_GONE crashed=" + detail.didCrash()
+                        + " url=" + view.getUrl());
+                    return false;
+                }
+            });
+            assertNotNull("Native Capacitor plugin is registered in Bridge",
+                activity.getBridge().getPlugin("MukhbiriMigrationBackup"));
             WebView webView = activity.getBridge().getWebView();
             assertNotNull("Capacitor WebView is available", webView);
             boolean bridgeReady = false;
@@ -594,7 +616,13 @@ public final class MigrationLockCapacitorBridgeTest {
             result.set(value);
             completed.countDown();
         }));
-        assertTrue("WebView JavaScript evaluation completed", completed.await(5, TimeUnit.SECONDS));
+        if (!completed.await(5, TimeUnit.SECONDS)) {
+            throw new AssertionError("WebView JavaScript evaluation timed out"
+                + " url=" + webView.getUrl()
+                + " progress=" + webView.getProgress()
+                + " title=" + webView.getTitle()
+                + " callbackCompleted=" + completed.getCount());
+        }
         String raw = result.get();
         return raw == null ? null : new JSONTokener(raw).nextValue();
     }

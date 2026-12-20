@@ -5512,3 +5512,32 @@
 - Run325 يظل مرجع نجاح الاختبارات المنفذة فيه؛ لا يعاد تشغيله على SHA نفسه. التشغيل المستقل Run1 فشل بسبب عدم ظهور `emulator-5554` وانتهاء مهلة إقلاع API24، لكنه لا يلغي نجاح خطوتي FileLock API24/API35 في Run325.
 
 **نقطة الاستئناف:** تحويل هذا القرار إلى تصميم API native واحد محدد (open/lock/assert/reserve-fence/read/write/replace/release/close) مع descriptor ownership وgeneration semantics، ثم بناء PoC في المستودع العام فقط قبل أي تعديل على المصدر الخاص. يجب أن يغطي PoC OwnerData أيضاً، لا lock/backup فقط.
+
+
+## Section 348 — مطابقة مرشح القفل الأصلي الموجود في harness وتحديد ما ينقصه (20 ديسمبر 2026)
+
+### ما هو موجود بالفعل — لا يعاد بناؤه
+- `NativeRenameNoReplace.java` و`native_rename_no_replace.c` يحتويان مسبقاً على native `flock`، قفل ملف حصري مع مقارنة inode، فتح مجلدات نسبياً، فحص هوية المجلد، وعمليات الملفات descriptor-relative.
+- `DirectoryFlockLockCandidate` يمسك قفل `flock` على descriptor للمجلد الأب، ويثبت مجلد النسخ الاحتياطي الابن، ويربطه بـ`MukhbiriOwnerSession.activeGeneration()`.
+- `MukhbiriMigrationBackupPlugin` المرشح يحتفظ بخريطة token → lock handle، ويقدم `acquireLock/assertLock/releaseLock/reserveFence`، ويفرغ الأقفال في `handleOnDestroy`.
+- `MukhbiriOwnerDataLockCandidatePlugin` يطلب نفس token عبر `MukhbiriMigrationBackupPlugin.requireLock`، ثم يثبت مجلد OwnerData ويستخدم `DescriptorRelativeRenameAtomicFileCandidate` لعمليات القراءة والكتابة؛ لا يعيد الاستحواذ على القفل، بل يعيد استخدام handle نفسه تحت monitor.
+- الاختبارات الموجودة مسبقاً تغطي تنافس handles مستقلة، تنافس عملية Android منفصلة، استبدال مجلد الابن والأب، تحرير القفل عند موت العملية/تدمير الإضافة، ورفض استبدال مجلد OwnerData. هذه الاختبارات نجحت في Run325؛ لا تكررها على SHA نفسه.
+
+### فجوات المرشح التي ظهرت بالمقارنة
+1. رغم أن OwnerData المرشح descriptor-relative، فإن `MukhbiriMigrationBackupPlugin` المرشح لا يزال ينفذ `reserveFenceShared` باستخدام `AtomicFile` وpath strings، ثم يفتح directory FD منفصلاً لمزامنة المجلد. يجب نقل fence إلى عمليات `openat/readFileAt/createAndSync/renameAtReplace/fsync` تحت descriptor المثبت.
+2. مسارا `write()` و`read()` في مرشح MigrationBackup لا يزالان يعتمدان على `File target` و`readStoredFile(File)` بعد النشر، كما أن القراءة الأساسية تستخدم `FileInputStream(File)`. يجب أن تكون قراءة ما بعد النشر والقراءة العادية عبر `readFileAt(directoryFd, name, maxBytes)` وأن تتحقق من identity قبل/بعد.
+3. `status()` و`containsBackupFiles()` وفتح مجلد backup في المرشح ما زالت تستخدم بعض عمليات `File` و`listFiles()` path-based. يجب أن تعتمد على directory FD مثبت و`listDirectory` مع fail-closed عند فشل listing.
+4. مرشح القفل الحالي يستخدم flock على inode مجلد `filesDir` الأب، وهذا اختيار متعمد لتوحيد سلطة قفل Backup وOwnerData الشقيقين، لكنه يفرض تسلسلاً عاماً على كل المتعاونين الذين يستخدمون هذا العقد. لا نغيره قبل تقييم أثره وتأكيد أن كل عمليات الكتابة ذات الصلة تمر عبر نفس السلطة.
+5. يوجد في C أيضاً native lock-file API مستقل (`nativeAcquireExclusiveLock`) يقفل ملفاً عبر `flock` ويتحقق من inode، لكنه ليس مطلوباً إذا استمر اعتماد directory flock؛ لا نخلط الطريقتين في التطبيق.
+
+### القرار بعد المقارنة
+- لا ننشئ primitive أو suite قفل جديدة؛ الأساس موجود في harness ونجح بالفعل.
+- العمل التالي هو إكمال مسار MigrationBackup المرشح ليستخدم نفس descriptor contract الذي يستخدمه OwnerData: fence/status/read/write/verify/list كلها نسبية إلى directory FD مثبت، مع generation/identity recheck.
+- بعد إكمال الفجوات، أضف اختباراً مركزاً جديداً فقط يغطي استبدال مجلد backup أثناء عمليات fence/readback ورفض الكتابة/القراءة عبر المسار البديل. لا تعِد اختبارات flock وOwnerData القائمة.
+- ثم نفّذ source-parity على النسخة الفعلية مع إثبات أن ملفات Java/C وbridge والـJS transaction كلها تستخدم العقد نفسه. النقل إلى المصدر الخاص لا يبدأ إلا بعد مراجعة diff كاملة.
+
+### حدود التنفيذ
+- هذه مراجعة قراءة فقط لملفات المرشح الحالية؛ لم يتغير أي كود إنتاجي أو مرشح في هذا القسم.
+- لا تعديل على `main`، لا فتح `integrationEnabled`، لا APK/installer ولا نشر. الإصدار المنشور لا يزال `2.0.39`.
+
+**نقطة الاستئناف:** تعديل مرشح MigrationBackup في فرع التحقق العام فقط لسد فجوات fence وbackup read/write/status descriptor-relative، مع إعادة استخدام القفل وOwnerData الحاليين دون تكرار الاختبارات القديمة. أول تغيير يجب أن يكون في المرشح لا المصدر الخاص.

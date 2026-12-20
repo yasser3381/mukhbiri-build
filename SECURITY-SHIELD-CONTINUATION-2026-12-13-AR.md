@@ -5798,3 +5798,39 @@
 - بدأ التشغيل العام Run [50676344093](https://github.com/yasser3381/mukhbiri-build/actions/runs/50676344093) على commit workflow `5dafae7df8da79b82a0310a755544cc93b05e4c2`.
 - عند كتابة هذا القسم: Windows job حصل على runner ونجح checkout للمصدر الخاص، وكان في خطوة إعداد Node؛ Android job ما زال queued. لا توجد نتيجة نهائية حتى الآن.
 - هذا workflow تحقق فقط؛ لا يغير إصدار التطبيق ولا manifest ولا ينشر APK/EXE. لا تعِد أي suite سابقة ناجحة على نفس commit.
+
+
+## Section 359 — تفعيل Windows على فرع المرشح وتأكيد عائق تخصيص GitHub Runner (20 ديسمبر 2026)
+
+### تعديل CI محدود
+- فُحص `.github/workflows/test-pr.yml` على فرع المصدر المعزول `validation/android-source-shared-lock-2026-12-20`.
+- كان شرط وظيفة Windows `test` يسمح فقط بفرعي `security/sync-token-storage-test-coverage-2026-11-26` و`feature/daily-report-backup-gate-contract-2026-12-13`، رغم أن شرط وظيفة Android `android-debug` يتضمن فرع التحقق الحالي.
+- تم تعديل شرط وظيفة Windows فقط لإضافة `refs/heads/validation/android-source-shared-lock-2026-12-20`. لا توجد تغييرات على خطوات الاختبار أو البناء أو النشر.
+- commit التعديل: `d921b12e94f1b2e8a730d99a3d855e6498b75340`.
+- هذا التغيير يجعل Windows job مؤهلاً للتشغيل على فرع المرشح، ولا ينشر تطبيقاً.
+
+### نتيجة التشغيل بعد التعديل
+- Run 1369: https://github.com/yasser3381/mukhbiri/actions/runs/50676469440
+- HEAD: `d921b12e94f1b2e8a730d99a3d855e6498b75340`.
+- Windows job `156372045253`: فشل قبل بدء أي step، `runner_id=0` و`runner_name=""` و`steps=[]`.
+- Android job `156372045611`: فشل قبل بدء أي step، `runner_id=0` و`runner_name=""` و`steps=[]`.
+- هذا يثبت أن التعديل أزال شرط التخطي عن Windows، لكنه لم يجعل Runner متاحاً. الفشل الحالي على مستوى تخصيص GitHub-hosted runners وليس نتيجة كود أو Gradle أو npm.
+- محاولة Run 1368 الثانية كانت أيضاً بلا Runner وبلا steps، كما أن تنزيل سجلاتها أعاد BlobNotFound؛ لذلك لا يوجد سجل تنفيذ يمكن استخدامه لتشخيص خطأ مصدر.
+- لا يجوز اعتبار هذه المحاولات فشل اختبار المصدر، ولا يجوز اعتبارها نجاحاً.
+
+### قرار منع التكرار
+- لا تُعد تشغيل Run 1369 أو Run 1368 على نفس SHA لمجرد الحصول على نتيجة أخرى؛ لن تتغير حقيقة عدم تخصيص Runner دون تغير حالة خدمة Actions/الحساب.
+- لا تُكرر أي مجموعة اختبارات سبق نجاحها على نفس commit.
+- لا تُشغّل workflow الإصدار العام؛ ما زال يثبت checkout لمصدر قديم من فرع `feature/lan-sync-direct-wifi-2026-12-09` بدلاً من HEAD المرشح، ولم تكتمل بوابة المصدر.
+- الإصدار والـmanifest باقيان على `2.0.39`، ولم تُنتج هذه المحاولات APK أو EXE.
+
+### نقطة الاستئناف
+1. افحص صفحة GitHub Actions billing/usage والحدود أو حالة runner/account من إعدادات الحساب؛ لا يمكن استنتاج السبب الدقيق من `runner_id=0` وحده، لكن الدليل يثبت أن job لم يبدأ.
+2. بعد استعادة قدرة تخصيص Runner، شغّل الوظائف المطلوبة على HEAD محدد واحد فقط: Windows suite + installer development build، وAndroid assembleDebug + instrumentation. لا تعد الاختبارات المعزولة الناجحة السابقة إلا إذا تغير كودها أو SHA يتطلب ذلك.
+3. قبل اعتماد المرشح، راجع فرق الـ28 commit على فرع validation مقابل فرع feature. الفارق الخلفي الثلاثي موثق بأنه ثلاثة commits توثيقية في feature، وليس تغييرات مصدرية؛ لا تدمج فرع التحقق عشوائياً، بل انقل/ادمج تغييرات المصدر بعد مقارنة واعية.
+4. بعد نجاح Android وWindows على المصدر المرشح، حدّث source pin في workflow الإصدار العام إلى commit معتمد محدد، ثم تحقق من أن مسار الإصدار ينتج المخرجات المطلوبة قبل تغيير manifest أو نشرها.
+
+### ما تم في هذه الجولة
+- عُدّل شرط Windows job على فرع التحقق فقط.
+- شُغّل CI تلقائياً بسبب commit التعديل، ثم فشل كلا الـjobs قبل تخصيص Runner؛ لم تبدأ الاختبارات.
+- لم تُعد أي suite ناجحة، ولم تُغير ملفات التطبيق أو رقم الإصدار أو manifest أو workflow النشر.

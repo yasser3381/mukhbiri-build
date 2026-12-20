@@ -5684,3 +5684,23 @@
 - Run 26 [50673086168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50673086168) يبقى نتيجة PASS المعتمدة للمرشح المعزول API35 فقط، ولا يعاد على SHA نفسه.
 - الخطوة التالية: استكمال reference audit شامل للدوال legacy على مستوى كامل شجرة Java/الاختبارات، ثم تحديد ما إذا كان حذفها آمناً. بعد ذلك تُراجع مطابقة تسجيل Capacitor وOwnerData والـbridge وJS transaction بين المرشح والفرع الخاص؛ لا نقل آلي ولا فتح للبوابة.
 - لا تغيير على main أو المصدر الخاص أو manifests أو الإصدار 2.0.39؛ لا APK/EXE ولا نشر ولا ترحيل بيانات حقيقية.
+
+
+## Section 355 — تدقيق تكامل OwnerData والمراجع المشتركة (20 ديسمبر 2026)
+
+### نتائج مثبتة من الملفات الفعلية
+- تم فحص شجرة Java للفرع العام عند HEAD `16e28ce5adae16ced999eeb15aa583605b429af0`، وللفرع الخاص عند HEAD `129713ae5638253dcf30e40c42143ea9ca599120`.
+- ملف Plugin المرشح العام `MukhbiriMigrationBackupPlugin.java` يستعمل `DirectoryFlockLockCandidate` و`PinnedMigrationBackupFiles` في مساراته النشطة. الدالتان legacy `writeExclusiveDurable(File,...)` و`isSymbolicLink(File)` لا يظهر لهما استدعاء داخل الملف نفسه، لكن لم يكتمل تنزيل وفحص كل ملفات Java بسبب حدود استدعاءات القراءة في هذه الجولة؛ لذلك لم يثبت بعد انعدام كل المراجع الخارجية، ولم تحذف أي منهما.
+- المرشح العام يحتوي `MukhbiriOwnerDataLockCandidatePlugin.java` منفصلاً. هذا المرشح يقرأ `lockToken` من PluginCall، ويستدعي `MukhbiriMigrationBackupPlugin.requireLock(lockToken)`، ثم يربط عملية OwnerData بـ`PinnedOwnerDataDirectoryCandidate` و`DescriptorRelativeRenameAtomicFileCandidate` عبر ThreadLocal. هذا يثبت وجود تصميم تكامل مشترك في harness، لا أنه مستخدم في التطبيق الخاص.
+- المصدر الخاص `MukhbiriOwnerDataPlugin.java` (blob `bc94304146e2804f6b74431a914ce3cd1b5bcea3`) ما زال يعتمد `AtomicFile` وعمليات File-path؛ ولم يظهر في الملف مسار `lockToken` أو مرجع إلى `DirectoryFlockLockCandidate`. وملف `MukhbiriMigrationBackupPlugin.java` الخاص (blob `e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3`) ما زال يعتمد `RandomAccessFile/FileChannel/FileLock`. بالتالي فجوة توحيد القفل بين MigrationBackup وOwnerData في المصدر الخاص مثبتة على مستوى هذين الملفين.
+- HEAD الخاص تغيّر إلى `129713ae5638253dcf30e40c42143ea9ca599120` منذ المراجعة السابقة؛ ينبغي إعادة فحص ملفات التسجيل والجسر وملفات JS على هذا الرأس قبل أي نقل. لم يُفترض أن ملفات قديمة أو نتائج فرع سابق تصف هذا الرأس الجديد.
+
+### ما لم يُثبت بعد
+- لم يكتمل reference audit الشامل لكل ملفات Java في المرشح، لذلك لا تحذف legacy methods ولا استثناءاتها.
+- لم تُحسم بعد طريقة إدخال shared-lock authority في التطبيق الفعلي، ولا تسلسل تهيئة OwnerData/plugin lifecycle، ولا ما إذا كان التسجيل الحالي يسمح بإعادة استخدام القفل بأمان.
+- لا يمكن اعتبار نجاح اختبارات المرشح دليلاً على حماية بيانات OwnerData الفعلية في المصدر الخاص؛ يلزم دمج واعٍ يتبعه اختبار مخصص على المصدر المرشح بعد النقل.
+
+### الخطوة التالية
+- راجع HEAD الخاص الجديد `129713ae` لاستخراج MainActivity/Capacitor registration، JS bridge/adapters، وOwnerData initialization، ثم قارنها بنظائر المرشح العام.
+- أكمل reference audit من شجرة الملفات باستخدام دفعات أصغر، مع إثبات كل استدعاء قبل حذف أي legacy helper.
+- لا تنقل تغييرات الآن، ولا تشغّل اختبارات ناجحة سابقة على نفس SHA. لا تعديل على main أو manifests أو الإصدار 2.0.39، ولا APK/EXE أو نشر أو migration حقيقي.

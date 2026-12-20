@@ -84,7 +84,7 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 1200
           script: |
-            set -euo pipefail
+            set -eu
             cd "$GITHUB_WORKSPACE/validation/android-migration-backup-source-parity"
             PACKAGE_MANAGER_READY=0
             for attempt in $(seq 1 60); do

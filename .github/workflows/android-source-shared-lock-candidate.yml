@@ -35,15 +35,15 @@ jobs:
       - name: Install root runtime dependencies
         working-directory: source
         run: npm install --omit=dev
+      - name: Synchronize canonical Windows UI assets before root regression
+        working-directory: source/desktop-windows
+        run: node sync-ui-assets.js
       - name: Run complete root regression suite
         working-directory: source
         run: npm test
       - name: Install Windows application dependencies
         working-directory: source/desktop-windows
         run: npm ci
-      - name: Synchronize canonical shared UI assets
-        working-directory: source/desktop-windows
-        run: node sync-ui-assets.js
       - name: Run Windows application regression suite
         working-directory: source/desktop-windows
         run: npm test

@@ -44,25 +44,32 @@ function lockAwareStorage(initial, label, ioTokens) {
   let provider = null;
   function currentContext() {
     const context = provider && provider();
-    if (!context || typeof context.assertCurrent !== 'function'
-        || typeof context.getNativeToken !== 'function') {
+    if (!context || typeof context.assertCurrent !== 'function') {
       const error = new Error(label + ' IO requires the active migration/persistence lock');
       error.code = 'OWNER_DATA_LOCK_REQUIRED';
       throw error;
     }
-    return context;
+    const identity = typeof context.getNativeToken === 'function'
+      ? context.getNativeToken()
+      : context.identity;
+    if (identity === undefined || identity === null) {
+      const error = new Error(label + ' IO requires an identifiable active lock handle');
+      error.code = 'OWNER_DATA_LOCK_REQUIRED';
+      throw error;
+    }
+    return { context, identity };
   }
   return {
     async read() {
-      const context = currentContext();
-      await context.assertCurrent();
-      ioTokens.push(context.getNativeToken());
+      const current = currentContext();
+      await current.context.assertCurrent();
+      ioTokens.push(current.identity);
       return value;
     },
     async writeAtomic(next) {
-      const context = currentContext();
-      await context.assertCurrent();
-      ioTokens.push(context.getNativeToken());
+      const current = currentContext();
+      await current.context.assertCurrent();
+      ioTokens.push(current.identity);
       value = next;
     },
     setLockContextProvider(next) {
@@ -73,7 +80,7 @@ function lockAwareStorage(initial, label, ioTokens) {
   };
 }
 
-function fixture() {
+function fixture(options = {}) {
   const ioTokens = [];
   const snapshotStorage = lockAwareStorage(JSON.stringify(legacyState()), 'snapshot', ioTokens);
   const journalBacking = lockAwareStorage(null, 'journal', ioTokens);
@@ -94,11 +101,8 @@ function fixture() {
       activeToken = token;
       acquired++;
       let closed = false;
-      return {
-        getNativeToken() {
-          if (closed) throw Object.assign(new Error('lock is closed'), { code: 'PERSISTENCE_LOCK_CLOSED' });
-          return token;
-        },
+      const handle = {
+        identity: token,
         async assertCurrent() {
           if (closed || activeToken !== token) {
             throw Object.assign(new Error('lock is stale'), { code: 'LOCK_STALE' });
@@ -116,6 +120,13 @@ function fixture() {
           released++;
         }
       };
+      if (options.exposeNativeToken !== false) {
+        handle.getNativeToken = function getNativeToken() {
+          if (closed) throw Object.assign(new Error('lock is closed'), { code: 'PERSISTENCE_LOCK_CLOSED' });
+          return token;
+        };
+      }
+      return handle;
     }
   };
 
@@ -125,7 +136,9 @@ function fixture() {
     async ensureVerified(input) {
       backupCalls++;
       await input.lockContext.assertCurrent();
-      backupToken = input.lockContext.getNativeToken();
+      backupToken = typeof input.lockContext.getNativeToken === 'function'
+        ? input.lockContext.getNativeToken()
+        : input.lockContext.identity;
       const sourceSha256 = crypto.createHash('sha256').update(input.sourceText, 'utf8').digest('hex');
       return {
         ok: true,
@@ -137,14 +150,19 @@ function fixture() {
     }
   };
 
-  const persistence = createPersistence({
+  const persistenceOptions = {
     journal,
     snapshotStorage,
     emptyState: emptyState(),
-    lockProvider,
     lockContextTargets: [journalBacking, snapshotStorage],
     migrationBackup
-  });
+  };
+  if (options.migrationLockProviderOnly === true) {
+    persistenceOptions.migrationLockProvider = lockProvider;
+  } else {
+    persistenceOptions.lockProvider = lockProvider;
+  }
+  const persistence = createPersistence(persistenceOptions);
 
   return {
     persistence, ioTokens, snapshotStorage, journalBacking,
@@ -189,6 +207,33 @@ test('staged migration uses one shared lock for source recheck, verified backup,
   assert.equal(migrated.dailyReports[0].id, 'activity-57-a');
   assert.deepEqual(f.locks().acquired, f.locks().released);
   assert.equal(f.locks().fence, 1);
+});
+
+test('migrationLockProvider fallback secures facade IO without requiring a native token', async () => {
+  const f = fixture({ migrationLockProviderOnly: true, exposeNativeToken: false });
+  await f.persistence.ensureReady();
+  await f.persistence.save(JSON.stringify(legacyState()));
+
+  const preview = await f.persistence.previewDailyReportLedgerMigration();
+  assert.equal(preview.ready, true);
+  assert.equal(preview.readOnly, true);
+  assert.equal(f.backupCalls(), 0);
+
+  const ioStart = f.ioTokens.length;
+  const result = await f.persistence.commitDailyReportLedgerMigration(preview, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.code, 'DAILY_REPORT_LEDGER_MIGRATED');
+  assert.equal(result.backupVerified, true);
+  assert.equal(f.backupCalls(), 1);
+
+  const migrationIoIdentities = f.ioTokens.slice(ioStart);
+  assert.ok(migrationIoIdentities.length > 0);
+  assert.ok(migrationIoIdentities.every(identity => identity === f.backupToken()),
+    'Windows-style lock identity must cover source reads and durable journal/snapshot writes');
+  assert.equal(f.locks().acquired, f.locks().released);
+  assert.equal(f.locks().fence, 1);
+  const migrated = JSON.parse(await f.persistence.load());
+  assert.equal(migrated.dailyReportLedger.schemaVersion, 2);
 });
 
 test('a save after preview makes the staged migration stale before any backup is created', async () => {

@@ -32,7 +32,7 @@
     var opts = options || {};
     var journal = opts.journal;
     var snapshotStorage = opts.snapshotStorage;
-    var lockProvider = opts.lockProvider;
+    var lockProvider = opts.lockProvider || opts.migrationLockProvider || null;
     var lockContextTargets = Array.isArray(opts.lockContextTargets) ? opts.lockContextTargets.slice() : [];
     var activeLockContext = null;
     var migrationBackup = opts.migrationBackup || null;

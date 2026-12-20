@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: eb138c5d0a1d7ce1d33b850d5477541eb16c9f94
+          ref: 2923f48938521943d5ca0d544ad86e2a01276a13
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: eb138c5d0a1d7ce1d33b850d5477541eb16c9f94
+          ref: 2923f48938521943d5ca0d544ad86e2a01276a13
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

@@ -5423,3 +5423,28 @@
 - لا تغيير في كود التطبيق الخاص أو `main`، ولا فتح `integrationEnabled`، ولا APK/Windows installer أو نشر. الإصدار الموزع لا يزال `2.0.39`.
 
 **نقطة الاستئناف:** افحص Run 1 المخصص أولاً، واستخرج نتيجة اختبار FileLock وحده على API24 وAPI35. لا تبدأ تشغيلات أخرى ولا تكرر suites القديمة. بعد النتيجة، قرر إن كان مسار FileLock قابلاً للإثبات أو يجب إيقافه لصالح primitive native واحد.
+
+
+## Section 345 — نتيجة FileLock identity على API24/API35 وحدودها (20 ديسمبر 2026)
+
+### نتيجة الاختبار المحدد
+- التشغيل المرجعي: [Run 325](https://github.com/yasser3381/mukhbiri-build/actions/runs/50556208573)، commit إصلاح PoC `3df09b127ff8c5c9ff8acc376cf4ba0893f93b7c`.
+- job `private-source-parity` اكتمل بنجاح. الخطوة 18 `Run isolated Java FileLock descriptor-identity probe on Android API 24` نجحت، والخطوة 19 `Run isolated Java FileLock descriptor-identity probe on Android API 35` نجحت.
+- نجحت أيضاً خطوات Owner Auth/device identity وAndroid bridge encrypted persistence وregistered lock bridge وbackup/shared-lock bridge وdirectory-lock instrumentation في هذا التشغيل، كما نجحت خطوات exact-source filesystem وprivate backup publisher storage. هذه نتائج harness/مرشح التحقق وليست إثبات تكامل المصدر الإنتاجي.
+- اختبار FileLock يثبت أن مسار `RandomAccessFile.getFD() → Os.fstat()` قابل للبناء والتنفيذ على API24 وAPI35، وأن هوية FD يمكن مقارنتها بهوية المسار بعد استبدال lock file أو backup directory. لا يثبت أن عمليات OwnerData الفعلية تعمل عبر ذلك FD أو أنها محمية من تبديل المسار.
+
+### التشغيل المستقل
+- [Run 1 — Android FileLock descriptor identity probe](https://github.com/yasser3381/mukhbiri-build/actions/runs/50556223351) انتهى بالفشل قبل تنفيذ الاختبار: المحاكي API24 لم يظهر كجهاز ADB (`device 'emulator-5554' not found`) وانتهى الانتظار برسالة `Timeout waiting for emulator to boot`. لذلك API35 تخطى ولم ينفذ.
+- لا نعيد الاختبار الآن؛ نتيجته موجودة بالفعل بنجاح على API24 وAPI35 في Run325. فشل Run1 بنيوي/بيئي ولا ينقض نجاح Run325.
+
+### قرار هندسي بعد إثبات FD identity
+- لم تعد هناك حاجة إلى PoC آخر لإثبات إمكانية الحصول على FD وفحص inode دون reflection على API24/API35.
+- لا يكفي إضافة `fstat` كفحص تمهيدي ثم متابعة فتح الملفات عبر path strings؛ هذا يترك نافذة TOCTOU. أي تنفيذ مقبول يجب أن يجعل كل عمليات القراءة/الكتابة/الإنشاء/الحذف/النشر ذات الصلة descriptor-relative على directory FD المثبت، أو يرفض العملية عند عدم القدرة على ذلك.
+- لا نضيف FileLock وflock كطبقتين متزامنتين على المورد نفسه. بما أن Native `flock` وعمليات descriptor-relative موجودة مسبقاً في harness، فالخطوة التالية مراجعة المصدر الفعلي لاختيار primitive واحد وتحديد أصغر مسار تكامل يربط القفل والـOwnerData والـgeneration والجسر.
+- لا تعِد أي من اختبارات Run325 الناجحة على SHA نفسه. لا حاجة لتشغيل FileLock probe المستقل مجدداً ما لم يتغير كوده أو بيئة تشغيله لسبب محدد.
+
+### الحدود والحالة
+- لا تعديل على كود التطبيق الخاص أو `main`، ولا تفعيل `integrationEnabled`، ولا إصدار APK أو Windows installer، ولا نشر. الإصدار المنشور لا يزال `2.0.39`.
+- بوابة الترحيل تبقى مغلقة إلى أن يكتمل تكامل OwnerData/bridge/source parity وتثبت دورة المعاملة على Android وWindows.
+
+**نقطة الاستئناف:** إجراء مراجعة مصدرية مقارنة ومحددة لآلية قفل Android الحالية (`FileLock`) مقابل الـnative `flock` والـdescriptor-relative IO الموجودة في harness، ثم كتابة قرار primitive واحد وخطة ربط OwnerData/bridge/generation قبل تعديل أي مصدر إنتاجي.

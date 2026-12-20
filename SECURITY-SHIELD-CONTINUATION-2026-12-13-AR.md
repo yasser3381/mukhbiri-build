@@ -6024,3 +6024,11 @@
 2. تحقق أن root suite وWindows application suite يمران بعد تحميل provider ومزامنة extras-ui؛ افحص أي إخفاقات جديدة بالاسم والـstack فقط.
 3. في Android، انتظر build ثم emulator API35؛ إذا انهار instrumentation، استخرج logcat وexit-info من الخطوة التشخيصية قبل تغيير الإعدادات.
 4. لا تدمج فرع التحقق إلى feature/main، ولا تشغّل build-and-publish.yml، ولا تغيّر 2.0.39 أو manifest أو versionCode أو تنشر APK/EXE قبل نجاح Android وWindows على المصدر نفسه واعتماد المستخدم.
+
+
+## Section 366 — مراجعة تباعد فرعي المصدر قبل أي دمج (20 ديسمبر 2026)
+
+- تمت مقارنة فرع المصدر المرشح `validation/android-source-shared-lock-2026-12-20` (HEAD: `a9c96c730c05b305b5f416e5657e276af9c3c673`) بفرع `feature/daily-report-backup-gate-contract-2026-12-13` (HEAD: `129713ae5638253dcf30e40c42143ea9ca599120`).
+- نتيجة المقارنة: فرع validation متقدم 43 commit ومتأخر 3 commits عن feature؛ الحالة diverged، والـmerge base هو `fca7ad462aa3bd35bbbf749791ad339f338af942`.
+- المقارنة العكسية أظهرت أن التغييرات الثلاثة الموجودة فقط في feature تمس ملفاً واحداً: `SECURITY-SHIELD-HANDOFF-2026-11-28-002141-AR.md`، ولا تظهر ملفات مصدر إضافية في قائمة diff لهذه الجهة.
+- لا يزال الدمج ممنوعاً في هذه المرحلة: يجب مراجعة محتوى مذكرة handoff الثلاثة commits وحفظ ما يلزم منها، ثم مراجعة كل ملفات فرق validation بعد نجاح Android وWindows. لا merge أعمى ولا تغيير main.

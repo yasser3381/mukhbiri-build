@@ -5612,3 +5612,29 @@
 - لا فتح لـ`integrationEnabled` ولا migration على بيانات حقيقية ولا APK/installer أو نشر.
 - لا تعاد اختبارات القفل وOwnerData السابقة الناجحة.
 - الخطوة التالية: التأكد من ظهور Actions run على commit `469b0a22f4971f27cdf44df8acdd78df8d855d9b`، ثم فحص هذا الاختبار المحدد فقط. إذا لم يظهر التشغيل، افحص إعداد workflow/trigger دون إعادة اختبار ناجح أو إنشاء تشغيل مكرر.
+
+
+## Section 352 — نجاح اختبار استبدال مجلد النسخ الاحتياطي ومراجعة المسارات القديمة (20 ديسمبر 2026)
+
+### نتيجة Run 26
+- Run 26 [50673086168](https://github.com/yasser3381/mukhbiri-build/actions/runs/50673086168) انتهى `success`.
+- اكتملت خطوات staging وKVM وJava/Gradle وCapacitor وAndroid SDK/NDK والتحقق من بصمة snapshot والمرشح وإعداد Maven mirror.
+- تجميع المرشح انتهى بـ`BUILD SUCCESSFUL`.
+- بدأ AndroidJUnitRunner اختباراً واحداً على محاكي API35، وانتهى الاختبار دون فشل.
+- ظهرت العلامة النهائية `MIGRATION_BACKUP_PINNED_DIRECTORY_HELPER_INSTRUMENTATION=PASS`.
+- الاختبار المنفذ تحديداً هو `PinnedMigrationBackupFilesTest#fenceAndBackupReadbackUsePinnedDirectoryAndRejectPathReplacement`. يثبت رفض القراءة والنشر وتحديث fence عند نقل مجلد backup المقفول وإنشاء مجلد بديل في المسار نفسه، مع بقاء محتويات المجلد البديل دون تعديل.
+- هذا إثبات للمرشح المعزول على API35 فقط؛ لا يثبت بعد ربط جميع مسارات الإنتاج أو توافق API24 أو Windows.
+
+### مراجعة مرشح Java وطبقة descriptor-relative
+- راجعت `MukhbiriMigrationBackupPlugin.java` و`PinnedMigrationBackupFiles.java` و`DirectoryFlockLockCandidate.java` وواجهة JNI وملف C.
+- المسارات الفعلية المستخدمة من Plugin methods الحالية لـ`reserveFence` و`status` و`write` و`read` تمر عبر `PinnedMigrationBackupFiles`، التي تستخدم directory FD المثبت، وتنفذ identity checks قبل/بعد listing/read/publication/replace.
+- `DirectoryFlockLockCandidate` يحتفظ بـparent FD وchild FD، ويتحقق من generation جلسة المالك ومن هوية parent/child عند كل استعمال؛ وملكية الإغلاق تبقى عند lock handle.
+- بقيت في نهاية `MukhbiriMigrationBackupPlugin.java` دالة legacy مستقلة `writeExclusiveDurable(File,...)` مع أنواع الاستثناء المرتبطة بها و`isSymbolicLink(File)`. لم تظهر لها إحالات في نتائج بحث GitHub الحالية، لكن البحث لا يكفي لإثبات عدم استخدامها داخل كل ملفات فرع التحقق؛ لذلك لم أحذفها أو أغيّرها. يلزم إجراء reference audit محلي/شامل للفرع قبل أي إزالة.
+- نقطة حساسة إضافية: `acquireSharedLock` ينشئ/يفتح جذر النسخ الاحتياطي عبر `File.exists()/mkdirs()` قبل تثبيت القفل. عمليات الملفات اللاحقة مثبتة descriptor-relative، لكن يجب تقييم سباق إنشاء/استبدال الجذر وموثوقية parent path ضمن عقد التهيئة قبل اعتباره مغلقاً بالكامل. لا أصف هذا كفشل مثبت حالياً؛ هو تدقيق متبقٍ.
+- ملف C يصرّح بأن مكونات parent path قبل فتح الدليل موثوقة في نموذج app-private الحالي، وأن `O_NOFOLLOW` يحمي المكوّن النهائي فقط. ينبغي إبقاء هذا افتراضاً موثقاً ضمن threat model، لا تعميم الحماية على جميع مكونات المسار.
+
+### الحالة والقرار
+- لا تعاد اختبارات Run 26 أو اختبارات القفل وOwnerData السابقة على نفس SHA.
+- لا تغييرات على Java/C في هذه الجولة بعد نجاح الاختبار.
+- لا تغيير على المصدر الخاص أو `main` أو manifests؛ لا تفعيل `integrationEnabled`، ولا APK/installer أو نشر. الإصدار المنشور يبقى `2.0.39`.
+- **نقطة الاستئناف:** نفّذ reference audit شاملاً للدالة legacy ومساعداتها قبل تقرير حذفها، ثم راجع تهيئة root/parent-path race على نحو منفصل. بعد ذلك راجع ربط OwnerData وMigrationBackup بعقد القفل الواحد على المصدر الفعلي، دون تكرار suites التي أثبتت نجاحها.

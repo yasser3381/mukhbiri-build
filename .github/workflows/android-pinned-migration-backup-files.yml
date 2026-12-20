@@ -11,7 +11,6 @@ on:
       - "validation/android-migration-backup-source-parity/app/src/main/java/dz/mukhbiri/app/NativeRenameNoReplace.java"
       - "validation/android-migration-backup-source-parity/app/src/main/cpp/native_rename_no_replace.c"
       - "validation/android-migration-backup-source-parity/app/src/androidTest/java/dz/mukhbiri/app/PinnedMigrationBackupFilesTest.java"
-      - "validation/android-migration-backup-source-parity/verify-source-parity.sh"
 
 permissions:
   contents: read
@@ -46,9 +45,19 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
-      - name: Verify private snapshots and pinned-descriptor candidate
+      - name: Verify private backup snapshot and isolated candidate hash
         working-directory: validation/android-migration-backup-source-parity
-        run: bash verify-source-parity.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          SNAPSHOT="$(git hash-object source-snapshots/MukhbiriMigrationBackupPlugin.java.snapshot)"
+          CANDIDATE="$(git hash-object app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java)"
+          test "$SNAPSHOT" = "e9c218d1e59296a5fd8f44e15eb8373b7b8e72e3"
+          test "$CANDIDATE" = "8d311f118c964ba70c524258b6251e03d4b37c76"
+          grep -Fq 'PinnedMigrationBackupFiles.replaceAtomically(lock, FENCE_FILE' app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java
+          grep -Fq 'PinnedMigrationBackupFiles.read(lock, FENCE_FILE' app/src/main/java/dz/mukhbiri/app/MukhbiriMigrationBackupPlugin.java
+          echo "PRIVATE_BACKUP_SNAPSHOT_UNCHANGED=PASS"
+          echo "PINNED_DESCRIPTOR_CANDIDATE_HASH=PASS"
       - name: Configure Maven Central mirror
         shell: bash
         run: |

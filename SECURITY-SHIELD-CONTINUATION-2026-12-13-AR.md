@@ -6176,3 +6176,35 @@
   - Run [50705459383](https://github.com/yasser3381/mukhbiri-build/actions/runs/50705459383) (رقم 14)، commit workflow `14b58cf411e3e1fa9ede21d3622b9491c16b4976`: حالته `pending` بلا jobs بعد، وينتظر التشغيل السابق ضمن concurrency.
 - Run 13 لا يحتوي بعد على فحص DEX الجديد أو source pin الجديد؛ لأنه يستخدم commit workflow السابق. Run 14 هو التشغيل الذي يختبر المصدر الخاص الجديد `2a5ad46...` وفحص DEX.
 - نقطة المتابعة الصحيحة: انتظر نهاية Run 13 ثم تابع Run 14. لا تنشئ أي تشغيل إضافي، ولا تعتبر أي منهما ناجحاً قبل اكتمال Android وWindows.
+
+
+## Section 373 — نتائج Run 13/14 وتصحيح مسارات الاختبار والتشخيص (21 ديسمبر 2026)
+
+### النتائج الفعلية
+- Run 13: [50705447123](https://github.com/yasser3381/mukhbiri-build/actions/runs/50705447123) فشل على المصدر القديم `2923f489...`؛ لا يُستخدم للحكم على تعديلات المصدر اللاحقة.
+- Run 14: [50705459383](https://github.com/yasser3381/mukhbiri-build/actions/runs/50705459383) فشل على المصدر `2a5ad46...`.
+- Android: بناء debug APK وinstrumentation APK نجح، وفحص DEX أكد وجود descriptor للاختبار داخل `classes4.dex`. لكن التشغيل سجّل `Starting 0 tests` ثم انهيار Instrumentation. لم تُرفع ملفات التشخيص (artifact count = 0).
+- سبب غياب ملفات التشخيص أصبح معروفاً في workflow: مدخل `script` لدى `reactivecircus/android-emulator-runner` يقسم النص إلى أسطر منفصلة وينفذ كل سطر كأمر مستقل؛ لذلك كتلة shell متعددة الأسطر لم تعمل كوحدة واحدة ولم تنفذ أوامر ما بعد فشل Gradle. لا نستنتج من ذلك سبب انهيار Android نفسه.
+- Windows: root suite نجح بالكامل في Run 14 (666/666). Windows-specific suite فشل في 5 اختبارات:
+  1. توقع رمز `MIGRATION_CONFIRMATION_REQUIRED` بينما gate مغلق عمداً ويعيد `MIGRATION_INTEGRATION_DISABLED`.
+  2. اختبارا onboarding كشفا أن أسماء مدرسين خاصة ما زالت مضمنة في `index.html` في defaultState وseed؛ تم إزالة هذه البيانات من defaults والـseed مع إبقاء حالة المعلمين فارغة افتراضياً.
+  3. اختبار الطباعة القديم كان يطلب `previewPrint` مباشرة داخل `printDailyDirect`، رغم أن الواجهة المشتركة تفوض إلى `runPrint()`.
+  4. اختبار إبطال جلسات QR كان يقتطع المقطع الخطأ ولا يراجع جسم `runPrint()` الحالي.
+- التغييرات الأخيرة في المصدر الخاص:
+  - `index.html`: إزالة بيانات المعلمين الخاصة من defaultState ومن auto-seed.
+  - `desktop-windows/main.smoke.test.js`: مطابقة نتيجة رفض commit مع gate المغلق.
+  - `desktop-windows/print-layout.test.js`: تحديث اختبار الطباعة واختبار QR ليتبعا مسار المعاينة المشترك.
+  - آخر source SHA مثبت في workflow: `65f75dac2d8a86db9cfbcb9637cf357c1b55a639`.
+
+### إصلاح workflow التشخيصي
+- workflow commit: `f3197b69b54e8cbd0c91e84e7553ef3bc21dc736`.
+- أضيف ملف shell واحد `ci-android-instrumentation.sh` يُنشأ قبل emulator action ويُستدعى بسطر واحد من مدخل `script`. هذا يتجاوز تقسيم الأسطر الذي منع تنفيذ تشخيص ما بعد الفشل.
+- يجب أن يحفظ الملف logcat الكامل وcrash buffer وexit-info بعد فشل instrumentation، ثم يرفعها artifact من المسار `source/android/diagnostics/*.txt`.
+- لا يوجد حتى آخر تحقق run جديد مرتبط بالالتزام `f3197b69...`; يجب التحقق من Actions مرة أخرى قبل تسجيل رقم تشغيل.
+
+### نقطة الاستئناف
+1. تحقق من تشغيل workflow الناتج عن `f3197b69...`، وتابع تشغيله وحده.
+2. راجع نتائج Windows أولاً: root suite وWindows suite؛ المتوقع أن تختفي الإخفاقات الخمسة بعد تصحيح المصدر والاختبارات، لكن لا تفترض ذلك قبل النتيجة.
+3. راجع Android: تأكد من وجود artifact التشخيص بعد الفشل. إذا لم يظهر، افحص خطوة emulator وملف shell المرفق بدلاً من تعديل التطبيق.
+4. إذا ظهرت السجلات، استخرج أول stack trace/سبب خروج Instrumentation وحدد هل المشكلة في test runner أو التطبيق أو emulator.
+5. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر manifest أو versionCode أو الإصدار `2.0.39`، ولا تنشر حتى ينجح التحقق الفعلي للمنصتين وموافقة المستخدم.

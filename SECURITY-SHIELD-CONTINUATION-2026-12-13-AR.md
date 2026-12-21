@@ -6208,3 +6208,41 @@
 3. راجع Android: تأكد من وجود artifact التشخيص بعد الفشل. إذا لم يظهر، افحص خطوة emulator وملف shell المرفق بدلاً من تعديل التطبيق.
 4. إذا ظهرت السجلات، استخرج أول stack trace/سبب خروج Instrumentation وحدد هل المشكلة في test runner أو التطبيق أو emulator.
 5. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر manifest أو versionCode أو الإصدار `2.0.39`، ولا تنشر حتى ينجح التحقق الفعلي للمنصتين وموافقة المستخدم.
+
+
+## Section 374 — نتائج Run 15/16 وتشخيص انهيار محاكي Android (21 ديسمبر 2026)
+
+### Run 15
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50709084841
+- workflow commit: `f3197b69b54e8cbd0c91e84e7553ef3bc21dc736`، source pin: `65f75dac2d8a86db9cfbcb9637cf357c1b55a639`.
+- Windows: بقي اختبار واحد في `print-layout.test.js` يقرأ أسماء المعلمين من `index.html` رغم أن بيانات الجدول الافتراضية أصبحت في `teacher-timetable-default.js`.
+- Android: بناء APK وtest APK نجح، لكن فشل التثبيت عند `INSTALL_FAILED_VERIFICATION_FAILURE` / مهلة package verifier. هذه ليست نتيجة اختبار Java.
+
+### تعديل مصدر الاختبار وworkflow
+- في المستودع الخاص، فرع `validation/android-source-shared-lock-2026-12-20`:
+  - commit `9d816338acb344e7821909964639eb920b9561e5`.
+  - عدّل اختبار قائمة المعلمين ليفحص الأسماء في `teacher-timetable-default.js` ويتأكد أن `index.html` يحمّل هذا الملف، مع إبقاء فحوص واجهة CSV.
+- في المستودع العام، فرع `validation/daily-report-ledger-2026-12-11`:
+  - commit `771283c3a6d82b56d0e04bb3999159cdda14f1bc`.
+  - ثبّت source pin على `9d816338...` وأضاف قبل Gradle instrumentation إعداداً لتعطيل ADB package verifier على محاكي CI المؤقت؛ الهدف تجاوز مهلة التحقق السابقة، وليس تغيير إعدادات التطبيق.
+
+### Run 16 — النتيجة الفعلية
+- الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50710397009
+- Windows job `156479368772`: نجاح كامل؛ نجح root regression suite وWindows application regression suite.
+- Android job `156479368557`:
+  - نجح checkout وتهيئة SDK وNode/Java وprepare-www وCapacitor sync.
+  - نجح بناء Debug APK وinstrumentation APK.
+  - نجح فحص DEX الذي أكد وجود `OwnerDataSharedLockTokenTest`.
+  - فشل فقط تشغيل `connectedDebugAndroidTest` بعد ظهور `Starting 0 tests` ثم `Instrumentation run failed due to Process crashed`.
+- جُمعت diagnostics فعلياً ورفع artifact:
+  - artifact: `android-instrumentation-diagnostics`, ID `17400986144`.
+  - الرابط: https://github.com/yasser3381/mukhbiri-build/actions/runs/50710397009/artifacts/17400986144
+- فحص `logcat-full.txt` وملفات exit-info لا يظهر stack trace من تطبيق Mukhbiri أو من اختبار Java. بدلاً من ذلك، يسجل المحاكي انهيارات متكررة في خدمة Bluetooth native (`SIGABRT` داخل `bt_stack_manage` مع `Can't start stack, last instance: starting HciHal`)، كما يسجل ANR في `com.android.phone` بسبب عدم اكتمال بدء العملية، وتأخراً شديداً وازدحام Binder في `system_server`. ملفا `app-exit-info` و`test-exit-info` لا يحتويان سبب خروج مفصلاً؛ وقائمة instrumentation ومسار test APK أصبحا فارغين عند أخذ اللقطة بعد فشل Gradle.
+- الاستنتاج الدقيق: Run 16 لا يثبت فشل منطق shared-lock ولا نجاح اختبار Android. الأدلة تشير بقوة إلى عدم استقرار بيئة محاكي API 35/خدمات النظام أثناء instrumentation، لكن لا يوجد حتى الآن stack trace يحدد سبب انهيار عملية instrumentation نفسها. لا تعدّل Java أو منطق القفل بناءً على هذا السجل.
+
+### نقطة الاستئناف
+1. Windows على source SHA `9d816338...` اجتاز الاختبارات كاملة في Run 16؛ لا تعِدها على SHA نفسه.
+2. قبل أي تشغيل Android آخر، راجع إعدادات emulator-runner وخيارات صورة API 35 ومواردها، ثم اختر تغييراً واحداً محدداً يعالج استقرار المحاكي (لا تغيّر مصدر التطبيق أو اختبار القفل دون دليل).
+3. في التشغيل التالي اجمع logcat وANR traces قبل تنظيف الحزم، مع تسجيل `adb shell dumpsys activity exit-info` و`adb shell dumpsys dropbox --print` إن كانت متاحة؛ افصل تشخيص انهيار النظام عن انهيار instrumentation.
+4. لا تنشئ تشغيل Windows مكرراً بلا تغيير source؛ يمكن أن يكون تشغيل Android-only على نفس source SHA بعد تعديل workflow، مع توثيق أن Windows ناجح على SHA نفسه.
+5. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر الإصدار `2.0.39` أو manifest أو versionCode، ولا تنشر قبل وجود تحقق Android موثوق واعتماد المصدر وموافقة المستخدم.

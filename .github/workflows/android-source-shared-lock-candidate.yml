@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 2923f48938521943d5ca0d544ad86e2a01276a13
+          ref: 2a5ad46fb51ff764cf0580af7bc714726b3a3663
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 2923f48938521943d5ca0d544ad86e2a01276a13
+          ref: 2a5ad46fb51ff764cf0580af7bc714726b3a3663
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -100,12 +100,13 @@ jobs:
           python3 - "$test_apk" <<'PY'
           import sys, zipfile
           apk = sys.argv[1]
-          expected = "dz/mukhbiri/app/OwnerDataSharedLockTokenTest.class"
+          expected = b"Ldz/mukhbiri/app/OwnerDataSharedLockTokenTest;"
           with zipfile.ZipFile(apk) as archive:
-              matches = [name for name in archive.namelist() if name.endswith(expected)]
+              dex_files = [name for name in archive.namelist() if name.startswith("classes") and name.endswith(".dex")]
+              matches = [name for name in dex_files if expected in archive.read(name)]
           if not matches:
-              raise SystemExit(f"Focused test class missing from {apk}: {expected}")
-          print("Verified instrumentation class:", matches[0])
+              raise SystemExit(f"Focused test class descriptor missing from {apk}: {expected.decode()}")
+          print("Verified instrumentation class descriptor in:", ", ".join(matches))
           PY
       - name: Run focused OwnerData shared-lock instrumentation on API 35
         uses: reactivecircus/android-emulator-runner@v2

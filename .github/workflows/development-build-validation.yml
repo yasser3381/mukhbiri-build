@@ -279,6 +279,18 @@ jobs:
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Write-Host 'Windows installer, blockmap, and latest.yml verified.'
 
+      - name: Upload test packages for download (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mukhbiri-test-${{ github.run_number }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            source/android/app/build/outputs/apk/release/app-release.apk
+            source/desktop-windows/dist/mukhbiri-setup-*.exe
+            source/desktop-windows/dist/mukhbiri-setup-*.exe.blockmap
+            source/desktop-windows/dist/latest.yml
+
       - name: Record local-only build validation result
         shell: pwsh
         run: |

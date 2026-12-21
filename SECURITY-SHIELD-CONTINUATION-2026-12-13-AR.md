@@ -6246,3 +6246,41 @@
 3. في التشغيل التالي اجمع logcat وANR traces قبل تنظيف الحزم، مع تسجيل `adb shell dumpsys activity exit-info` و`adb shell dumpsys dropbox --print` إن كانت متاحة؛ افصل تشخيص انهيار النظام عن انهيار instrumentation.
 4. لا تنشئ تشغيل Windows مكرراً بلا تغيير source؛ يمكن أن يكون تشغيل Android-only على نفس source SHA بعد تعديل workflow، مع توثيق أن Windows ناجح على SHA نفسه.
 5. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر الإصدار `2.0.39` أو manifest أو versionCode، ولا تنشر قبل وجود تحقق Android موثوق واعتماد المصدر وموافقة المستخدم.
+
+
+## Section 375 — إصلاح KVM ونجاح تحقق المنصتين على مصدر موحّد (21 ديسمبر 2026)
+
+### إصلاح محاكي Android
+- في المستودع العام `yasser3381/mukhbiri-build`، فرع `validation/daily-report-ledger-2026-12-11`:
+  - commit `fc4eae8fbe92a7632cc5f800dc976485bb587249`: أضاف خطوة `Enable KVM group perms` قبل `reactivecircus/android-emulator-runner`، باستخدام قاعدة udev للمجموعة kvm وإعادة تحميل القواعد، وحذف `ANDROID_I_WANT_MY_TCG: "yes"`.
+  - بعد مراجعة الملف، ظهر أن Windows وAndroid كانا مثبتين على مصدرين مختلفين. commit `6ef79392fbbe0ace010cfc27216e412f8c89834e` وحّد source pin لكلا الوظيفتين على `9d816338acb344e7821909964639eb920b9561e5`.
+  - commit `7ecfd7ea7e0719878f0f7bb40fc4aca0fe216db0` أضاف تعليقاً إلى workflow لتوليد تشغيل جديد بعد توحيد المرجع؛ لا يغيّر منطق التطبيق أو الاختبارات.
+
+### نتائج التشغيل
+- Run 17: https://github.com/yasser3381/mukhbiri-build/actions/runs/50714930847
+  - commit workflow: `fc4eae8...`.
+  - Windows وAndroid كلاهما نجحا، بما في ذلك خطوة KVM وAndroid instrumentation.
+  - كان هذا التشغيل قبل توحيد source pins؛ لا يُستخدم وحده كدليل على اختبار المصدر نفسه على المنصتين.
+- Run 18: https://github.com/yasser3381/mukhbiri-build/actions/runs/50714947209
+  - commit workflow: `6ef7939...`.
+  - أُلغي قبل بدء jobs بعد وصول commit أحدث؛ لا يمثل فشل اختبار.
+- Run 19: https://github.com/yasser3381/mukhbiri-build/actions/runs/50714969091
+  - commit workflow: `7ecfd7e...`.
+  - Windows shared-lock regression suite: success.
+  - Android API 35 shared-lock build and instrumentation: success.
+  - Android Debug APK وInstrumentation APK بُنيا بنجاح، وفحص DEX للاختبار المستهدف نجح، وخطوة KVM نجحت، و`Run focused OwnerData shared-lock instrumentation on API 35` نجحت.
+  - كلا jobين استخدما source pin نفسه: `9d816338acb344e7821909964639eb920b9561e5`.
+  - لا حاجة لإعادة Run 19 أو إعادة اختبارات Windows/Android على source SHA نفسه.
+
+### حالة المرشح وحدود الاستنتاج
+- أصبح لدينا تحقق Windows وAndroid ناجح على المصدر الخاص المرشح SHA `9d816338...` في Run 19.
+- هذا يثبت نجاح مجموعات التحقق المحددة في workflow، ولا يثبت وحده اكتمال بناء حزم الإصدار النهائية أو اختبار المستخدم للتطبيق والبرنامج على أجهزته.
+- لم يتم دمج المصدر إلى `main` أو فرع feature، ولم يتم تشغيل `build-and-publish.yml`، ولم يتغير manifest أو الإصدار `2.0.39` أو versionCode `29947702`.
+- لا تنشر تحديثاً ولا تغيّر بيانات التحديث قبل مراجعة مسار release وتثبيت source pin معتمد وإنتاج حزم build-only وفحصها، ثم اختبار المستخدم وموافقته.
+
+### نقطة الاستئناف التالية
+1. لا تكرر Run 19 أو اختبارات Windows/Android على SHA `9d816338...`.
+2. راجع رأس فرع المصدر الخاص `validation/android-source-shared-lock-2026-12-20` وتأكد أنه ما زال `9d816338...`، ثم راجع الفروقات مع feature/main دون دمج.
+3. راجع `build-and-publish.yml` في المستودع العام: source branch/SHA الفعلي، خطوات البناء، وأي نشر تلقائي. المسار المعروف سابقاً كان يشير إلى branch قديم `feature/lan-sync-direct-wifi-2026-12-09` عند SHA `a66cc9b...`؛ لا تشغّله قبل تصحيح/اعتماد pin.
+4. حضّر فقط خطة بناء نهائي غير ناشر (build-only) على المرشح المعتمد، بعد التأكد أن الـworkflow لا يرفع manifest أو يحدّث قناة التوزيع تلقائياً. لا تغيّر الإصدار الحالي ولا تنشر.
+5. بعد إنتاج APK وحزمة Windows وفحصهما، سلّم روابط التنزيل/التثبيت للمستخدم ليختبرهما. لا تعتمد المرشح في الخاص ولا تنشر إلى قناة التحديث إلا بعد قبول المستخدم الصريح.

@@ -1,11 +1,11 @@
-# 2.0.40 release candidate: signed Android and Windows packages from validated shared-lock source a1eadd0f44018fad977402403dc3036ba6aa880f.
+# 2.0.41 release candidate: signed Android and Windows packages from source 2b761572cdec15bc1c29ecb03f4134ef5a12ddde, which verifies the APK SHA-256 before install.
 # Historical 2.0.39 release retry: fix the real loan-document handler ReferenceError by mapping regNo from the validated form variable reg; source commit d100c2cc477618b8d08fae5ac7d4e96d33b3e3df.
 # 2.0.38 retry after Windows suite fixes: source commits 047b525da8ed83f03eb692eca3927dc4b6fe5391 and 9475964a61726e6826eefc1bf5e4c48e6350d9c9.
 # 2.0.38 retry: re-run the complete source and Windows suites after correcting Windows-runner test paths and refreshing A2/A3, in-flow QR, and weekly schedule assertions (source head b4d5996a1d2805e2073dc06e9c55b7b0a1e6ef60).
 # Retry after development branch advanced beyond stale 236cdf2 checkout: 44414d2462a046d9e90f472b1471757c81d62bcf.
 # Retry Chromium after correcting the test timeout-helper syntax; prior passing suites remain skipped for this resume.
 # Source snapshot validation is pinned to the latest development branch head.
-name: Build and publish Mukhbiri 2.0.40
+name: Build and publish Mukhbiri 2.0.41
 # 2.0.38: Arabic brochure/poster/cabinet-label library plus Android/Windows recovery and print improvements; publish only after full regression and Chromium/PDF checks pass.
 # 2.0.38 release source: feature/brochure-trifold-template-2026-12-08; includes 55 Arabic library documents and hazard-specific SVG labels.
 # 2.0.38 validation retry: source branch now includes the corrected A2/A3 and independent academic-numbering regression assertions.
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mukhbiri-2.0.40-publish
+  group: mukhbiri-2.0.41-publish
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: a1eadd0f44018fad977402403dc3036ba6aa880f
+          ref: 2b761572cdec15bc1c29ecb03f4134ef5a12ddde
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -103,8 +103,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sourceVersion = (Get-Content source/package.json -Raw | ConvertFrom-Json).version
           $windowsVersion = (Get-Content source/desktop-windows/package.json -Raw | ConvertFrom-Json).version
-          if ($sourceVersion -ne '2.0.40' -or $windowsVersion -ne $sourceVersion) {
-            throw "Expected source and Windows package versions to be 2.0.40; found $sourceVersion / $windowsVersion."
+          if ($sourceVersion -ne '2.0.41' -or $windowsVersion -ne $sourceVersion) {
+            throw "Expected source and Windows package versions to be 2.0.41; found $sourceVersion / $windowsVersion."
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
             throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
@@ -265,6 +265,19 @@ jobs:
           $apk = 'android/app/build/outputs/apk/release/app-release.apk'
           if (!(Test-Path $apk)) { throw 'Signed Android APK was not generated.' }
 
+      - name: Compute signed APK SHA-256 for the update manifest
+        id: apk_sha
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          if (!(Test-Path $apk)) { throw 'Signed Android APK was not generated; cannot publish a manifest hash.' }
+          $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -notmatch '^[0-9a-f]{64}$') { throw 'Computed APK SHA-256 is malformed.' }
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Signed APK SHA-256: $hash"
+
       - name: Remove Android signing key from runner workspace
         if: always()
         shell: pwsh
@@ -294,7 +307,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
           $m = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
           if (!$m.Success -or $m.Groups[1].Value -ne 'dz.mukhbiri.app' -or
-              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.40') {
+              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.41') {
             throw 'APK application ID, versionCode, or versionName does not match the expected release.'
           }
           $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -318,7 +331,7 @@ jobs:
             throw 'APK signer certificate does not match the trusted original Android certificate; publication stopped.'
           }
           "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Verified Android 2.0.40 APK; versionCode=$versionCode and trusted signing certificate."
+          Write-Host "Verified Android 2.0.41 APK; versionCode=$versionCode and trusted signing certificate."
 
       - name: Install Windows dependencies and run Windows regression suite
         working-directory: source/desktop-windows
@@ -335,7 +348,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.40.exe', 'dist/mukhbiri-setup-2.0.40.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.41.exe', 'dist/mukhbiri-setup-2.0.41.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -374,17 +387,17 @@ jobs:
         with:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
-          tag_name: v2.0.40
-          name: المخبري المتميز 2.0.40
+          tag_name: v2.0.41
+          name: المخبري المتميز 2.0.41
           body: |
-            تحديث المخبري المتميز 2.0.40:
-            - إضافة المزامنة المحلية المباشرة بين Android وWindows عبر شبكة Wi-Fi نفسها دون وسيط سحابي.
-            - إقران الأجهزة والتحقق من هوية الطرف ومفاتيحه، مع تشفير رسائل المزامنة والتحقق من سلامة البيانات.
-            - تحسينات وتغطية اختبارية لتوافق المزامنة وتخزين الأجهزة على المنصتين.
+            تحديث المخبري المتميز 2.0.41:
+            - التحقق من بصمة SHA-256 لملف تحديث Android قبل فتح المثبت، وإيقاف التثبيت إذا لم تطابق البصمة المنشورة.
+            - تخزين البصمة المتوقعة عند بدء التنزيل ومقارنتها ببصمة الملف الفعلي داخل مكوّن التحديث الأصلي.
+            - رفض بيانات التحديث التي لا تحمل بصمة صحيحة، مع الحفاظ على التحقق من رابط التنزيل واسم الإصدار ورقم البناء.
             - يتضمن الإصدار أيضاً تحسينات الأرشفة والترقيم والطباعة واستعادة البيانات المضافة في الإصدارات السابقة.
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.40.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.40.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.41.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.41.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true
@@ -395,10 +408,10 @@ jobs:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
-          name: Android latest - 2.0.40
+          name: Android latest - 2.0.41
           body: |
-            تحديث Android 2.0.40 لتطبيق المخبري المتميز.
-            مزامنة محلية مشفرة بين Android وWindows عبر Wi-Fi، مع إقران الأجهزة والتحقق من الهوية وسلامة البيانات.
+            تحديث Android 2.0.41 لتطبيق المخبري المتميز.
+            التحقق من بصمة SHA-256 لملف التحديث قبل التثبيت، مع إيقاف التثبيت عند عدم تطابق البصمة المنشورة.
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -407,12 +420,17 @@ jobs:
         uses: actions/github-script@v7
         env:
           ANDROID_VERSION_CODE: ${{ steps.android_meta.outputs.version_code }}
+          ANDROID_APK_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
         with:
           github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           script: |
             const versionCode = Number(process.env.ANDROID_VERSION_CODE);
             if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
               throw new Error('Android versionCode is invalid.');
+            }
+            const apkSha256 = String(process.env.ANDROID_APK_SHA256 || '').trim().toLowerCase();
+            if (!/^[0-9a-f]{64}$/.test(apkSha256)) {
+              throw new Error('APK SHA-256 is missing or malformed; refusing to publish the Android manifest.');
             }
             const path = 'android-latest.json';
             const { data: currentFile } = await github.rest.repos.getContent({
@@ -425,18 +443,19 @@ jobs:
             const manifest = {
               appId: 'dz.mukhbiri.app',
               versionCode,
-              versionName: '2.0.40',
+              versionName: '2.0.41',
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
-              releaseNotes: 'إضافة المزامنة المحلية المباشرة المشفرة بين Android وWindows عبر شبكة Wi-Fi نفسها دون وسيط سحابي.\n- إقران الأجهزة والتحقق من هوية الطرف ومفاتيحه وسلامة رسائل المزامنة.\n- تحسينات توافق وتخزين الأجهزة واختبارات المنصتين.'
+              sha256: apkSha256,
+              releaseNotes: 'التحقق من بصمة SHA-256 لملف تحديث Android قبل فتح المثبت.\n- إيقاف التثبيت إذا لم تطابق بصمة الملف البصمة المنشورة.\n- رفض بيانات التحديث التي لا تحمل بصمة صحيحة.'
             };
             await github.rest.repos.createOrUpdateFileContents({
               owner: 'yasser3381',
               repo: 'mukhbiri-updates',
               path,
-              message: 'release(android): publish Mukhbiri 2.0.40 update manifest',
+              message: 'release(android): publish Mukhbiri 2.0.41 update manifest',
               sha: currentFile.sha,
               branch: 'main',
               content: Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64')
             });
-            core.info('Android 2.0.40 update manifest published.');
+            core.info(`Android 2.0.41 update manifest published with APK SHA-256 ${apkSha256}.`);

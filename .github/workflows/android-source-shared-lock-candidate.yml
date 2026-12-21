@@ -1,4 +1,5 @@
 name: Validate private Android shared-lock candidate
+# Both platform jobs must validate the same immutable private-source candidate SHA.
 
 on:
   workflow_dispatch:

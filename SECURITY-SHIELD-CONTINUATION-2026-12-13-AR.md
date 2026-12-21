@@ -6146,3 +6146,25 @@
   1. تحقق من Windows root suite؛ يجب أن يتجاوز الآن تحميل platform-storage test. إذا نجح، تحقق من وصوله إلى `desktop-windows npm ci` ثم `desktop-windows npm test`.
   2. تحقق من Android أن Gradle instrumentation بدأ فعلياً. إذا فشل، راجع diagnostics وlogcat وexit-info؛ لا تستنتج سبباً غير ظاهر في السجل.
   3. لا تكرر اختبارات ناجحة على SHA نفسه، ولا تدمج إلى feature/main، ولا تشغل build-and-publish أو تغير manifest/versionCode أو تنشر قبل اكتمال تحقق المنصتين على المصدر نفسه واعتماد المستخدم.
+
+
+## Section 372 — تصحيح اختبار الطباعة وتحسين تشخيص Android (21 ديسمبر 2026)
+
+### تصحيح Windows في مصدر المرشح
+- على المستودع الخاص، فرع `validation/android-source-shared-lock-2026-12-20`، تم تعديل اختبار `print-layout.test.js` فقط.
+- commit: `2a5ad46fb51ff764cf0580af7bc714726b3a3663`.
+- أزيل التوقع القديم الذي كان يطلب من نسخة Windows استدعاء `previewDocumentWithQr(...)`، وأصبح الاختبار يطلب `return runPrint()` لكل من `index.html` و`desktop-windows/index.html`.
+- لم يتم تغيير وظيفة الطباعة في التطبيق؛ هذا تعديل اختبار يتوافق مع مسار المعاينة الموحد الحالي. يجب أن يؤكد التشغيل الجديد عدم وجود إخفاقات أخرى في Windows.
+
+### تحسين تشخيص Android في workflow العام
+- على المستودع العام، فرع `validation/daily-report-ledger-2026-12-11`:
+  - commit `eff24554cd6af0f5a09d4e45df41f96b257c5b6b` أضاف حفظ logcat الكامل وسجل crash buffer ومعلومات خروج التطبيق والاختبار إلى ملفات تشخيصية، مع رفعها كـ artifact عند الفشل.
+  - commit `14b58cf411e3e1fa9ede21d3622b9491c16b4976` عدّل فحص test APK ليتحقق من descriptor الاختبار داخل ملفات DEX (وليس البحث عن ملف .class غير موجود عادة داخل APK)، وثبّت وظيفتي Windows وAndroid على source SHA الجديد أعلاه.
+- فحص وجود descriptor يثبت تضمين صنف الاختبار في APK فقط؛ ولا يحل محل نجاح AndroidJUnitRunner أو نجاح الاختبار الفعلي.
+- المصدر المثبت حالياً في workflow: `2a5ad46fb51ff764cf0580af7bc714726b3a3663`.
+
+### نقطة الاستئناف
+1. تحقق من أن GitHub Actions أنشأ التشغيل الناتج عن commit workflow `14b58cf411e3e1fa9ede21d3622b9491c16b4976`؛ لم يظهر تشغيل في الاستعلام الأول عن commit، لذلك لا تسجل رقماً أو نتيجة قبل التحقق من صفحة Actions.
+2. إذا بدأ التشغيل، تابع هذا التشغيل وحده. Windows يجب أن يمر من root suite ثم Windows suite؛ Android يجب أن يمر بفحص DEX ثم instrumentation.
+3. إذا فشل Android، حمّل artifact `android-instrumentation-diagnostics` وافحص logcat-full وlogcat-crash وexit-info قبل أي تعديل آخر.
+4. لا تكرر اختبارات ناجحة على SHA نفسه. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر الإصدار `2.0.39` أو manifest أو versionCode، ولا تنشر قبل اكتمال تحقق المنصتين وموافقة المستخدم.

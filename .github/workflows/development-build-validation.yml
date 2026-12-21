@@ -1,9 +1,15 @@
+# 2026-12-21: Test-only build of private branch feature/recovery-choice-button-2026-12-21 (recovery-choice button in both blocked-save messages). Source branch is selectable; no upload, release, update, or manifest change.
 # 2026-12-09: Run local Android/Windows package validation only after full regression #48372815151 passed (483 root tests, Windows, Chromium print preview, five-page PDF QR). Keep version 2.0.38; no upload, release, update, or manifest change.
 name: Development build validation (Android and Windows, no release)
 
 # Test-only package build on the public runner. Never uploads, publishes, or changes update manifests.
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Private source branch or commit to build (test only)"
+        required: false
+        default: "feature/recovery-choice-button-2026-12-21"
   push:
     branches: [main]
     paths:
@@ -35,7 +41,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: feature/document-archive-numbering-print-ux-2026-12-09
+          ref: ${{ inputs.source_ref || 'feature/recovery-choice-button-2026-12-21' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -80,8 +86,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sharedVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $windowsVersion = (Get-Content desktop-windows/package.json -Raw | ConvertFrom-Json).version
-          if ($sharedVersion -ne '2.0.38' -or $windowsVersion -ne $sharedVersion) {
-            throw "Expected protected baseline 2.0.38 in both packages; found $sharedVersion / $windowsVersion."
+          if ([string]::IsNullOrWhiteSpace($sharedVersion) -or $windowsVersion -ne $sharedVersion) {
+            throw "Windows and shared app versions must match; found $sharedVersion / $windowsVersion."
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_KS_PASSWORD)) {
             throw 'MUKHBIRI_KS_PASSWORD is missing; signed Android build is not permitted.'
@@ -186,6 +192,7 @@ jobs:
           if (!$codeMatch.Success) { throw 'Embedded Android versionCode is missing.' }
           $versionCode = [int64]$codeMatch.Groups[1].Value
           if ($versionCode -lt 1) { throw 'Android versionCode is invalid.' }
+          $sourceVersion = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
 
           $aapt = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/aapt.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$aapt) { throw 'aapt.exe was not found.' }
@@ -193,7 +200,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
           $meta = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
           if (!$meta.Success -or $meta.Groups[1].Value -ne 'dz.mukhbiri.app' -or
-              [int64]$meta.Groups[2].Value -ne $versionCode -or $meta.Groups[3].Value -ne '2.0.38') {
+              [int64]$meta.Groups[2].Value -ne $versionCode -or $meta.Groups[3].Value -ne $sourceVersion) {
             throw 'APK application ID, versionCode, or versionName does not match the protected source.'
           }
 
@@ -212,7 +219,7 @@ jobs:
 
           $apkHash = (Get-FileHash $apk -Algorithm SHA256).Hash
           $apkSize = (Get-Item $apk).Length
-          "APK: version 2.0.38; versionCode $versionCode; $apkSize bytes; SHA-256 $apkHash; trusted certificate verified." |
+          "APK: version $sourceVersion; versionCode $versionCode; $apkSize bytes; SHA-256 $apkHash; trusted certificate verified." |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Write-Host 'Android package version, app ID, and original signing certificate verified.'
 
@@ -231,9 +238,10 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
+          $windowsVersion = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
           $required = @(
-            'dist/mukhbiri-setup-2.0.38.exe',
-            'dist/mukhbiri-setup-2.0.38.exe.blockmap',
+            "dist/mukhbiri-setup-$windowsVersion.exe",
+            "dist/mukhbiri-setup-$windowsVersion.exe.blockmap",
             'dist/latest.yml'
           )
           foreach ($file in $required) {
@@ -245,25 +253,27 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = 'dist/mukhbiri-setup-2.0.38.exe'
-          $blockmap = 'dist/mukhbiri-setup-2.0.38.exe.blockmap'
+          $windowsVersion = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
+          $escapedVersion = [regex]::Escape($windowsVersion)
+          $exe = "dist/mukhbiri-setup-$windowsVersion.exe"
+          $blockmap = "dist/mukhbiri-setup-$windowsVersion.exe.blockmap"
           $latest = Get-Content 'dist/latest.yml' -Raw
-          if ($latest -notmatch '(?m)^version:\s*2\.0\.38\s*$') {
-            throw 'latest.yml does not describe Windows version 2.0.38.'
+          if ($latest -notmatch "(?m)^version:\s*$escapedVersion\s*$") {
+            throw "latest.yml does not describe Windows version $windowsVersion."
           }
-          if ($latest -notmatch 'mukhbiri-setup-2\.0\.38\.exe') {
+          if ($latest -notmatch "mukhbiri-setup-$escapedVersion\.exe") {
             throw 'latest.yml does not reference the expected Windows installer.'
           }
           foreach ($file in @($exe, $blockmap)) {
             if ((Get-Item $file).Length -lt 1000) { throw "Build output is unexpectedly small: $file" }
           }
           $exeInfo = (Get-Item $exe).VersionInfo
-          if ($exeInfo.ProductVersion -and $exeInfo.ProductVersion -notmatch '^2\.0\.38') {
+          if ($exeInfo.ProductVersion -and $exeInfo.ProductVersion -notmatch "^$escapedVersion") {
             throw "Windows installer ProductVersion is unexpected: $($exeInfo.ProductVersion)"
           }
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
           $exeSize = (Get-Item $exe).Length
-          "Windows: version 2.0.38; $exeSize bytes; SHA-256 $exeHash; NSIS installer and blockmap verified." |
+          "Windows: version $windowsVersion; $exeSize bytes; SHA-256 $exeHash; NSIS installer and blockmap verified." |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Write-Host 'Windows installer, blockmap, and latest.yml verified.'
 

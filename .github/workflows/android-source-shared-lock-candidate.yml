@@ -90,6 +90,23 @@ jobs:
       - name: Build Android debug APK and instrumentation APK
         working-directory: source/android
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+      - name: Verify instrumentation APK contains the focused test class
+        working-directory: source/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_apk="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+          test -s "$test_apk"
+          python3 - "$test_apk" <<'PY'
+          import sys, zipfile
+          apk = sys.argv[1]
+          expected = "dz/mukhbiri/app/OwnerDataSharedLockTokenTest.class"
+          with zipfile.ZipFile(apk) as archive:
+              matches = [name for name in archive.namelist() if name.endswith(expected)]
+          if not matches:
+              raise SystemExit(f"Focused test class missing from {apk}: {expected}")
+          print("Verified instrumentation class:", matches[0])
+          PY
       - name: Run focused OwnerData shared-lock instrumentation on API 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -99,7 +116,33 @@ jobs:
           profile: pixel_2
           disable-animations: true
           working-directory: source/android
-          script: >-
-            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest || { test_status=$?; echo "=== Android instrumentation failure diagnostics ==="; adb devices -l || true; adb shell pm list instrumentation || true; adb shell pm path dz.mukhbiri.app.test || true; adb logcat -d -v threadtime -t 10000 | grep -Ei 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_kill|Process:|Fatal signal|lowmemorykiller|lmkd|instrumentation|dz\\.mukhbiri\\.app|TestRunner' | tail -n 400 || true; echo "=== App process exit information ==="; adb shell dumpsys activity exit-info dz.mukhbiri.app || true; adb shell dumpsys activity exit-info dz.mukhbiri.app.test || true; exit "$test_status"; }
+          script: |
+            set +e
+            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
+            test_status=$?
+            if [ "$test_status" -ne 0 ]; then
+              mkdir -p diagnostics
+              adb devices -l > diagnostics/adb-devices.txt 2>&1 || true
+              adb shell pm list instrumentation > diagnostics/instrumentations.txt 2>&1 || true
+              adb shell pm path dz.mukhbiri.app.test > diagnostics/test-apk-path.txt 2>&1 || true
+              adb logcat -d -v threadtime > diagnostics/logcat-full.txt 2>&1 || true
+              adb logcat -b crash -d -v threadtime > diagnostics/logcat-crash.txt 2>&1 || true
+              adb shell dumpsys activity exit-info dz.mukhbiri.app > diagnostics/app-exit-info.txt 2>&1 || true
+              adb shell dumpsys activity exit-info dz.mukhbiri.app.test > diagnostics/test-exit-info.txt 2>&1 || true
+              echo "=== Android crash buffer ==="
+              cat diagnostics/logcat-crash.txt || true
+              echo "=== App exit information ==="
+              cat diagnostics/app-exit-info.txt || true
+              echo "=== Test process exit information ==="
+              cat diagnostics/test-exit-info.txt || true
+            fi
+            exit "$test_status"
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+      - name: Upload Android instrumentation diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-diagnostics
+          path: source/android/diagnostics/*.txt
+          if-no-files-found: warn

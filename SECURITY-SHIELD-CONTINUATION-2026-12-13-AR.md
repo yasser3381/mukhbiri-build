@@ -6168,3 +6168,11 @@
 2. إذا بدأ التشغيل، تابع هذا التشغيل وحده. Windows يجب أن يمر من root suite ثم Windows suite؛ Android يجب أن يمر بفحص DEX ثم instrumentation.
 3. إذا فشل Android، حمّل artifact `android-instrumentation-diagnostics` وافحص logcat-full وlogcat-crash وexit-info قبل أي تعديل آخر.
 4. لا تكرر اختبارات ناجحة على SHA نفسه. لا تدمج إلى feature/main، ولا تشغّل build-and-publish، ولا تغيّر الإصدار `2.0.39` أو manifest أو versionCode، ولا تنشر قبل اكتمال تحقق المنصتين وموافقة المستخدم.
+
+
+### تحديث تشغيل Actions بعد إنشاء Section 372
+- تأكد وجود التشغيلين الناتجين عن دفعتَي workflow:
+  - Run [50705447123](https://github.com/yasser3381/mukhbiri-build/actions/runs/50705447123) (رقم 13)، commit workflow `eff24554cd6af0f5a09d4e45df41f96b257c5b6b`: حالته `in_progress` عند آخر فحص، ووظيفتا Android وWindows بدأتا.
+  - Run [50705459383](https://github.com/yasser3381/mukhbiri-build/actions/runs/50705459383) (رقم 14)، commit workflow `14b58cf411e3e1fa9ede21d3622b9491c16b4976`: حالته `pending` بلا jobs بعد، وينتظر التشغيل السابق ضمن concurrency.
+- Run 13 لا يحتوي بعد على فحص DEX الجديد أو source pin الجديد؛ لأنه يستخدم commit workflow السابق. Run 14 هو التشغيل الذي يختبر المصدر الخاص الجديد `2a5ad46...` وفحص DEX.
+- نقطة المتابعة الصحيحة: انتظر نهاية Run 13 ثم تابع Run 14. لا تنشئ أي تشغيل إضافي، ولا تعتبر أي منهما ناجحاً قبل اكتمال Android وWindows.

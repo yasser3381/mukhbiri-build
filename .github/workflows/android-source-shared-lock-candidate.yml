@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 2a5ad46fb51ff764cf0580af7bc714726b3a3663
+          ref: 65f75dac2d8a86db9cfbcb9637cf357c1b55a639
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 2a5ad46fb51ff764cf0580af7bc714726b3a3663
+          ref: 65f75dac2d8a86db9cfbcb9637cf357c1b55a639
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -108,6 +108,34 @@ jobs:
               raise SystemExit(f"Focused test class descriptor missing from {apk}: {expected.decode()}")
           print("Verified instrumentation class descriptor in:", ", ".join(matches))
           PY
+      - name: Prepare post-emulator diagnostics script
+        working-directory: source/android
+        shell: bash
+        run: |
+          cat > ci-android-instrumentation.sh <<'SH'
+          #!/usr/bin/env bash
+          set +e
+          ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
+          test_status=$?
+          if [ "$test_status" -ne 0 ]; then
+            mkdir -p diagnostics
+            adb devices -l > diagnostics/adb-devices.txt 2>&1
+            adb shell pm list instrumentation > diagnostics/instrumentations.txt 2>&1
+            adb shell pm path dz.mukhbiri.app.test > diagnostics/test-apk-path.txt 2>&1
+            adb logcat -d -v threadtime > diagnostics/logcat-full.txt 2>&1
+            adb logcat -b crash -d -v threadtime > diagnostics/logcat-crash.txt 2>&1
+            adb shell dumpsys activity exit-info dz.mukhbiri.app > diagnostics/app-exit-info.txt 2>&1
+            adb shell dumpsys activity exit-info dz.mukhbiri.app.test > diagnostics/test-exit-info.txt 2>&1
+            echo "=== Android crash buffer ==="
+            cat diagnostics/logcat-crash.txt
+            echo "=== App exit information ==="
+            cat diagnostics/app-exit-info.txt
+            echo "=== Test process exit information ==="
+            cat diagnostics/test-exit-info.txt
+          fi
+          exit "$test_status"
+          SH
+          chmod +x ci-android-instrumentation.sh
       - name: Run focused OwnerData shared-lock instrumentation on API 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -117,27 +145,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           working-directory: source/android
-          script: |
-            set +e
-            ./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=dz.mukhbiri.app.OwnerDataSharedLockTokenTest
-            test_status=$?
-            if [ "$test_status" -ne 0 ]; then
-              mkdir -p diagnostics
-              adb devices -l > diagnostics/adb-devices.txt 2>&1 || true
-              adb shell pm list instrumentation > diagnostics/instrumentations.txt 2>&1 || true
-              adb shell pm path dz.mukhbiri.app.test > diagnostics/test-apk-path.txt 2>&1 || true
-              adb logcat -d -v threadtime > diagnostics/logcat-full.txt 2>&1 || true
-              adb logcat -b crash -d -v threadtime > diagnostics/logcat-crash.txt 2>&1 || true
-              adb shell dumpsys activity exit-info dz.mukhbiri.app > diagnostics/app-exit-info.txt 2>&1 || true
-              adb shell dumpsys activity exit-info dz.mukhbiri.app.test > diagnostics/test-exit-info.txt 2>&1 || true
-              echo "=== Android crash buffer ==="
-              cat diagnostics/logcat-crash.txt || true
-              echo "=== App exit information ==="
-              cat diagnostics/app-exit-info.txt || true
-              echo "=== Test process exit information ==="
-              cat diagnostics/test-exit-info.txt || true
-            fi
-            exit "$test_status"
+          script: bash ./ci-android-instrumentation.sh
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
       - name: Upload Android instrumentation diagnostics

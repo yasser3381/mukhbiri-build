@@ -6310,3 +6310,22 @@
 - الخطوة التالية هي إعداد مسار build-only منفصل ومعزول في فرع التحقق العام، ي checkout المصدر الخاص عند SHA ثابت `9d816338...`، وينتج APK وWindows installer/portable package دون رفع Releases أو تحديث manifest أو لمس أسرار/توقيع الإصدار المنشور.
 - قبل إضافة هذا المسار، راجع أوامر البناء الحالية ومتطلبات التوقيع واسماء المخرجات، وصمم gates واضحة تؤكد عدم وجود أي خطوة نشر. بعد ذلك يمكن تشغيله لإنتاج حزم مرشحة للتجربة اليدوية فقط.
 - بعد اختبار المستخدم للحزمتين وقبولهما، يُراجع اعتماد المصدر في المستودع الخاص، ثم يُحضّر تعديل نشر منفصل بموافقة المستخدم. لا تُعامل نجاح Run 19 وحده كإذن نشر.
+
+
+## Section 377 — تدقيق متطلبات بناء الحزم دون نشر (21 ديسمبر 2026)
+
+- جرى فحص ملفات المصدر عند فرع `validation/android-source-shared-lock-2026-12-20`، HEAD `9d816338...`.
+- الجذر `package.json` يعرّف الإصدار `2.0.39`، ويحتوي على `prepare-www` ومجموعة الاختبارات الجذرية. لا يوجد `android/package.json` في المصدر؛ Android يُولّد عبر Capacitor.
+- `desktop-windows/package.json` يعرّف `build` على أنه `node sync-ui-assets.js && electron-builder --win --publish never`. هدف Windows هو NSIS installer بمعمارية ia32، واسم الحزمة `mukhbiri-setup-2.0.39.exe`. توجد إعدادات GitHub provider في metadata، لكن أمر build الحالي يمرر `--publish never` صراحة.
+- مسار Android release المعتمد في workflow الحالي:
+  1. `npm run prepare-www`.
+  2. `npx cap add android`.
+  3. استعادة `mukhbiri.keystore` من checkout تاريخي ثابت للمصدر الخاص، ثم نسخها مؤقتاً إلى source.
+  4. `MUKHBIRI_REQUIRE_RELEASE_SIGNING=1 npx cap sync android` ثم `node post-sync.js`.
+  5. `gradlew assembleRelease`.
+  6. حذف ملف keystore المؤقت من مساحة runner.
+  7. التحقق من applicationId وversionCode وversionName وبصمة شهادة APK مقابل fingerprint موثوق.
+- لا تنفذ بناء Android release موقّعاً دون المحافظة على نفس مسار المفتاح التاريخي وفحوص البصمة. لا تطبع أو تسجل أي مادة سرية.
+- تم فحص manifest الحالي في `yasser3381/mukhbiri-updates/android-latest.json`: appId `dz.mukhbiri.app`, versionName `2.0.39`, versionCode `29947702`. لم يتغير.
+- توجد نقطة تسليم لم تُحسم قبل تنفيذ build-only: يجب توفير ملفات APK وWindows installer للمستخدم كي يختبرهما. المستخدم سبق أن فضّل تجنب GitHub Actions Artifacts لتوفير الموارد، لذلك لا تضف upload-artifact تلقائياً. لا تنشئ Release أو ترفع binaries إلى `mukhbiri-updates` أو تعدل manifest دون موافقة صريحة.
+- لا يوجد حالياً مسار build-only منفصل ثبت أنه ينتج الحزم ويتيح تنزيلها دون نشر. قبل إنشاء هذا المسار، يلزم تحديد وسيلة تسليم آمنة للحزم المرشحة (مثل artifact مؤقت محدود المدة أو draft candidate release في مستودع البناء)، مع عدم لمس قناة التحديث الحية.

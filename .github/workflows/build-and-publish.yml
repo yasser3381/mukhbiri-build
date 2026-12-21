@@ -160,6 +160,8 @@ jobs:
         run: |
           npm install --no-audit --no-fund --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw 'Root npm install failed.' }
+          node desktop-windows/sync-ui-assets.js
+          if ($LASTEXITCODE -ne 0) { throw 'Windows shared UI synchronization failed.' }
           if ($env:MUKHBIRI_RESUME_CHROMIUM -eq 'true') {
             Write-Host 'Skipping source regression suite already passed in run 63; only the corrected Chromium path is being resumed.'
           } else {

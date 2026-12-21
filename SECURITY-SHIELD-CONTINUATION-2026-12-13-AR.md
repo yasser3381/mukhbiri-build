@@ -6380,3 +6380,34 @@
 - الخطوة النشطة عند آخر فحص: `Build signed Android release`. لا توجد خطوة فاشلة حتى الآن.
 - بعد نجاحها، يجب التحقق من APK والتوقيع وبصمة الشهادة وversionCode، ثم اختبار Windows regression suite وبناء المثبت. النشر لن يبدأ إلا بعد اجتياز كل هذه المراحل.
 - Run 75: https://github.com/yasser3381/mukhbiri-build/actions/runs/50717225920
+
+
+## 382. اكتمال بناء ونشر الإصدار 2.0.40 والتحقق من القناة الحية (21 ديسمبر 2026)
+
+- اكتمل Run 75 بنجاح كامل، ID `50717225920`، على commit المستودع العام `307a3427dbc66238d65240ea86cca71c461e3970`:
+  https://github.com/yasser3381/mukhbiri-build/actions/runs/50717225920
+- كل خطوات الوظيفة `build-and-publish` انتهت `success`، بما فيها:
+  - اختبارات المصدر بعد مزامنة واجهة Windows، واختبارات المطويات والملصقات، وفحوص Chromium.
+  - بناء APK الموقّع والتحقق من applicationId والإصدار وبصمة شهادة التوقيع الأصلية.
+  - إزالة ملف مفتاح التوقيع من مساحة runner المؤقتة.
+  - اختبارات Windows regression وبناء NSIS installer بمعمارية ia32.
+  - التحقق من أن Android versionCode الجديد أكبر من المنشور السابق.
+  - رفع الحزمتين مباشرة إلى قناة التحديث المعتادة وتحديث manifest بعد نجاح الرفع.
+- إصدار Android الحي تأكد من قراءة `mukhbiri-updates/android-latest.json`:
+  - appId: `dz.mukhbiri.app`
+  - versionName: `2.0.40`
+  - versionCode: `29963693` (السابق `29947702`)
+  - publishedAt: `2026-12-21T02:58:42.496Z`
+  - APK: https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk
+  - manifest: https://github.com/yasser3381/mukhbiri-updates/blob/main/android-latest.json
+- تم التحقق من Release Windows المنشور `v2.0.40` وأنه ليس draft ولا prerelease، وأن الأصول الثلاثة مرفوعة:
+  - Installer: https://github.com/yasser3381/mukhbiri-updates/releases/download/v2.0.40/mukhbiri-setup-2.0.40.exe
+  - Update metadata: https://github.com/yasser3381/mukhbiri-updates/releases/download/v2.0.40/latest.yml
+  - Blockmap: https://github.com/yasser3381/mukhbiri-updates/releases/download/v2.0.40/mukhbiri-setup-2.0.40.exe.blockmap
+  - Release page: https://github.com/yasser3381/mukhbiri-updates/releases/tag/v2.0.40
+- بصمات SHA-256 المنشورة كما أعادتها GitHub:
+  - Windows installer: `7019760924abde5ad196640ce85e9ece442c009539afc33379c1de318ba5b19a`
+  - Android APK: `8fbf452ca88e470000eea544a46ef4566374dad0c20903b954dfe3b3c0ffb1fd`
+- لا توجد حاجة إلى إعادة Run 19 أو اختبارات Run 75 على نفس commits. لا تستخدم Artifacts ولا تنشئ قناة تجريبية.
+- الحالة الآن: النشر التقني اكتمل والتحقق من الروابط والـmanifest ناجح. المتبقي هو تثبيت المستخدم للتحديث على Android وWindows واختبار الاستخدام الفعلي وإبلاغنا بالنتيجة؛ لا تعتبر قبول المستخدم أو الاختبار الميداني قد حدثا بعد.
+- نقطة الاستئناف: ابدأ من الإصدار المنشور `2.0.40`، ولا تعد إلى تشخيص Run 74/75 إلا إذا أبلغ المستخدم عن عطل قابل لإعادة الإنتاج. بعد نجاح اختباره الشخصي للمنصتين، يُتبع اتفاق اعتماد الإصدار في المستودع الخاص مع الحفاظ على التفاصيل والأسرار الخاصة.

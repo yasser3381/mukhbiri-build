@@ -19,11 +19,11 @@ Public repository dedicated to controlled, free GitHub Actions validation, Andro
 
 ## Latest verified public release
 
-- Latest published version: `2.0.39` (verified from successful build-and-publish run #73 on 2026-12-10).
-- Android update manifest: [android-latest.json](https://raw.githubusercontent.com/yasser3381/mukhbiri-updates/main/android-latest.json) — versionName `2.0.39`, versionCode `29947702`.
+- Latest published version: `2.0.40` (verified from successful build-and-publish run #75 on 2026-12-21).
+- Android update manifest: [android-latest.json](https://raw.githubusercontent.com/yasser3381/mukhbiri-updates/main/android-latest.json) — versionName `2.0.40`, versionCode `29963693`.
 - Android APK: [direct download](https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk).
-- Windows release: [v2.0.39](https://github.com/yasser3381/mukhbiri-updates/releases/tag/v2.0.39).
-- Successful publication run: [GitHub Actions #73](https://github.com/yasser3381/mukhbiri-build/actions/runs/48438942783).
+- Windows release: [v2.0.40](https://github.com/yasser3381/mukhbiri-updates/releases/tag/v2.0.40).
+- Successful publication run: [GitHub Actions #75](https://github.com/yasser3381/mukhbiri-build/actions/runs/50717225920).
 
 ## Workflows
 

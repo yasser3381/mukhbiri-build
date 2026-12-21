@@ -107,6 +107,8 @@ jobs:
         run: |
           npm install --no-audit --no-fund --no-package-lock
           if ($LASTEXITCODE -ne 0) { throw 'Root dependency installation failed.' }
+          node desktop-windows/sync-ui-assets.js
+          if ($LASTEXITCODE -ne 0) { throw 'Windows UI asset synchronization failed.' }
           npm test
           if ($LASTEXITCODE -ne 0) { throw 'Root regression suite failed; package build stopped.' }
 

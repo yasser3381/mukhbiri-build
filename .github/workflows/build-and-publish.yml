@@ -5,7 +5,7 @@
 # Retry after development branch advanced beyond stale 236cdf2 checkout: 44414d2462a046d9e90f472b1471757c81d62bcf.
 # Retry Chromium after correcting the test timeout-helper syntax; prior passing suites remain skipped for this resume.
 # Source snapshot validation is pinned to the latest development branch head.
-name: Build and publish Mukhbiri 2.0.44
+name: Build and publish Mukhbiri 2.0.45
 # 2.0.38: Arabic brochure/poster/cabinet-label library plus Android/Windows recovery and print improvements; publish only after full regression and Chromium/PDF checks pass.
 # 2.0.38 release source: feature/brochure-trifold-template-2026-12-08; includes 55 Arabic library documents and hazard-specific SVG labels.
 # 2.0.38 validation retry: source branch now includes the corrected A2/A3 and independent academic-numbering regression assertions.
@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: c5a1a8783b562ca753683728e774c8af521f25fe
+          ref: 43ef6f81c267cc5c4a5a6496dc9dac5d0b04ef3c
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

@@ -1,11 +1,11 @@
-# 2.0.54: encrypted backup export and an in-app diagnostics centre; signed Android and Windows packages from source c5f3c30ef4dbdbc1f8ea53ec8bcb08b62a15ddba.
+# 2.0.55: encrypted backup export and an in-app diagnostics centre; signed Android and Windows packages from source c5f3c30ef4dbdbc1f8ea53ec8bcb08b62a15ddba.
 # Historical 2.0.39 release retry: fix the real loan-document handler ReferenceError by mapping regNo from the validated form variable reg; source commit d100c2cc477618b8d08fae5ac7d4e96d33b3e3df.
 # 2.0.38 retry after Windows suite fixes: source commits 047b525da8ed83f03eb692eca3927dc4b6fe5391 and 9475964a61726e6826eefc1bf5e4c48e6350d9c9.
 # 2.0.38 retry: re-run the complete source and Windows suites after correcting Windows-runner test paths and refreshing A2/A3, in-flow QR, and weekly schedule assertions (source head b4d5996a1d2805e2073dc06e9c55b7b0a1e6ef60).
 # Retry after development branch advanced beyond stale 236cdf2 checkout: 44414d2462a046d9e90f472b1471757c81d62bcf.
 # Retry Chromium after correcting the test timeout-helper syntax; prior passing suites remain skipped for this resume.
 # Source snapshot validation is pinned to the latest development branch head.
-name: Build and publish Mukhbiri 2.0.54
+name: Build and publish Mukhbiri 2.0.55
 # 2.0.38: Arabic brochure/poster/cabinet-label library plus Android/Windows recovery and print improvements; publish only after full regression and Chromium/PDF checks pass.
 # 2.0.38 release source: feature/brochure-trifold-template-2026-12-08; includes 55 Arabic library documents and hazard-specific SVG labels.
 # 2.0.38 validation retry: source branch now includes the corrected A2/A3 and independent academic-numbering regression assertions.
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mukhbiri-2.0.54-publish
+  group: mukhbiri-2.0.55-publish
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: c5f3c30ef4dbdbc1f8ea53ec8bcb08b62a15ddba
+          ref: 3d635daeff3e0ce18b9733fb3f145237ce09489d
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -103,8 +103,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sourceVersion = (Get-Content source/package.json -Raw | ConvertFrom-Json).version
           $windowsVersion = (Get-Content source/desktop-windows/package.json -Raw | ConvertFrom-Json).version
-          if ($sourceVersion -ne '2.0.54' -or $windowsVersion -ne $sourceVersion) {
-            throw "Expected source and Windows package versions to be 2.0.54; found $sourceVersion / $windowsVersion."
+          if ($sourceVersion -ne '2.0.55' -or $windowsVersion -ne $sourceVersion) {
+            throw "Expected source and Windows package versions to be 2.0.55; found $sourceVersion / $windowsVersion."
           }
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_SOURCE_READ_TOKEN)) {
             throw 'MUKHBIRI_SOURCE_READ_TOKEN is missing.'
@@ -315,7 +315,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK metadata.' }
           $m = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'")
           if (!$m.Success -or $m.Groups[1].Value -ne 'dz.mukhbiri.app' -or
-              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.54') {
+              [int64]$m.Groups[2].Value -ne $versionCode -or $m.Groups[3].Value -ne '2.0.55') {
             throw 'APK application ID, versionCode, or versionName does not match the expected release.'
           }
           $signer = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -339,7 +339,7 @@ jobs:
             throw 'APK signer certificate does not match the trusted original Android certificate; publication stopped.'
           }
           "version_code=$versionCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Verified Android 2.0.54 APK; versionCode=$versionCode and trusted signing certificate."
+          Write-Host "Verified Android 2.0.55 APK; versionCode=$versionCode and trusted signing certificate."
 
       - name: Install Windows dependencies and run Windows regression suite
         working-directory: source/desktop-windows
@@ -356,7 +356,7 @@ jobs:
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
-          $required = @('dist/mukhbiri-setup-2.0.54.exe', 'dist/mukhbiri-setup-2.0.54.exe.blockmap', 'dist/latest.yml')
+          $required = @('dist/mukhbiri-setup-2.0.55.exe', 'dist/mukhbiri-setup-2.0.55.exe.blockmap', 'dist/latest.yml')
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Required Windows update file missing: $file" }
           }
@@ -395,17 +395,17 @@ jobs:
         with:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
-          tag_name: v2.0.54
-          name: المخبري المتميز 2.0.54
+          tag_name: v2.0.55
+          name: المخبري المتميز 2.0.55
           body: |
-            تحديث المخبري المتميز 2.0.54:
-            - بطاقة النسخ الاحتياطي فيها زر جديد: تصدير نسخة مشفّرة بكلمة مرور تختارها أنت (AES-256). بدون كلمة المرور لا يفتحها أي جهاز.
-            - استيراد النسخة المشفّرة يفكّ القفل في الذاكرة فقط بعد كلمة المرور، وعند الخطأ لا تتغير بيانات الجهاز.
-            - مركز تشخيص جديد في قسم الحساب: الإصدار، حجم البيانات، آخر نسخة احتياطية، الخدمات المتاحة، وحالة Gmail، مع زر نسخ التقرير.
+            تحديث المخبري المتميز 2.0.55:
+            - زر جديد في قسم التجارب: توليد دليل أعمال جاهز للطباعة لمستوى تختاره من بيانات التجارب في البرنامج.
+            - قائمة تحضير المواد تُبنى من مخزونك وتشير إلى الموجود، فتراجع الناقص قبل الحصة.
+            - العمل محلي بالكامل بدون إنترنت.
             - لا تغيير في التشفير ولا في كلمة المرور ولا في كود الاسترجاع.
           files: |
-            source/desktop-windows/dist/mukhbiri-setup-2.0.54.exe
-            source/desktop-windows/dist/mukhbiri-setup-2.0.54.exe.blockmap
+            source/desktop-windows/dist/mukhbiri-setup-2.0.55.exe
+            source/desktop-windows/dist/mukhbiri-setup-2.0.55.exe.blockmap
             source/desktop-windows/dist/latest.yml
           overwrite_files: true
           make_latest: true
@@ -416,9 +416,9 @@ jobs:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
-          name: Android latest - 2.0.54
+          name: Android latest - 2.0.55
           body: |
-            تحديث Android 2.0.54 لتطبيق المخبري المتميز.
+            تحديث Android 2.0.55 لتطبيق المخبري المتميز.
             يستمر حفظ الدخول على Android من الإصدار السابق، وأصبح الدخول يبقى محفوظاً على Windows أيضاً. التحقق من بصمة SHA-256 لملف التحديث قبل التثبيت باقٍ.
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
@@ -451,19 +451,19 @@ jobs:
             const manifest = {
               appId: 'dz.mukhbiri.app',
               versionCode,
-              versionName: '2.0.54',
+              versionName: '2.0.55',
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
               sha256: apkSha256,
-              releaseNotes: 'تحديث 2.0.54: نسخة احتياطية مشفّرة بكلمة مرور، ومركز تشخيص داخل التطبيق.\n- استيراد النسخ المشفّرة يفكّها في الذاكرة فقط بعد كلمة المرور.\n- التحقق من بصمة SHA-256 لملف التحديث قبل التثبيت باقٍ.'
+              releaseNotes: 'تحديث 2.0.55: دليل أعمال جاهز للطباعة وقائمة تحضير المواد، يُبني من بيانات البرنامج بدون إنترنت.\n- التحقق من بصمة SHA-256 لملف التحديث قبل التثبيت باقٍ.'
             };
             await github.rest.repos.createOrUpdateFileContents({
               owner: 'yasser3381',
               repo: 'mukhbiri-updates',
               path,
-              message: 'release(android): publish Mukhbiri 2.0.54 update manifest',
+              message: 'release(android): publish Mukhbiri 2.0.55 update manifest',
               sha: currentFile.sha,
               branch: 'main',
               content: Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64')
             });
-            core.info(`Android 2.0.54 update manifest published with APK SHA-256 ${apkSha256}.`);
+            core.info(`Android 2.0.55 update manifest published with APK SHA-256 ${apkSha256}.`);

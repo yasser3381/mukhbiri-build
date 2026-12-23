@@ -1,4 +1,4 @@
-# 2.0.80: cloud sync hidden behind an off switch and manual export/import between devices; signed Android and Windows packages from source e8d6b253eb6b686663eabb25bbff09f85c62dba9.
+# 2.0.80: cloud sync hidden behind an off switch and manual export/import between devices; signed Android and Windows packages from source d958b0021a5f46f349ecae8ef154e99a1239ee4a.
 # 2.0.69: encrypted backup export and an in-app diagnostics centre; signed Android and Windows packages from source c5f3c30ef4dbdbc1f8ea53ec8bcb08b62a15ddba.
 # Historical 2.0.39 release retry: fix the real loan-document handler ReferenceError by mapping regNo from the validated form variable reg; source commit d100c2cc477618b8d08fae5ac7d4e96d33b3e3df.
 # 2.0.38 retry after Windows suite fixes: source commits 047b525da8ed83f03eb692eca3927dc4b6fe5391 and 9475964a61726e6826eefc1bf5e4c48e6350d9c9.
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: e8d6b253eb6b686663eabb25bbff09f85c62dba9
+          ref: d958b0021a5f46f349ecae8ef154e99a1239ee4a
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

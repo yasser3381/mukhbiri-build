@@ -166,6 +166,8 @@ jobs:
             npx cap add android
             if ($LASTEXITCODE -ne 0) { throw 'Capacitor Android project generation failed.' }
           }
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright Chromium headless-shell installation failed; release build stopped.' }
           if ($env:MUKHBIRI_RESUME_CHROMIUM -eq 'true') {
             Write-Host 'Skipping source regression suite already passed in run 63; only the corrected Chromium path is being resumed.'
           } else {

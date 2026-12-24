@@ -39,7 +39,6 @@ jobs:
       contents: write
     env:
       DATABASE_NAME: talabat-alwasail
-      DATABASE_ID: ba3b8706-6e7c-49b0-8977-c47ec538c79d
     steps:
       - name: Check secrets
         env:
@@ -90,7 +89,10 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/backup"
           PLAIN="$GITHUB_WORKSPACE/backup/teacher-d1.sql"
-          npx --yes wrangler@3 d1 export "$DATABASE_ID" --remote --config wrangler.toml --output "$PLAIN"
+          # --skip-confirmation لازم: في CI لا يوجد طرفية للرد على سؤال التأكيد.
+          # التصدير يشغل القاعدة قليلاً، والتشغيل الساعة 02:00 UTC.
+          npx --yes wrangler@3 d1 export "$DATABASE_NAME" --remote --skip-confirmation \
+            --config wrangler.toml --output "$PLAIN"
           test -s "$PLAIN"
           # النسخة الفارغة لا تفيد الاستعادة.
           grep -q "CREATE TABLE" "$PLAIN"

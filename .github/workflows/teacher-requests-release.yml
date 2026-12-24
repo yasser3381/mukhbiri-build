@@ -103,6 +103,13 @@ jobs:
         working-directory: source/teacher-platform
         run: npm test
 
+      - name: Write app version into web assets
+        working-directory: source/teacher-platform
+        env:
+          TEACHER_VERSION_NAME: ${{ inputs.version_name }}
+          TEACHER_VERSION_CODE: ${{ inputs.version_code }}
+        run: node scripts/write-app-version.js
+
       - name: Generate and synchronize Android project
         working-directory: source/teacher-platform
         run: |

@@ -1,0 +1,107 @@
+# نسخة احتياطية يومية من قاعدة D1 لطلبات الوسائل.
+# الطلبات وحسابات الأساتذة في هذه القاعدة. لا توجد خطة استعادة أخرى.
+#
+# القاعدة تُصدَّر عبر wrangler ثم تُشفَّر قبل الرفع، لأن المستودع عام:
+# كلمة المرور D1_BACKUP_PASSPHRASE تحمي حقل password_hash وبيانات الأساتذة.
+#
+# الاستعادة:
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in backup.sql.enc -out backup.sql -pass env:D1_BACKUP_PASSPHRASE
+#   npx wrangler@3 d1 execute talabat-alwasail --remote --file backup.sql
+name: Backup teacher D1 database
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teacher-d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_NAME: talabat-alwasail
+      DATABASE_ID: ba3b8706-6e7c-49b0-8977-c47ec538c79d
+    steps:
+      - name: Check secrets
+        env:
+          API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PASSPHRASE: ${{ secrets.D1_BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -z "$API_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -z "$PASSPHRASE" ] && missing="$missing D1_BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: feature/diagnose-login-error-2026-12-22
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve account id
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ACCOUNT_SECRET" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_SECRET" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            https://api.cloudflare.com/client/v4/accounts \
+            | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const r=JSON.parse(d);if(!r.success||!r.result||!r.result.length){console.error("Cannot list accounts:",d);process.exit(1)}if(r.result.length>1){console.error("More than one account. Set CLOUDFLARE_ACCOUNT_ID.");process.exit(1)}console.log(r.result[0].id)})')
+          echo "CLOUDFLARE_ACCOUNT_ID=$ID" >> "$GITHUB_ENV"
+
+      - name: Export D1 database
+        working-directory: source/teacher-platform/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/teacher-d1-$(date -u +%Y%m%d).sql"
+          npx --yes wrangler@3 d1 export "$DATABASE_ID" --remote --config wrangler.toml --output "$OUT"
+          test -s "$OUT"
+          # النسخة الفارغة لا تفيد الاستعادة.
+          grep -q "CREATE TABLE" "$OUT"
+          echo "BACKUP_PLAIN=$OUT" >> "$GITHUB_ENV"
+          echo "Exported $(wc -c < "$OUT") bytes."
+
+      - name: Encrypt backup
+        env:
+          PASSPHRASE: ${{ secrets.D1_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          ENC="$BACKUP_PLAIN.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -in "$BACKUP_PLAIN" -out "$ENC" -pass env:PASSPHRASE
+          test -s "$ENC"
+          rm -f "$BACKUP_PLAIN"
+          sha256sum "$ENC" | tee "$ENC.sha256"
+          echo "BACKUP_ENCRYPTED=$ENC" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teacher-d1-backup-${{ github.run_id }}
+          path: |
+            ${{ env.BACKUP_ENCRYPTED }}
+            ${{ env.BACKUP_ENCRYPTED }}.sha256
+          if-no-files-found: error
+          retention-days: 30

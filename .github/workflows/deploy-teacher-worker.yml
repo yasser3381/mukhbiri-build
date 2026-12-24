@@ -7,11 +7,6 @@ on:
         description: Private source branch to deploy
         required: false
         default: feature/diagnose-login-error-2026-12-22
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/deploy-teacher-worker.yml"
 
 permissions:
   contents: read
@@ -22,7 +17,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-teacher-worker]')
     runs-on: ubuntu-latest
     steps:
       - name: Check Cloudflare secret
@@ -69,11 +63,39 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@3 deploy --config wrangler.toml
       - name: Check public version endpoint
+        env:
+          EXPECTED_CODE: "8"
+          EXPECTED_NAME: "1.0.0"
         run: |
           set -euo pipefail
           URL="https://talabat-alwasail-api.doubaabdelbassit.workers.dev/api/v1/app/version"
-          CODE=$(curl -sS -o /tmp/version.json -w '%{http_code}' "$URL")
+          CODE=$(curl -sS -D /tmp/version.headers -o /tmp/version.json -w '%{http_code}' "$URL")
           echo "HTTP $CODE"
+          echo "--- body ---"
           cat /tmp/version.json
           echo
+          echo "--- content-type ---"
+          grep -i '^content-type:' /tmp/version.headers || true
           test "$CODE" = "200"
+          grep -qi '^content-type: *application/json' /tmp/version.headers
+          cat > /tmp/check-version.mjs <<'JS'
+          import { readFileSync } from "node:fs";
+          const raw = readFileSync("/tmp/version.json", "utf8");
+          const fail = (msg) => { console.error("FAIL: " + msg); process.exit(1); };
+          let body;
+          try { body = JSON.parse(raw); } catch (error) { fail("response is not JSON: " + error.message); }
+          if (body === null || typeof body !== "object" || Array.isArray(body)) fail("response is not a JSON object");
+          const wantCode = Number(process.env.EXPECTED_CODE);
+          const wantName = String(process.env.EXPECTED_NAME);
+          if (body.latestVersionCode !== wantCode) fail(`latestVersionCode is ${JSON.stringify(body.latestVersionCode)}, expected ${wantCode} (number)`);
+          if (body.latestVersionName !== wantName) fail(`latestVersionName is ${JSON.stringify(body.latestVersionName)}, expected "${wantName}"`);
+          const url = body.downloadUrl;
+          if (typeof url !== "string" || url.trim() === "") fail("downloadUrl is empty or missing");
+          let parsed;
+          try { parsed = new URL(url); } catch { fail("downloadUrl is not a valid URL: " + url); }
+          if (parsed.protocol !== "https:") fail("downloadUrl is not https: " + url);
+          console.log("PASS: latestVersionCode=" + body.latestVersionCode);
+          console.log("PASS: latestVersionName=" + body.latestVersionName);
+          console.log("PASS: downloadUrl=" + url);
+          JS
+          node /tmp/check-version.mjs

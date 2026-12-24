@@ -278,7 +278,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/drill"
           python3 <<'PY'
-          import json, os, urllib.request
+          import json, os, urllib.error, urllib.request
 
           token = os.environ["CLOUDFLARE_API_TOKEN"]
           url = "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query" % (
@@ -290,27 +290,32 @@ jobs:
           if not tables:
               raise SystemExit("The manifest has no table counts. Cannot verify the restore.")
 
-          parts = []
-          for t in tables:
-              name = t["name"].replace('"', '""')
-              label = t["name"].replace("'", "''")
-              parts.append("SELECT '%s' AS t, COUNT(*) AS n FROM \"%s\"" % (label, name))
-          sql = " UNION ALL ".join(parts)
-
-          body = json.dumps({"sql": sql, "params": []}).encode("utf-8")
-          req = urllib.request.Request(url, data=body, method="POST", headers={
-              "Authorization": "Bearer " + token, "Content-Type": "application/json"})
-          with urllib.request.urlopen(req, timeout=60) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
-          if not data.get("success"):
-              raise SystemExit("Count query failed: %s" % data.get("errors"))
-          rows = (data.get("result") or [{}])[0].get("results") or []
-          actual = {r["t"]: r["n"] for r in rows}
+          def count(table):
+              quoted = table.replace('"', '""')
+              sql = 'SELECT COUNT(*) AS n FROM "%s"' % quoted
+              body = json.dumps({"sql": sql, "params": []}).encode("utf-8")
+              req = urllib.request.Request(url, data=body, method="POST", headers={
+                  "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")
+                  raise SystemExit("Counting %s failed: HTTP %s %s" % (table, exc.code, detail))
+              if not data.get("success"):
+                  raise SystemExit("Counting %s failed: %s" % (table, data.get("errors")))
+              result = (data.get("result") or [{}])[0]
+              if result.get("success") is False:
+                  raise SystemExit("Counting %s failed: %s" % (table, json.dumps(result, ensure_ascii=False)))
+              rows = result.get("results") or []
+              if not rows:
+                  raise SystemExit("Counting %s returned no rows." % table)
+              return list(rows[0].values())[0]
 
           bad = []
           for t in tables:
               name, want = t["name"], t["rows"]
-              got = actual.get(name)
+              got = count(name)
               if got != want:
                   bad.append("%s: expected %s, got %s" % (name, want, got))
               print("%-22s %8s  %s" % (name, got, "ok" if got == want else "MISMATCH"))

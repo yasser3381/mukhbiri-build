@@ -1,0 +1,79 @@
+name: Deploy teacher requests Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private source branch to deploy
+        required: false
+        default: feature/diagnose-login-error-2026-12-22
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/deploy-teacher-worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teacher-requests-worker-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-teacher-worker]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Cloudflare secret
+        env:
+          API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$API_TOKEN" ]; then
+            echo "Missing CLOUDFLARE_API_TOKEN repository secret."
+            exit 1
+          fi
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: ${{ inputs.source_ref || 'feature/diagnose-login-error-2026-12-22' }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve account id
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ACCOUNT_SECRET" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_SECRET" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            https://api.cloudflare.com/client/v4/accounts \
+            | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const r=JSON.parse(d);if(!r.success||!r.result||!r.result.length){console.error("Cannot list accounts:",d);process.exit(1)}if(r.result.length>1){console.error("More than one account. Set CLOUDFLARE_ACCOUNT_ID.");process.exit(1)}console.log(r.result[0].id)})')
+          echo "CLOUDFLARE_ACCOUNT_ID=$ID" >> "$GITHUB_ENV"
+      - name: Validate deployment without publishing
+        working-directory: source/teacher-platform/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@3 deploy --dry-run --config wrangler.toml
+      - name: Deploy Worker
+        working-directory: source/teacher-platform/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@3 deploy --config wrangler.toml
+      - name: Check public version endpoint
+        run: |
+          set -euo pipefail
+          URL="https://talabat-alwasail-api.doubaabdelbassit.workers.dev/api/v1/app/version"
+          CODE=$(curl -sS -o /tmp/version.json -w '%{http_code}' "$URL")
+          echo "HTTP $CODE"
+          cat /tmp/version.json
+          echo
+          test "$CODE" = "200"

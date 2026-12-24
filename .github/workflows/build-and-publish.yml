@@ -1,4 +1,4 @@
-# 2.0.83: startup resolves a pending data reconciliation automatically; signed Android and Windows packages from source 1da470caf4a416d65fa21a3086df0545f9107089.
+# 2.0.83: startup resolves a pending data reconciliation automatically; signed Android and Windows packages from source 3e38e62af6cc9ba13ff52db8c4929ce61d08e79e.
 # 2.0.69: encrypted backup export and an in-app diagnostics centre; signed Android and Windows packages from source c5f3c30ef4dbdbc1f8ea53ec8bcb08b62a15ddba.
 # Historical 2.0.39 release retry: fix the real loan-document handler ReferenceError by mapping regNo from the validated form variable reg; source commit d100c2cc477618b8d08fae5ac7d4e96d33b3e3df.
 # 2.0.38 retry after Windows suite fixes: source commits 047b525da8ed83f03eb692eca3927dc4b6fe5391 and 9475964a61726e6826eefc1bf5e4c48e6350d9c9.
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: 1da470caf4a416d65fa21a3086df0545f9107089
+          ref: 3e38e62af6cc9ba13ff52db8c4929ce61d08e79e
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

@@ -1,0 +1,52 @@
+# اختبارات teacher-platform من المستودع الخاص mukhbiri.
+# Actions معطّل في المستودع الخاص، فهذا الحارس يعمل هنا.
+name: Teacher platform tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Branch or commit in yasser3381/mukhbiri that holds teacher-platform"
+        required: false
+        default: "feature/diagnose-login-error-2026-12-22"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teacher-platform-tests
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check source read token
+        env:
+          SOURCE_TOKEN: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+        run: |
+          if [ -z "$SOURCE_TOKEN" ]; then
+            echo "::error::Missing MUKHBIRI_SOURCE_READ_TOKEN repository secret."
+            exit 1
+          fi
+
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: ${{ inputs.source_ref || 'feature/diagnose-login-error-2026-12-22' }}
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # الاختبارات تستخدم node:test فقط، فلا حاجة إلى تثبيت الحزم.
+      - name: Run tests
+        working-directory: source/teacher-platform
+        run: npm test

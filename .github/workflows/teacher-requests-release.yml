@@ -39,11 +39,6 @@ jobs:
         shell: bash
 
     steps:
-      - name: Check out build repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
       - name: Check out private source
         uses: actions/checkout@v4
         with:
@@ -72,7 +67,7 @@ jobs:
           fi
           test -x "$SDKMANAGER"
           for i in $(seq 1 100); do printf "y\n"; done | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Check signing secrets and source layout
         env:
@@ -152,6 +147,3 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Remove keystore from runner
-        if: always()
-        run: rm -f "${TEACHER_KEYSTORE_PATH:-/nonexistent}"

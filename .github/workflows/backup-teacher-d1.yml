@@ -53,15 +53,6 @@ jobs:
             exit 1
           fi
 
-      - name: Check out private source
-        uses: actions/checkout@v4
-        with:
-          repository: yasser3381/mukhbiri
-          ref: feature/diagnose-login-error-2026-12-22
-          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
-          path: source
-          persist-credentials: false
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -81,18 +72,28 @@ jobs:
             | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const r=JSON.parse(d);if(!r.success||!r.result||!r.result.length){console.error("Cannot list accounts:",d);process.exit(1)}if(r.result.length>1){console.error("More than one account. Set CLOUDFLARE_ACCOUNT_ID.");process.exit(1)}console.log(r.result[0].id)})')
           echo "CLOUDFLARE_ACCOUNT_ID=$ID" >> "$GITHUB_ENV"
 
+      # إعداد صغير هنا، بدل استنساخ مستودع الخاص. النسخ لا يحتاج كود الـ Worker.
+      # بهذا لا يتوقف النسخ إذا حُذف فرع أو تغيّر مستودع المصدر.
       - name: Export D1 database
-        working-directory: source/teacher-platform/worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
+          CONFIG="$RUNNER_TEMP/wrangler-d1.toml"
+          cat > "$CONFIG" <<EOF
+          name = "talabat-alwasail-api"
+          compatibility_date = "2026-01-01"
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "$DATABASE_NAME"
+          database_id = "ba3b8706-6e7c-49b0-8977-c47ec538c79d"
+          EOF
           mkdir -p "$GITHUB_WORKSPACE/backup"
           PLAIN="$GITHUB_WORKSPACE/backup/teacher-d1.sql"
-          # --skip-confirmation لازم: في CI لا يوجد طرفية للرد على سؤال التأكيد.
-          # التصدير يشغل القاعدة قليلاً، والتشغيل الساعة 02:00 UTC.
-          npx --yes wrangler@3 d1 export "$DATABASE_NAME" --remote --skip-confirmation \
-            --config wrangler.toml --output "$PLAIN"
+          # التصدير يشغل القاعدة قليلاً، والتشغيل المجدول الساعة 02:00 UTC.
+          npx --yes wrangler@3 d1 export "$DATABASE_NAME" --remote \
+            --config "$CONFIG" --output "$PLAIN"
           test -s "$PLAIN"
           # النسخة الفارغة لا تفيد الاستعادة.
           grep -q "CREATE TABLE" "$PLAIN"

@@ -42,10 +42,6 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Pick a backup run and download it
         id: pick
         env:
@@ -174,11 +170,16 @@ jobs:
               kept.append(stmt)
           if not kept:
               raise SystemExit("The dump has no importable statements.")
+          import json
+
           with open("import.sql", "w", encoding="utf-8") as f:
               f.write(";\n".join(kept) + ";\n")
+          with open("statements.json", "w", encoding="utf-8") as f:
+              json.dump(kept, f, ensure_ascii=False)
           print("Prepared %d statements for import." % len(kept))
           PY
           test -s import.sql
+          test -s statements.json
 
       - name: Create a temporary D1 database
         id: tempdb
@@ -216,6 +217,8 @@ jobs:
             echo "uuid=$UUID"
           } >> "$GITHUB_ENV"
 
+      # نستعمل REST API مباشرة بدل wrangler: wrangler يطلب صلاحيات عضوية إضافية.
+      # مسار /query يحتاج D1 Edit فقط، ويرجع عدد الصفوف المتأثر.
       - name: Import the backup into the temporary database
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -225,78 +228,96 @@ jobs:
             drill-restore-*) ;;
             *) echo "::error::Refusing to import into a database that is not a drill database."; exit 1 ;;
           esac
-          CONFIG="$RUNNER_TEMP/wrangler-drill.toml"
-          cat > "$CONFIG" <<EOF
-          name = "talabat-alwasail-drill"
-          compatibility_date = "2026-01-01"
-
-          [[d1_databases]]
-          binding = "DB"
-          database_name = "$name"
-          database_id = "$uuid"
-          EOF
           cd "$RUNNER_TEMP/drill"
-          npx --yes wrangler@3 d1 execute "$name" --remote \
-            --config "$CONFIG" --file import.sql
-          echo "Import finished."
+          python3 <<'PY'
+          import json, os, sys, time
+          import urllib.error, urllib.request
+
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          url = "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query" % (
+              os.environ["account"], os.environ["uuid"])
+
+          def post(sql, attempts=5):
+              body = json.dumps({"sql": sql, "params": []}).encode("utf-8")
+              last = None
+              for n in range(attempts):
+                  req = urllib.request.Request(url, data=body, method="POST", headers={
+                      "Authorization": "Bearer " + token,
+                      "Content-Type": "application/json"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=60) as resp:
+                          data = json.loads(resp.read().decode("utf-8"))
+                      if not data.get("success"):
+                          raise SystemExit("Cloudflare refused a statement: %s" % data.get("errors"))
+                      result = (data.get("result") or [{}])[0]
+                      if result.get("success") is False:
+                          raise SystemExit("D1 rejected a statement: %s" % json.dumps(result, ensure_ascii=False))
+                      return result
+                  except urllib.error.HTTPError as exc:
+                      detail = exc.read().decode("utf-8", "replace")
+                      # قاعدة جديدة قد تحتاج لحظات قبل أن تقبل الاستعلامات.
+                      if exc.code in (400, 404, 503) and n + 1 < attempts:
+                          last = "%s %s" % (exc.code, detail)
+                          time.sleep(2 * (n + 1))
+                          continue
+                      raise SystemExit("HTTP %s: %s" % (exc.code, detail))
+              raise SystemExit("Could not reach the temporary database: %s" % last)
+
+          with open("statements.json", encoding="utf-8") as f:
+              statements = json.load(f)
+          for i, stmt in enumerate(statements, 1):
+              post(stmt)
+              print("statement %d/%d ok" % (i, len(statements)))
+          print("Import finished.")
+          PY
 
       - name: Compare row counts with the manifest
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |-
           set -euo pipefail
-          CONFIG="$RUNNER_TEMP/wrangler-drill.toml"
           cd "$RUNNER_TEMP/drill"
           python3 <<'PY'
-          import json
+          import json, os, urllib.request
+
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          url = "https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query" % (
+              os.environ["account"], os.environ["uuid"])
 
           with open("manifest.json", encoding="utf-8") as f:
               manifest = json.load(f)
           tables = manifest.get("tables") or []
           if not tables:
               raise SystemExit("The manifest has no table counts. Cannot verify the restore.")
+
           parts = []
           for t in tables:
               name = t["name"].replace('"', '""')
               label = t["name"].replace("'", "''")
               parts.append("SELECT '%s' AS t, COUNT(*) AS n FROM \"%s\"" % (label, name))
           sql = " UNION ALL ".join(parts)
-          with open("count.sql", "w", encoding="utf-8") as f:
-              f.write(sql + ";\n")
-          with open("expected.json", "w", encoding="utf-8") as f:
-              json.dump({t["name"]: t["rows"] for t in tables}, f, ensure_ascii=False)
-          print("Checking %d tables." % len(tables))
-          PY
-          SQL=$(cat count.sql)
-          npx --yes wrangler@3 d1 execute "$name" --remote --config "$CONFIG" \
-            --json --command "$SQL" > "$RUNNER_TEMP/actual.json"
-          python3 <<'PY'
-          import json
 
-          import os
-
-          with open("expected.json", encoding="utf-8") as f:
-              expected = json.load(f)
-          raw = open(os.path.join(os.environ["RUNNER_TEMP"], "actual.json"), encoding="utf-8").read()
-          # قد يسبق wrangler مخرجات JSON بأسطر إعلان. نبدأ من أول سطر يبدأ بـ [.
-          start = raw.find("[")
-          if start < 0:
-              raise SystemExit("No JSON in the wrangler output:\n" + raw)
-          data = json.loads(raw[start:])
-          block = data[0] if isinstance(data, list) else data
-          rows = block.get("results") or []
+          body = json.dumps({"sql": sql, "params": []}).encode("utf-8")
+          req = urllib.request.Request(url, data=body, method="POST", headers={
+              "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+          if not data.get("success"):
+              raise SystemExit("Count query failed: %s" % data.get("errors"))
+          rows = (data.get("result") or [{}])[0].get("results") or []
           actual = {r["t"]: r["n"] for r in rows}
+
           bad = []
-          for name, want in sorted(expected.items()):
+          for t in tables:
+              name, want = t["name"], t["rows"]
               got = actual.get(name)
-              mark = "ok" if got == want else "MISMATCH"
               if got != want:
                   bad.append("%s: expected %s, got %s" % (name, want, got))
-              print("%-22s %8s  %s" % (name, got, mark))
+              print("%-22s %8s  %s" % (name, got, "ok" if got == want else "MISMATCH"))
           if bad:
               print("::error::Row counts differ: " + "; ".join(bad))
               raise SystemExit(1)
-          print("All %d tables match the manifest." % len(expected))
+          print("All %d tables match the manifest." % len(tables))
           PY
 
       - name: Delete the temporary database

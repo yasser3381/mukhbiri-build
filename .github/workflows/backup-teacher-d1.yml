@@ -4,7 +4,8 @@
 # القاعدة تُصدَّر عبر wrangler ثم تُشفَّر قبل الرفع، لأن المستودع عام:
 # كلمة المرور D1_BACKUP_PASSPHRASE تحمي حقل password_hash وبيانات الأساتذة.
 #
-# ما يُحفظ: نسخة يومية، ونسخة شهرية إضافية في أول كل شهر. المدة 90 يوماً (حد GitHub).
+# ما يُحفظ: نسخة يومية كـ artifact لمدة 90 يوماً (حد GitHub)، ونسخة شهرية كمرفق Release
+# في أول كل شهر. الـ Release لا تنتهي صلاحيته، فتبقى النسخة الشهرية أطول من اليومية.
 # عند الفشل يُفتح Issue في هذا المستودع، فيصل تنبيه إلى بريدك.
 #
 # الاستعادة:
@@ -28,6 +29,8 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     env:
       DATABASE_NAME: talabat-alwasail
       DATABASE_ID: ba3b8706-6e7c-49b0-8977-c47ec538c79d
@@ -117,14 +120,24 @@ jobs:
             echo "monthly=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload monthly backup
+      # الـ Release لا تنتهي صلاحيته، بخلاف الـ artifact.
+      - name: Upload monthly backup to a release
         if: steps.monthly.outputs.monthly == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: teacher-d1-backup-monthly-${{ github.run_number }}
-          path: backup/
-          if-no-files-found: error
-          retention-days: 90
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="d1-backup-$(date -u +%Y-%m)"
+          ASSET="teacher-d1-$(date -u +%Y-%m).sql.enc"
+          cp backup/teacher-d1.sql.enc "$RUNNER_TEMP/$ASSET"
+          SHA=$(sha256sum "$RUNNER_TEMP/$ASSET" | cut -d' ' -f1)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/$ASSET" --repo "$GITHUB_REPOSITORY" \
+              --title "نسخة احتياطية شهرية لقاعدة طلبات الوسائل ${TAG}" \
+              --notes "نسخة مشفّرة بـ AES-256. الملف: ${ASSET}. كلمة المرور في السر D1_BACKUP_PASSPHRASE. بصمة sha256: ${SHA}"
+          fi
 
   notify:
     needs: backup

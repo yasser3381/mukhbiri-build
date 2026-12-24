@@ -1,17 +1,30 @@
 # تمرين استعادة: يثبت أن النسخة المشفّرة تُستعاد فعلاً، لا أنها تُنشأ فقط.
-# يعمل يدوياً فقط. لا يلمس قاعدة الإنتاج:
-#   1. ينزّل آخر نسخة يومية ناجحة (أو نسخة اختيارية برقم تشغيل).
+# يعمل تلقائياً كل ثلاثة أشهر، ويدوياً عند الحاجة. لا يلمس قاعدة الإنتاج:
+#   1. ينزّل نسخة: آخر نسخة يومية، أو نسخة شهرية من Release، أو نسخة برقم تشغيل.
 #   2. يتحقق من بصمة sha256، ويفك التشفير بكلمة المرور الحقيقية.
 #   3. ينشئ قاعدة D1 مؤقتة باسم drill-restore-*.
 #   4. يستورد ملف SQL فيها، ويقارن عدد صفوف كل جدول بالبيان.
 #   5. يحذف القاعدة المؤقتة دائماً، حتى عند الفشل.
+# التشغيل المجدول يختبر النسخة الشهرية القديمة، لأنها تبقى بعد انتهاء اليومية (90 يوماً).
+# عند الفشل يُفتح Issue، ويُغلق وحده عند أول تمرين ناجح.
 name: Drill D1 restore into a temporary database
 
 on:
+  schedule:
+    # أول يوم من يناير وأبريل ويوليو وأكتوبر، 04:00 UTC.
+    # بعد النسخة اليومية (02:00) والنسخة الشهرية بنفس اليوم.
+    - cron: "0 4 1 1,4,7,10 *"
   workflow_dispatch:
     inputs:
+      source:
+        description: "Which backup to test"
+        type: choice
+        options:
+          - latest
+          - monthly
+        default: latest
       run_id:
-        description: "Backup run id to test. Empty means the latest successful backup."
+        description: "Backup run id to test. Empty means the latest successful backup. Ignored when source is monthly."
         type: string
         default: ""
 
@@ -42,45 +55,82 @@ jobs:
             exit 1
           fi
 
-      - name: Pick a backup run and download it
+      - name: Pick a backup and download it
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_INPUT: ${{ inputs.run_id }}
+          # التشغيل المجدول بلا مدخلات، فيختبر النسخة الشهرية.
+          SOURCE_INPUT: ${{ github.event_name == 'schedule' && '' || inputs.source }}
         run: |-
           set -euo pipefail
-          if [ -n "$RUN_INPUT" ]; then
-            RID="$RUN_INPUT"
-          else
-            RID=$(gh run list --repo "$GITHUB_REPOSITORY" \
-              --workflow backup-teacher-d1.yml --status success --limit 1 \
-              --json databaseId --jq '.[0].databaseId // empty')
-          fi
-          if [ -z "$RID" ]; then
-            echo "::error::No successful backup run found. Run Backup teacher D1 database first."
-            exit 1
-          fi
-          CONCLUSION=$(gh run view "$RID" --repo "$GITHUB_REPOSITORY" --json conclusion --jq '.conclusion // empty')
-          if [ "$CONCLUSION" != "success" ]; then
-            echo "::error::Run $RID did not succeed (conclusion: ${CONCLUSION:-unknown})."
-            exit 1
-          fi
-          DL="$RUNNER_TEMP/download"
-          mkdir -p "$DL"
-          gh run download "$RID" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'teacher-d1-backup-daily-*' -D "$DL"
-          SRC=$(find "$DL" -name 'teacher-d1.sql.enc' -print -quit)
-          if [ -z "$SRC" ]; then
-            echo "::error::The run has no backup artifact with teacher-d1.sql.enc."
-            exit 1
-          fi
           DRILL="$RUNNER_TEMP/drill"
-          mkdir -p "$DRILL"
-          cp "$(dirname "$SRC")"/* "$DRILL"/
-          echo "Picked backup run $RID."
+          DL="$RUNNER_TEMP/download"
+          mkdir -p "$DRILL" "$DL"
+
+          if [ -n "${SOURCE_INPUT:-}" ]; then
+            SOURCE="$SOURCE_INPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            SOURCE="monthly"
+          else
+            SOURCE="latest"
+          fi
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          echo "Backup source: $SOURCE"
+
+          if [ "$SOURCE" = "monthly" ]; then
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+              --json tagName,publishedAt \
+              --jq '[.[] | select(.tagName | startswith("d1-backup-"))] | sort_by(.publishedAt) | last | .tagName // empty')
+            if [ -z "$TAG" ]; then
+              echo "::error::No monthly release found. Run Backup teacher D1 database with monthly = true first."
+              exit 1
+            fi
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern '*.sql.enc' --pattern '*.manifest.json' -D "$DL"
+            ENC=$(find "$DL" -name '*.sql.enc' -print -quit)
+            MAN=$(find "$DL" -name '*.manifest.json' -print -quit)
+            if [ -z "$ENC" ] || [ -z "$MAN" ]; then
+              echo "::error::Release $TAG has no .sql.enc or .manifest.json asset."
+              exit 1
+            fi
+            cp "$ENC" "$DRILL/teacher-d1.sql.enc"
+            cp "$MAN" "$DRILL/manifest.json"
+            echo "Picked monthly release $TAG."
+            echo "label=Release $TAG" >> "$GITHUB_OUTPUT"
+            echo "backup_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_OUTPUT"
+            echo "run_id=" >> "$GITHUB_OUTPUT"
+          else
+            if [ -n "$RUN_INPUT" ]; then
+              RID="$RUN_INPUT"
+            else
+              RID=$(gh run list --repo "$GITHUB_REPOSITORY" \
+                --workflow backup-teacher-d1.yml --status success --limit 1 \
+                --json databaseId --jq '.[0].databaseId // empty')
+            fi
+            if [ -z "$RID" ]; then
+              echo "::error::No successful backup run found. Run Backup teacher D1 database first."
+              exit 1
+            fi
+            CONCLUSION=$(gh run view "$RID" --repo "$GITHUB_REPOSITORY" --json conclusion --jq '.conclusion // empty')
+            if [ "$CONCLUSION" != "success" ]; then
+              echo "::error::Run $RID did not succeed (conclusion: ${CONCLUSION:-unknown})."
+              exit 1
+            fi
+            gh run download "$RID" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'teacher-d1-backup-daily-*' -D "$DL"
+            SRC=$(find "$DL" -name 'teacher-d1.sql.enc' -print -quit)
+            if [ -z "$SRC" ]; then
+              echo "::error::The run has no backup artifact with teacher-d1.sql.enc."
+              exit 1
+            fi
+            cp "$(dirname "$SRC")"/* "$DRILL"/
+            echo "Picked backup run $RID."
+            echo "label=Run $RID" >> "$GITHUB_OUTPUT"
+            echo "backup_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RID" >> "$GITHUB_OUTPUT"
+            echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+          fi
           ls -l "$DRILL"
-          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
-          echo "backup_run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RID" >> "$GITHUB_OUTPUT"
 
       - name: Verify checksum and decrypt
         env:
@@ -91,7 +141,17 @@ jobs:
           if [ -f teacher-d1.sql.enc.sha256 ]; then
             sha256sum -c teacher-d1.sql.enc.sha256
           else
-            echo "::warning::The artifact has no .sha256 file. Comparing with the manifest only."
+            # نسخة الـ Release ليس فيها ملف .sha256، والبصمة محفوظة في البيان.
+            WANT=$(python3 -c 'import json;print(json.load(open("manifest.json")).get("backup_sha256",""))')
+            GOT=$(sha256sum teacher-d1.sql.enc | cut -d' ' -f1)
+            if [ -z "$WANT" ]; then
+              echo "::warning::No .sha256 file and no backup_sha256 in the manifest."
+            elif [ "$WANT" != "$GOT" ]; then
+              echo "::error::The encrypted file does not match the manifest backup_sha256."
+              exit 1
+            else
+              echo "The encrypted file matches the manifest backup_sha256."
+            fi
           fi
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -salt \
             -in teacher-d1.sql.enc -out teacher-d1.sql -pass env:PASSPHRASE
@@ -367,9 +427,59 @@ jobs:
           {
             echo "## تمرين الاستعادة نجح"
             echo ""
-            echo "- النسخة: ${{ steps.pick.outputs.backup_run_url }}"
+            echo "- النسخة: ${{ steps.pick.outputs.label }}"
+            echo "- الرابط: ${{ steps.pick.outputs.backup_url }}"
             echo "- القاعدة المؤقتة: \`$name\`"
             echo "- تم حذفها بعد الاختبار."
             echo ""
             echo "فك التشفير نجح، والاستيراد نجح، وأعداد الصفوف تطابق البيان."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    needs: drill
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update a failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          TITLE="فشل تمرين استعادة النسخة الاحتياطية لقاعدة D1"
+          BODY="لم ينجح تمرين استعادة نسخة قاعدة talabat-alwasail في $(date -u '+%Y-%m-%d %H:%M UTC').
+          التشغيل: $RUN_URL
+          النسخة لم تُثبت أنها تُستعاد. اقرأ السجل، ثم شغّل workflow Drill D1 restore into a temporary database يدوياً بعد الإصلاح."
+          NUMBER=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          fi
+
+  close-issue:
+    needs: drill
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Close the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          TITLE="فشل تمرين استعادة النسخة الاحتياطية لقاعدة D1"
+          NUMBERS=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[].number')
+          if [ -z "$NUMBERS" ]; then
+            echo "No open drill failure issue."
+            exit 0
+          fi
+          for NUMBER in $NUMBERS; do
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "نجح تمرين استعادة نسخة قاعدة talabat-alwasail في $(date -u '+%Y-%m-%d %H:%M UTC').
+          التشغيل: $RUN_URL"
+            gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --reason completed
+          done

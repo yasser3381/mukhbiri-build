@@ -35,7 +35,7 @@ Public repository dedicated to controlled, free GitHub Actions validation, Andro
 - `.github/workflows/academic-document-validation.yml`, `.github/workflows/brochure-validation.yml`, `.github/workflows/navigation-smoke.yml`, and `.github/workflows/recovery-storage-validation.yml`: focused validation workflows.
 - `.github/workflows/backup-teacher-d1.yml`: daily encrypted export of the teacher D1 database (90-day artifact), a small row-count manifest, a monthly release copy with those counts in the notes, and a failure issue. Restore steps: [docs/d1-backup-restore.md](docs/d1-backup-restore.md).
 - `.github/workflows/check-d1-backup-age.yml`: weekly check of the last good D1 backup. Opens an issue past 36 hours, because GitHub stops a schedule after 60 days without activity.
-- `.github/workflows/restore-drill-d1.yml`: manual drill. Decrypts the latest backup, imports it into a temporary D1 database, compares row counts with the manifest, then deletes that database. Production is never touched.
+- `.github/workflows/restore-drill-d1.yml`: restore drill. Runs every three months and on demand. Decrypts a backup (the latest daily one, or a monthly release copy), imports it into a temporary D1 database, compares row counts with the manifest, then deletes that database. Opens an issue on failure. Production is never touched.
 
 ## Security
 

@@ -172,3 +172,28 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
           fi
+
+  close-issue:
+    needs: backup
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Close the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="فشل النسخ الاحتياطي لقاعدة D1"
+          NUMBERS=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[].number')
+          if [ -z "$NUMBERS" ]; then
+            echo "No open failure issue."
+            exit 0
+          fi
+          for NUMBER in $NUMBERS; do
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "نجحت نسخة قاعدة talabat-alwasail الاحتياطية في $(date -u '+%Y-%m-%d %H:%M UTC').
+          التشغيل: $RUN_URL"
+            gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --reason completed
+          done

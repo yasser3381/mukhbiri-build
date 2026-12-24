@@ -14,7 +14,7 @@ on:
         required: false
         default: ""
       version_code:
-        description: "Version code (integer). Empty uses teacher-platform/package.json"
+        description: "Version code (integer). Empty uses the GitHub run number, so each build is higher"
         required: false
         default: ""
   push:

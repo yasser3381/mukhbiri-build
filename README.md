@@ -33,7 +33,7 @@ Public repository dedicated to controlled, free GitHub Actions validation, Andro
 - `.github/workflows/sync-v2-source-validation.yml`: Sync v2 JSON Schema and synthetic contract tests; test-only.
 - `.github/workflows/chromium-validation.yml`: Chromium validation; test-only.
 - `.github/workflows/academic-document-validation.yml`, `.github/workflows/brochure-validation.yml`, `.github/workflows/navigation-smoke.yml`, and `.github/workflows/recovery-storage-validation.yml`: focused validation workflows.
-- `.github/workflows/backup-teacher-d1.yml`: daily encrypted export of the teacher D1 database (90-day artifact), a monthly release copy, and a failure issue. Restore steps: [docs/d1-backup-restore.md](docs/d1-backup-restore.md).
+- `.github/workflows/backup-teacher-d1.yml`: daily encrypted export of the teacher D1 database (90-day artifact), a small row-count manifest, a monthly release copy with those counts in the notes, and a failure issue. Restore steps: [docs/d1-backup-restore.md](docs/d1-backup-restore.md).
 
 ## Security
 

@@ -7,6 +7,8 @@
 # ما يُحفظ: نسخة يومية كـ artifact لمدة 90 يوماً (حد GitHub)، ونسخة شهرية كمرفق Release
 # في أول كل شهر. الـ Release لا تنتهي صلاحيته، فتبقى النسخة الشهرية أطول من اليومية.
 # لجرّبة مسار الـ Release في أي يوم: شغّله يدوياً مع monthly = true.
+# مع كل نسخة ملف manifest.json صغير غير مشفّر: عدد صفوف كل جدول وبصمة المخطط،
+# حتى تتأكد أن النسخة كاملة دون فك التشفير. لا يحتوي بيانات ولا أسرار.
 # عند الفشل يُفتح Issue في هذا المستودع، فيصل تنبيه إلى بريدك.
 #
 # الاستعادة:
@@ -108,8 +110,137 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
             -in teacher-d1.sql -out teacher-d1.sql.enc -pass env:PASSPHRASE
           test -s teacher-d1.sql.enc
-          rm -f teacher-d1.sql
           sha256sum teacher-d1.sql.enc | tee teacher-d1.sql.enc.sha256
+
+      # البيان يُبنى من ملف SQL قبل حذفه. لو تعذّرت قراءته، تُكتب النسخة على أي حال
+      # ويظهر تحذير، حتى لا يفشل النسخ الاحتياطي بسبب عدّاد صفوف.
+      - name: Write backup manifest
+        env:
+          DATABASE: ${{ env.DATABASE_NAME }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/backup"
+          export SQL_FILE=teacher-d1.sql
+          export ENC_FILE=teacher-d1.sql.enc
+          python3 <<'PY'
+          import datetime, hashlib, json, os, re, sqlite3
+
+          sql_file = os.environ["SQL_FILE"]
+          enc_file = os.environ["ENC_FILE"]
+          with open(enc_file, "rb") as f:
+              backup = f.read()
+          with open(sql_file, "rb") as f:
+              source = f.read()
+
+          manifest = {
+              "database": os.environ["DATABASE"],
+              "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "run_url": os.environ["RUN_URL"],
+              "backup_file": enc_file,
+              "backup_bytes": len(backup),
+              "backup_sha256": hashlib.sha256(backup).hexdigest(),
+              "source_sha256": hashlib.sha256(source).hexdigest(),
+          }
+
+          # التصدير قد يحتوي جداول sqlite_ الداخلية. SQLite يرفض إنشاءها،
+          # فنتخطاها. لا تؤثر في أعداد صفوف جداول التطبيق.
+          def split_statements(text):
+              out, buf, quote, i = [], [], None, 0
+              while i < len(text):
+                  ch = text[i]
+                  if quote:
+                      buf.append(ch)
+                      if ch == quote:
+                          if i + 1 < len(text) and text[i + 1] == quote:
+                              buf.append(text[i + 1])
+                              i += 2
+                              continue
+                          quote = None
+                      i += 1
+                      continue
+                  if ch in ("'", '"'):
+                      quote = ch
+                      buf.append(ch)
+                      i += 1
+                      continue
+                  if text[i:i + 2] == "--":
+                      end = text.find("\n", i)
+                      i = len(text) if end < 0 else end
+                      continue
+                  if ch == ";":
+                      stmt = "".join(buf).strip()
+                      if stmt:
+                          out.append(stmt)
+                      buf = []
+                      i += 1
+                      continue
+                  buf.append(ch)
+                  i += 1
+              tail = "".join(buf).strip()
+              if tail:
+                  out.append(tail)
+              return out
+
+          SKIP_WORDS = {"BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "PRAGMA"}
+          SYSTEM_TABLE = re.compile(
+              r"^\s*(?:create\s+(?:table|index|view|trigger)\s+(?:if\s+not\s+exists\s+)?|"
+              r"insert\s+(?:or\s+\w+\s+)?into\s+|delete\s+from\s+|update\s+|"
+              r"replace\s+into\s+|drop\s+(?:table|index|view|trigger)\s+(?:if\s+exists\s+)?)"
+              r"[\"`\[]?sqlite_", re.IGNORECASE)
+
+          def should_skip(stmt):
+              first = stmt.split(None, 1)[0].upper()
+              # المعاملات لا تعمل هنا لأننا ننفّذ عبارة عبارة.
+              if first in SKIP_WORDS:
+                  return True
+              return SYSTEM_TABLE.match(stmt) is not None
+
+          def collect():
+              con = sqlite3.connect(":memory:")
+              try:
+                  with open(sql_file, encoding="utf-8") as f:
+                      text = f.read()
+                  for stmt in split_statements(text):
+                      if should_skip(stmt):
+                          continue
+                      con.execute(stmt)
+                  names = [r[0] for r in con.execute(
+                      "select name from sqlite_master where type = 'table' "
+                      "and name not like 'sqlite_%' order by name")]
+                  tables = []
+                  for name in names:
+                      quoted = name.replace('"', '""')
+                      rows = con.execute('select count(*) from "%s"' % quoted).fetchone()[0]
+                      tables.append({"name": name, "rows": rows})
+                  schema = con.execute(
+                      "select type, name, tbl_name, coalesce(sql, '') from sqlite_master "
+                      "where name not like 'sqlite_%' order by type, name").fetchall()
+                  digest = hashlib.sha256(
+                      json.dumps(schema, ensure_ascii=False).encode("utf-8")).hexdigest()
+                  return tables, digest
+              finally:
+                  con.close()
+
+          try:
+              tables, schema_hash = collect()
+              manifest["tables"] = tables
+              manifest["table_count"] = len(tables)
+              manifest["total_rows"] = sum(t["rows"] for t in tables)
+              manifest["schema_sha256"] = schema_hash
+          except Exception as exc:
+              manifest["tables"] = []
+              manifest["error"] = "Could not read the SQL dump: %s" % exc
+              print("::warning::Could not count table rows: %s" % exc)
+
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(open("manifest.json", encoding="utf-8").read())
+          PY
+          test -s manifest.json
+          # لا يخرج ملف SQL الصريح من الـ runner.
+          rm -f "$SQL_FILE"
 
       - name: Upload daily backup
         uses: actions/upload-artifact@v4
@@ -139,15 +270,52 @@ jobs:
         run: |
           set -euo pipefail
           TAG="d1-backup-$(date -u +%Y-%m)"
-          ASSET="teacher-d1-$(date -u +%Y-%m).sql.enc"
+          MONTH=$(date -u +%Y-%m)
+          ASSET="teacher-d1-${MONTH}.sql.enc"
+          MANIFEST="teacher-d1-${MONTH}.manifest.json"
+          NOTES="$RUNNER_TEMP/release-notes.md"
           cp backup/teacher-d1.sql.enc "$RUNNER_TEMP/$ASSET"
+          cp backup/manifest.json "$RUNNER_TEMP/$MANIFEST"
           SHA=$(sha256sum "$RUNNER_TEMP/$ASSET" | cut -d' ' -f1)
+          BYTES=$(stat -c%s "$RUNNER_TEMP/$ASSET")
+          python3 - "$RUNNER_TEMP/$MANIFEST" "$NOTES" "$ASSET" "$SHA" "$BYTES" <<'PY'
+          import json, sys
+
+          manifest_path, notes_path, asset, sha, size = sys.argv[1:6]
+          with open(manifest_path, encoding="utf-8") as f:
+              m = json.load(f)
+          lines = [
+              "نسخة مشفّرة بـ AES-256. كلمة المرور في السر D1_BACKUP_PASSPHRASE.",
+              "",
+              "- الملف: `%s`" % asset,
+              "- الحجم: %s بايت" % size,
+              "- بصمة sha256: `%s`" % sha,
+              "- تاريخ التصدير: %s" % m.get("generated_at", "?"),
+              "- التشغيل: %s" % m.get("run_url", "?"),
+              "",
+              "خطوات الاستعادة: docs/d1-backup-restore.md",
+              "",
+              "## ما في النسخة",
+              "",
+          ]
+          tables = m.get("tables") or []
+          if tables:
+              lines += ["| الجدول | الصفوف |", "| --- | --- |"]
+              lines += ["| `%s` | %s |" % (t["name"], t["rows"]) for t in tables]
+              lines += ["| **المجموع** | **%s** |" % m.get("total_rows", "?")]
+          else:
+              lines.append("لم تُقرأ الأعداد: %s" % m.get("error", "سبب غير معروف"))
+          lines += ["", "- بصمة المخطط: `%s`" % m.get("schema_sha256", "?"), ""]
+          with open(notes_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(lines))
+          PY
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/$MANIFEST" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"
           else
-            gh release create "$TAG" "$RUNNER_TEMP/$ASSET" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/$MANIFEST" --repo "$GITHUB_REPOSITORY" \
               --title "نسخة احتياطية شهرية لقاعدة طلبات الوسائل ${TAG}" \
-              --notes "نسخة مشفّرة بـ AES-256. الملف: ${ASSET}. كلمة المرور في السر D1_BACKUP_PASSPHRASE. بصمة sha256: ${SHA}"
+              --notes-file "$NOTES"
           fi
 
   notify:

@@ -6,6 +6,7 @@
 #
 # ما يُحفظ: نسخة يومية كـ artifact لمدة 90 يوماً (حد GitHub)، ونسخة شهرية كمرفق Release
 # في أول كل شهر. الـ Release لا تنتهي صلاحيته، فتبقى النسخة الشهرية أطول من اليومية.
+# لجرّبة مسار الـ Release في أي يوم: شغّله يدوياً مع monthly = true.
 # عند الفشل يُفتح Issue في هذا المستودع، فيصل تنبيه إلى بريدك.
 #
 # الاستعادة:
@@ -17,6 +18,11 @@ on:
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
+    inputs:
+      monthly:
+        description: "Also keep a monthly release copy now, whatever the day"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -110,11 +116,13 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # نسخة إضافية في أول كل شهر.
+      # نسخة إضافية في أول كل شهر، أو عند اختيار monthly يدوياً.
       - name: Detect first day of month
         id: monthly
+        env:
+          MONTHLY_INPUT: ${{ inputs.monthly }}
         run: |
-          if [ "$(date -u +%d)" = "01" ]; then
+          if [ "$MONTHLY_INPUT" = "true" ] || [ "$(date -u +%d)" = "01" ]; then
             echo "monthly=true" >> "$GITHUB_OUTPUT"
           else
             echo "monthly=false" >> "$GITHUB_OUTPUT"

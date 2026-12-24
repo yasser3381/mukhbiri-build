@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: teacher-platform-tests
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   tests:

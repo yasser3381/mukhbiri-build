@@ -1,0 +1,77 @@
+# حرس مستقل للنسخ الاحتياطي.
+# GitHub يوقف الجدولة بعد 60 يوماً بلا نشاط في المستودع، فلا يعمل النسخ ولا يصل تنبيه.
+# هذا الـ workflow يعمل كل أسبوع، ويفحص عمر آخر نسخة ناجحة.
+# إن تجاوزت 36 ساعة، يفتح Issue. التشغيل الأسبوعي نفسه يبقي الجدولة نشطة.
+name: Check D1 backup age
+
+on:
+  schedule:
+    # كل اثنين 03:00 UTC، أي بعد ساعة من النسخة اليومية.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      MAX_AGE_HOURS: "36"
+      ISSUE_TITLE: تأخر النسخ الاحتياطي لقاعدة D1
+    steps:
+      - name: Check the age of the last good backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          LAST=$(gh run list --repo "$GITHUB_REPOSITORY" \
+            --workflow backup-teacher-d1.yml --status success --limit 1 \
+            --json createdAt,url --jq '.[0] // empty')
+
+          HEALTHY=true
+          if [ -z "$LAST" ]; then
+            HEALTHY=false
+            REASON="لا توجد أي نسخة ناجحة لقاعدة D1 في هذا المستودع."
+          else
+            CREATED=$(printf '%s' "$LAST" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).createdAt))')
+            RUN_LINK=$(printf '%s' "$LAST" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).url))')
+            CREATED_EPOCH=$(date -u -d "$CREATED" +%s)
+            NOW_EPOCH=$(date -u +%s)
+            AGE_HOURS=$(( (NOW_EPOCH - CREATED_EPOCH) / 3600 ))
+            echo "Last good backup: $CREATED ($AGE_HOURS hours ago)."
+            if [ "$AGE_HOURS" -gt "$MAX_AGE_HOURS" ]; then
+              HEALTHY=false
+              REASON="آخر نسخة ناجحة عمرها $AGE_HOURS ساعة، والحد $MAX_AGE_HOURS ساعة.
+          آخر تشغيل ناجح: $RUN_LINK"
+            fi
+          fi
+
+          NUMBER=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+
+          if [ "$HEALTHY" = "true" ]; then
+            echo "Backup is fresh."
+            if [ -z "$NUMBER" ]; then
+              exit 0
+            fi
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "عاد النسخ الاحتياطي إلى العمل. آخر نسخة ناجحة عمرها $AGE_HOURS ساعة.
+          فحص: $RUN_URL"
+            gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --reason completed
+            exit 0
+          fi
+
+          BODY="$REASON
+          فحص: $RUN_URL
+          الجدولة اليومية قد تكون متوقفة. GitHub يوقفها بعد 60 يوماً بلا نشاط في المستودع.
+          افتح Actions، شغّل Backup teacher D1 database يدوياً، وأصلح السبب."
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$BODY"
+          fi

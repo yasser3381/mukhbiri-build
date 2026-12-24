@@ -34,6 +34,7 @@ Public repository dedicated to controlled, free GitHub Actions validation, Andro
 - `.github/workflows/chromium-validation.yml`: Chromium validation; test-only.
 - `.github/workflows/academic-document-validation.yml`, `.github/workflows/brochure-validation.yml`, `.github/workflows/navigation-smoke.yml`, and `.github/workflows/recovery-storage-validation.yml`: focused validation workflows.
 - `.github/workflows/backup-teacher-d1.yml`: daily encrypted export of the teacher D1 database (90-day artifact), a small row-count manifest, a monthly release copy with those counts in the notes, and a failure issue. Restore steps: [docs/d1-backup-restore.md](docs/d1-backup-restore.md).
+- `.github/workflows/check-d1-backup-age.yml`: weekly check of the last good D1 backup. Opens an issue past 36 hours, because GitHub stops a schedule after 60 days without activity.
 
 ## Security
 

@@ -23,7 +23,7 @@ on:
       - .github/workflows/teacher-requests-release.yml
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: teacher-requests-release
@@ -122,8 +122,6 @@ jobs:
           TEACHER_KEYSTORE_PASSWORD: ${{ secrets.TEACHER_KEYSTORE_PASSWORD }}
           TEACHER_KEY_ALIAS: ${{ secrets.TEACHER_KEY_ALIAS }}
           TEACHER_KEY_PASSWORD: ${{ secrets.TEACHER_KEY_PASSWORD }}
-          TEACHER_VERSION_NAME: ${{ inputs.version_name }}
-          TEACHER_VERSION_CODE: ${{ inputs.version_code }}
         run: node scripts/configure-android-release.js
 
       - name: Build signed release APK and AAB
@@ -153,4 +151,25 @@ jobs:
             source/teacher-platform/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 90
+
+      # الـ Release العام هو مصدر مسار /api/v1/app/version في التطبيق.
+      # الوسم teacher-vX.Y.Z-<versionCode> يجب أن يطابق صيغة parseReleaseTag في الـ Worker.
+      - name: Publish public release with the signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="teacher-v${TEACHER_VERSION_NAME}-${TEACHER_VERSION_CODE}"
+          APK="source/teacher-platform/android/app/build/outputs/apk/release/app-release.apk"
+          ASSET="teacher-requests-${TEACHER_VERSION_NAME}-${TEACHER_VERSION_CODE}.apk"
+          test -s "$APK"
+          cp "$APK" "$RUNNER_TEMP/$ASSET"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/$ASSET" --repo "$GITHUB_REPOSITORY" --latest \
+              --title "تطبيق طلبات الوسائل ${TEACHER_VERSION_NAME} (بناء ${TEACHER_VERSION_CODE})" \
+              --notes "نسخة Release موقعة للمعلمين. الإصدار ${TEACHER_VERSION_NAME}، رقم البناء ${TEACHER_VERSION_CODE}. التثبيت فوق نسخة سابقة ممكن لأن التوقيع والمفتاح واحد."
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets,url
 

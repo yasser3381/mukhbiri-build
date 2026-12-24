@@ -4,9 +4,12 @@
 # القاعدة تُصدَّر عبر wrangler ثم تُشفَّر قبل الرفع، لأن المستودع عام:
 # كلمة المرور D1_BACKUP_PASSPHRASE تحمي حقل password_hash وبيانات الأساتذة.
 #
+# ما يُحفظ: نسخة يومية، ونسخة شهرية إضافية في أول كل شهر. المدة 90 يوماً (حد GitHub).
+# عند الفشل يُفتح Issue في هذا المستودع، فيصل تنبيه إلى بريدك.
+#
 # الاستعادة:
-#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in backup.sql.enc -out backup.sql -pass env:D1_BACKUP_PASSPHRASE
-#   npx wrangler@3 d1 execute talabat-alwasail --remote --file backup.sql
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in teacher-d1.sql.enc -out teacher-d1.sql -pass env:D1_BACKUP_PASSPHRASE
+#   npx wrangler@3 d1 execute talabat-alwasail --remote --file teacher-d1.sql
 name: Backup teacher D1 database
 
 on:
@@ -76,32 +79,73 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          OUT="$RUNNER_TEMP/teacher-d1-$(date -u +%Y%m%d).sql"
-          npx --yes wrangler@3 d1 export "$DATABASE_ID" --remote --config wrangler.toml --output "$OUT"
-          test -s "$OUT"
+          mkdir -p "$GITHUB_WORKSPACE/backup"
+          PLAIN="$GITHUB_WORKSPACE/backup/teacher-d1.sql"
+          npx --yes wrangler@3 d1 export "$DATABASE_ID" --remote --config wrangler.toml --output "$PLAIN"
+          test -s "$PLAIN"
           # النسخة الفارغة لا تفيد الاستعادة.
-          grep -q "CREATE TABLE" "$OUT"
-          echo "BACKUP_PLAIN=$OUT" >> "$GITHUB_ENV"
-          echo "Exported $(wc -c < "$OUT") bytes."
+          grep -q "CREATE TABLE" "$PLAIN"
+          echo "Exported $(wc -c < "$PLAIN") bytes."
 
       - name: Encrypt backup
         env:
           PASSPHRASE: ${{ secrets.D1_BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
-          ENC="$BACKUP_PLAIN.enc"
+          cd "$GITHUB_WORKSPACE/backup"
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-            -in "$BACKUP_PLAIN" -out "$ENC" -pass env:PASSPHRASE
-          test -s "$ENC"
-          rm -f "$BACKUP_PLAIN"
-          sha256sum "$ENC" | tee "$ENC.sha256"
-          echo "BACKUP_ENCRYPTED=$ENC" >> "$GITHUB_ENV"
+            -in teacher-d1.sql -out teacher-d1.sql.enc -pass env:PASSPHRASE
+          test -s teacher-d1.sql.enc
+          rm -f teacher-d1.sql
+          sha256sum teacher-d1.sql.enc | tee teacher-d1.sql.enc.sha256
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload daily backup
+        uses: actions/upload-artifact@v4
         with:
-          name: teacher-d1-backup-${{ github.run_id }}
-          path: |
-            ${{ env.BACKUP_ENCRYPTED }}
-            ${{ env.BACKUP_ENCRYPTED }}.sha256
+          name: teacher-d1-backup-daily-${{ github.run_number }}
+          path: backup/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
+
+      # نسخة إضافية في أول كل شهر.
+      - name: Detect first day of month
+        id: monthly
+        run: |
+          if [ "$(date -u +%d)" = "01" ]; then
+            echo "monthly=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "monthly=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload monthly backup
+        if: steps.monthly.outputs.monthly == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teacher-d1-backup-monthly-${{ github.run_number }}
+          path: backup/
+          if-no-files-found: error
+          retention-days: 90
+
+  notify:
+    needs: backup
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update a failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="فشل النسخ الاحتياطي لقاعدة D1"
+          BODY="لم تنجح نسخة قاعدة talabat-alwasail الاحتياطية في $(date -u '+%Y-%m-%d %H:%M UTC').
+          التشغيل: $RUN_URL
+          اقرأ السجل وأصلح السبب، ثم شغّل workflow Backup teacher D1 database يدوياً."
+          NUMBER=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          fi

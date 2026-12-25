@@ -82,6 +82,13 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
+      - name: Read app version
+        id: appver
+        working-directory: source
+        shell: bash
+        run: |
+          echo "value=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
       - name: Compute Android version code
         shell: bash
         run: |
@@ -162,8 +169,8 @@ jobs:
           token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
-          name: Android latest - 2.0.85
-          body: تحديث المخبري المتميز 2.0.85 (Android)
+          name: Android latest - ${{ steps.appver.outputs.value }}
+          body: تحديث المخبري المتميز ${{ steps.appver.outputs.value }} (Android)
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -173,6 +180,7 @@ jobs:
         env:
           NEW_VERSION_CODE: ${{ env.ANDROID_VERSION_CODE }}
           NEW_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
+          APP_VERSION: ${{ steps.appver.outputs.value }}
         with:
           github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           script: |
@@ -181,11 +189,11 @@ jobs:
             const manifest = {
               appId: 'dz.mukhbiri.app',
               versionCode: versionCode,
-              versionName: '2.0.85',
+              versionName: process.env.APP_VERSION,
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
               sha256: sha256,
-              releaseNotes: 'تحديث 2.0.85: إصلاح قائمة المضيفات (عنوان غير مسموح) + مزامنة قائمة الوسائل + تحسينات.'
+              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': إصلاح خط الصفوف الفارغة في التقرير اليومي + اعتماد الأساتذة ورموز التفعيل + تحسينات.'
             };
             const content = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');
             // get current sha

@@ -100,6 +100,7 @@ jobs:
         working-directory: source
         env:
           MUKHBIRI_REQUIRE_RELEASE_SIGNING: '1'
+          MUKHBIRI_ANDROID_VERSION_CODE: ${{ env.ANDROID_VERSION_CODE }}
         shell: bash
         run: |
           npx cap sync android
@@ -119,6 +120,16 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cd ..
           test -f android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Verify APK version code
+        working-directory: source
+        shell: bash
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          aapt=$(ls $ANDROID_HOME/build-tools/*/aapt 2>/dev/null | sort -r | head -1)
+          code=$("$aapt" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          echo "APK versionCode: $code (expected $ANDROID_VERSION_CODE)"
+          if [ "$code" != "$ANDROID_VERSION_CODE" ]; then echo "versionCode mismatch, refusing to publish"; exit 1; fi
 
       - name: Compute APK SHA-256
         id: apk_sha

@@ -82,8 +82,16 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
+      - name: Compute Android version code
+        shell: bash
+        run: |
+          echo "ANDROID_VERSION_CODE=$((30000000 + ${{ github.run_number }}))" >> $GITHUB_ENV
+          echo "Using Android versionCode $((30000000 + ${{ github.run_number }}))"
+
       - name: Prepare Android web assets
         working-directory: source
+        env:
+          MUKHBIRI_ANDROID_VERSION_CODE: ${{ env.ANDROID_VERSION_CODE }}
         shell: bash
         run: |
           npm run prepare-www
@@ -152,7 +160,7 @@ jobs:
       - name: Update Android manifest
         uses: actions/github-script@v7
         env:
-          NEW_VERSION_CODE: ${{ github.run_number }}
+          NEW_VERSION_CODE: ${{ env.ANDROID_VERSION_CODE }}
           NEW_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
         with:
           github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}

@@ -116,6 +116,10 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Generate app icons
+        working-directory: source/teacher-platform
+        run: node scripts/generate-app-icons.js
+
       - name: Apply app icon and launcher name
         working-directory: source/teacher-platform
         run: node scripts/apply-app-branding.js

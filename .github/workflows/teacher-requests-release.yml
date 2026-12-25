@@ -120,6 +120,10 @@ jobs:
         working-directory: source/teacher-platform
         run: node scripts/apply-app-branding.js
 
+      - name: Apply in-app update plugin
+        working-directory: source/teacher-platform
+        run: node scripts/apply-update-plugin.js
+
       - name: Configure release version and signing
         working-directory: source/teacher-platform
         env:

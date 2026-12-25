@@ -89,6 +89,11 @@ jobs:
         run: |
           echo "value=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
+      - name: Run pre-release check
+        working-directory: source
+        shell: bash
+        run: npm run pre-release-check
+
       - name: Compute Android version code
         shell: bash
         run: |

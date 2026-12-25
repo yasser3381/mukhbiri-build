@@ -51,6 +51,11 @@ jobs:
           if ($desktopVersion -ne $sharedVersion) { throw "Version mismatch: $desktopVersion vs $sharedVersion" }
           Write-Host "Version: $desktopVersion"
 
+      - name: Run pre-release check
+        shell: pwsh
+        working-directory: source
+        run: npm run pre-release-check
+
       - name: Run tests
         working-directory: source/desktop-windows
         run: npm test

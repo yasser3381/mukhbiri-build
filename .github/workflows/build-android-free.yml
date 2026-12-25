@@ -1,0 +1,188 @@
+name: Build Android APK (free, public repo)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-android-free.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-android-free-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.actor == 'yasser3381'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MUKHBIRI_KS_PASSWORD: ${{ secrets.MUKHBIRI_KS_PASSWORD }}
+      MUKHBIRI_UPDATES_TOKEN: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+      EXPECTED_CERT_SHA256: "0D:F7:82:A1:62:32:63:A9:E1:73:FD:CD:6A:20:DC:F5:AA:50:01:EA:93:B3:F9:EB:08:65:BD:62:9B:12:30:A9"
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: main
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out signing-key snapshot
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: 236cdf262c62dacf078c928b057c064b15e71971
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: signing-key-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Validate secrets
+        shell: bash
+        run: |
+          if [ -z "$MUKHBIRI_KS_PASSWORD" ]; then echo "MUKHBIRI_KS_PASSWORD missing"; exit 1; fi
+          if [ -z "$MUKHBIRI_UPDATES_TOKEN" ]; then echo "MUKHBIRI_UPDATES_TOKEN missing"; exit 1; fi
+          if [ ! -f signing-key-source/mukhbiri.keystore ]; then echo "keystore missing"; exit 1; fi
+
+      - name: Install root dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          node desktop-windows/sync-ui-assets.js
+
+      - name: Generate Android platform if missing
+        working-directory: source
+        shell: bash
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      - name: Prepare Android web assets
+        working-directory: source
+        shell: bash
+        run: |
+          npm run prepare-www
+
+      - name: Sync Android
+        working-directory: source
+        env:
+          MUKHBIRI_REQUIRE_RELEASE_SIGNING: '1'
+        shell: bash
+        run: |
+          npx cap sync android
+          node post-sync.js
+
+      - name: Restore signing key
+        shell: bash
+        run: |
+          cp signing-key-source/mukhbiri.keystore source/mukhbiri.keystore
+          rm -rf signing-key-source
+
+      - name: Build signed Android release
+        working-directory: source
+        shell: bash
+        run: |
+          cd android
+          ./gradlew --no-daemon assembleRelease
+          cd ..
+          test -f android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Compute APK SHA-256
+        id: apk_sha
+        working-directory: source
+        shell: bash
+        run: |
+          hash=$(sha256sum android/app/build/outputs/apk/release/app-release.apk | awk '{print $1}')
+          echo "sha256=$hash" >> $GITHUB_OUTPUT
+          echo "APK SHA-256: $hash"
+
+      - name: Remove signing key
+        if: always()
+        shell: bash
+        run: |
+          rm -f source/mukhbiri.keystore
+
+      - name: Verify APK signature
+        working-directory: source
+        shell: bash
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          aapt=$(ls $ANDROID_HOME/build-tools/*/aapt 2>/dev/null | sort -r | head -1)
+          "$aapt" dump badging "$APK" | head -3
+          apksigner=$(ls $ANDROID_HOME/build-tools/*/apksigner 2>/dev/null | sort -r | head -1)
+          "$apksigner" verify --verbose --print-certs "$APK" | head -20
+
+      - name: Publish APK to android-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          repository: yasser3381/mukhbiri-updates
+          tag_name: android-latest
+          name: Android latest - 2.0.85
+          body: تحديث المخبري المتميز 2.0.85 (Android)
+          files: source/android/app/build/outputs/apk/release/app-release.apk
+          overwrite_files: true
+          make_latest: false
+
+      - name: Update Android manifest
+        uses: actions/github-script@v7
+        env:
+          NEW_VERSION_CODE: ${{ github.run_number }}
+          NEW_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
+        with:
+          github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          script: |
+            const versionCode = Number(process.env.NEW_VERSION_CODE);
+            const sha256 = process.env.NEW_SHA256;
+            const manifest = {
+              appId: 'dz.mukhbiri.app',
+              versionCode: versionCode,
+              versionName: '2.0.85',
+              publishedAt: new Date().toISOString(),
+              downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
+              sha256: sha256,
+              releaseNotes: 'تحديث 2.0.85: إصلاح قائمة المضيفات (عنوان غير مسموح) + مزامنة قائمة الوسائل + تحسينات.'
+            };
+            const content = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');
+            // get current sha
+            let sha;
+            try {
+              const { data } = await github.rest.repos.getContent({ owner: 'yasser3381', repo: 'mukhbiri-updates', path: 'android-latest.json', ref: 'main' });
+              sha = data.sha;
+            } catch (_) {}
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: 'yasser3381',
+              repo: 'mukhbiri-updates',
+              path: 'android-latest.json',
+              message: 'release(android): publish Mukhbiri 2.0.85 update manifest',
+              content: content,
+              sha: sha,
+              branch: 'main'
+            });
+            core.info('Manifest updated with versionCode ' + versionCode);

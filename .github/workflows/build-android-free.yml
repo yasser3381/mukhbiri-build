@@ -193,7 +193,7 @@ jobs:
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
               sha256: sha256,
-              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': إصلاح خط الصفوف الفارغة في التقرير اليومي + اعتماد الأساتذة ورموز التفعيل + تحسينات.'
+              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': اعتماد الأساتذة ورموز التفعيل + تحسينات.',
             };
             const content = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');
             // get current sha

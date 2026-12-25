@@ -75,7 +75,6 @@ jobs:
         shell: bash
         run: |
           npm install --no-audit --no-fund --no-package-lock
-          node desktop-windows/sync-ui-assets.js
 
       - name: Generate Android platform if missing
         working-directory: source

@@ -89,6 +89,16 @@ jobs:
         working-directory: source/desktop-windows
         run: npm ci
 
+      # رقم الإصدار يُرفع تلقائياً ليظهر زر التحديث داخل البرنامج دون رفع يدوي.
+      - name: Raise the version
+        shell: pwsh
+        working-directory: source
+        run: |
+          node scripts/bump-windows-version.js
+          if ($LASTEXITCODE -ne 0) { throw "Version bump failed." }
+          $v = node -p "require('./package.json').version"
+          Write-Host "New Windows version: $v"
+
       - name: Verify versions
         shell: pwsh
         working-directory: source/desktop-windows
@@ -132,7 +142,7 @@ jobs:
           $version = node -p "require('./package.json').version"
           $tag = "v$version"
           $sha = "${{ needs.check.outputs.sha }}"
-          $notes = "إصدار Windows $version`n`nsource-commit: $sha"
+          $notes = "إصدار Windows $version — رُفع رقم الإصدار تلقائياً`n`nsource-commit: $sha"
           $assets = @("dist/mukhbiri-setup-$version.exe","dist/mukhbiri-setup-$version.exe.blockmap","dist/latest.yml")
           gh release view $tag --repo yasser3381/mukhbiri-updates *> $null
           if ($LASTEXITCODE -eq 0) {

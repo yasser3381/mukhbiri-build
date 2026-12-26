@@ -1,11 +1,24 @@
 name: Build Android APK (free, public repo)
 
+# البناء التلقائي لتطبيق Android يعمل هنا لأن Actions في المستودع الخاص موقوف بسبب الرصيد.
+# كل 3 ساعات يفحص أحدث تغيير في المستودع الخاص main:
+#   - إذا كان إصدار Android الأخير قد بُني من نفس الالتزام، يتخطى البناء.
+#   - وإلا يرفع رقم الإصدار، يبني APK، وينشر android-latest + android-latest.json.
+# يمكن تشغيله يدوياً من Actions، مع خيار force لبناء إجباري.
+
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "ابنِ حتى لو لم يتغيّر المصدر"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - .github/workflows/build-android-free.yml
+  schedule:
+    - cron: "20 */3 * * *"
 
 permissions:
   contents: read
@@ -15,8 +28,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: github.repository == 'yasser3381/mukhbiri-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      build: ${{ steps.source.outputs.build }}
+    steps:
+      - name: Read latest source commit and last built commit
+        id: source
+        env:
+          SOURCE_TOKEN: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          UPDATES_TOKEN: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_TOKEN:-}" ]; then echo "MUKHBIRI_SOURCE_READ_TOKEN is missing." >&2; exit 1; fi
+          sha=$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/yasser3381/mukhbiri/commits/main --jq .sha)
+          recorded=$(GH_TOKEN="$UPDATES_TOKEN" gh release view android-latest --repo yasser3381/mukhbiri-updates --json body --jq .body 2>/dev/null \
+            | sed -n 's/.*source-commit: \([0-9a-f]\{40\}\).*/\1/p' | head -n 1 || true)
+          echo "source sha: $sha"
+          echo "last built: ${recorded:-none}"
+          if [ "${FORCE:-false}" = "true" ]; then
+            build=true
+          elif [ -n "$recorded" ] && [ "$recorded" = "$sha" ]; then
+            build=false
+          else
+            build=true
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "build needed: $build"
+
   build:
-    if: github.actor == 'yasser3381'
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -28,7 +75,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: main
+          ref: ${{ needs.check.outputs.sha }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
@@ -82,6 +129,14 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
+      # رقم الإصدار يُرفع تلقائياً ليظهر التحديث داخل التطبيق دون رفع يدوي.
+      - name: Raise the version
+        working-directory: source
+        shell: bash
+        run: |
+          node scripts/bump-windows-version.js
+          node -p "require('./package.json').version"
+
       - name: Read app version
         id: appver
         working-directory: source
@@ -99,6 +154,14 @@ jobs:
         run: |
           echo "ANDROID_VERSION_CODE=$((30000000 + ${{ github.run_number }}))" >> $GITHUB_ENV
           echo "Using Android versionCode $((30000000 + ${{ github.run_number }}))"
+
+      - name: Refuse a version code that is not higher than the published one
+        shell: bash
+        run: |
+          live=$(curl -fsSL "https://raw.githubusercontent.com/yasser3381/mukhbiri-updates/main/android-latest.json" \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(Number(JSON.parse(s).versionCode)||0)}catch(e){console.log(0)}})")
+          echo "published versionCode: $live | new: $ANDROID_VERSION_CODE"
+          if [ "$live" -ge "$ANDROID_VERSION_CODE" ]; then echo "versionCode is not increasing, refusing to publish"; exit 1; fi
 
       - name: Prepare Android web assets
         working-directory: source
@@ -175,7 +238,10 @@ jobs:
           repository: yasser3381/mukhbiri-updates
           tag_name: android-latest
           name: Android latest - ${{ steps.appver.outputs.value }}
-          body: تحديث المخبري المتميز ${{ steps.appver.outputs.value }} (Android)
+          body: |
+            تحديث المخبري المتميز ${{ steps.appver.outputs.value }} (Android)
+
+            source-commit: ${{ needs.check.outputs.sha }}
           files: source/android/app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: false
@@ -186,6 +252,7 @@ jobs:
           NEW_VERSION_CODE: ${{ env.ANDROID_VERSION_CODE }}
           NEW_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
           APP_VERSION: ${{ steps.appver.outputs.value }}
+          SOURCE_SHA: ${{ needs.check.outputs.sha }}
         with:
           github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           script: |
@@ -198,10 +265,10 @@ jobs:
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
               sha256: sha256,
-              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': اعتماد الأساتذة ورموز التفعيل + تحسينات.',
+              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': أحدث تغييرات المخبري المتميز.',
+              sourceCommit: process.env.SOURCE_SHA,
             };
             const content = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');
-            // get current sha
             let sha;
             try {
               const { data } = await github.rest.repos.getContent({ owner: 'yasser3381', repo: 'mukhbiri-updates', path: 'android-latest.json', ref: 'main' });
@@ -211,7 +278,7 @@ jobs:
               owner: 'yasser3381',
               repo: 'mukhbiri-updates',
               path: 'android-latest.json',
-              message: 'release(android): publish Mukhbiri 2.0.85 update manifest',
+              message: 'release(android): publish Mukhbiri ' + process.env.APP_VERSION + ' update manifest',
               content: content,
               sha: sha,
               branch: 'main'

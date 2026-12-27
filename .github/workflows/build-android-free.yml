@@ -149,6 +149,11 @@ jobs:
         shell: bash
         run: npm run pre-release-check
 
+      - name: Run security hardening tests
+        working-directory: source
+        shell: bash
+        run: node --test security-hardening.test.js
+
       - name: Compute Android version code
         shell: bash
         run: |

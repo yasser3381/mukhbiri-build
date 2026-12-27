@@ -117,6 +117,10 @@ jobs:
         working-directory: source/desktop-windows
         run: npm test
 
+      - name: Run security hardening tests
+        working-directory: source
+        run: node --test security-hardening.test.js
+
       - name: Validate release token
         shell: pwsh
         run: |

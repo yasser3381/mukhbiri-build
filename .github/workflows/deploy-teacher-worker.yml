@@ -67,9 +67,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@3 deploy --config wrangler.toml
       - name: Check public version endpoint
-        env:
-          EXPECTED_CODE: "8"
-          EXPECTED_NAME: "1.0.0"
         run: |
           set -euo pipefail
           URL="https://talabat-alwasail-api.doubaabdelbassit.workers.dev/api/v1/app/version"
@@ -89,10 +86,9 @@ jobs:
           let body;
           try { body = JSON.parse(raw); } catch (error) { fail("response is not JSON: " + error.message); }
           if (body === null || typeof body !== "object" || Array.isArray(body)) fail("response is not a JSON object");
-          const wantCode = Number(process.env.EXPECTED_CODE);
-          const wantName = String(process.env.EXPECTED_NAME);
-          if (body.latestVersionCode !== wantCode) fail(`latestVersionCode is ${JSON.stringify(body.latestVersionCode)}, expected ${wantCode} (number)`);
-          if (body.latestVersionName !== wantName) fail(`latestVersionName is ${JSON.stringify(body.latestVersionName)}, expected "${wantName}"`);
+          // رقم الإصدار يأتي من قاعدة D1 ويتغير مع كل إصدار تطبيق؛ نتحقق من صحته لا من قيمة ثابتة.
+          if (!Number.isInteger(body.latestVersionCode) || body.latestVersionCode < 1) fail("latestVersionCode is not a positive integer: " + JSON.stringify(body.latestVersionCode));
+          if (typeof body.latestVersionName !== "string" || body.latestVersionName.trim() === "") fail("latestVersionName is empty or missing");
           const url = body.downloadUrl;
           if (typeof url !== "string" || url.trim() === "") fail("downloadUrl is empty or missing");
           let parsed;

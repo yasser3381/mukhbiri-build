@@ -22,7 +22,7 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check source read token
         env:
@@ -46,7 +46,20 @@ jobs:
         with:
           node-version: 22
 
-      # الاختبارات تستخدم node:test فقط، فلا حاجة إلى تثبيت الحزم.
+      # فحص اللوحة يحتاج Playwright وChromium، فتُثبّت الحزم من package-lock.json.
+      - name: Install dependencies
+        working-directory: source/teacher-platform
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Chromium and operating-system dependencies
+        working-directory: source/teacher-platform
+        run: npx playwright install --with-deps chromium
+
       - name: Run tests
         working-directory: source/teacher-platform
         run: npm test
+
+      # فحص آلي للوحة الطلبات في Chromium حقيقي، بلا خطوات يدوية.
+      - name: Run panel auto check
+        working-directory: source/teacher-platform
+        run: npm run test:panel

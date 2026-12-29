@@ -60,6 +60,25 @@ jobs:
         working-directory: source/desktop-windows
         run: node --check print-preview.chromium.e2e.cjs
 
+      # يمنع نجاحاً صامتاً لنسخة قديمة من الاختبار لا تفحص الدرج عند 480 بكسل.
+      - name: Require the 480px drawer checks in the test file
+        working-directory: source/desktop-windows
+        run: |
+          set -euo pipefail
+          test_file=print-preview.chromium.e2e.cjs
+          missing=0
+          for needle in "width: 480" "mk-drawer-close" "stable 480px drawer"; do
+            if ! grep -qF -- "$needle" "$test_file"; then
+              echo "::error file=$test_file::$test_file is missing '$needle'. This branch has an old print-preview test that does not check the 480px drawer."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Refusing to pass: the test file must check the drawer at 480px."
+            exit 1
+          fi
+          echo "Test file contains the 480px drawer checks."
+
       - name: Run print-preview drawer Chromium test at 480px
         working-directory: source/desktop-windows
         run: node print-preview.chromium.e2e.cjs

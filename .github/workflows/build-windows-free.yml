@@ -5,6 +5,8 @@ name: Build Windows installer (free, public repo)
 #   - إذا كان الإصدار الأخير قد بُني من نفس الالتزام، يتخطى البناء.
 #   - وإلا يبني المثبّت وينشره في yasser3381/mukhbiri-updates.
 # يمكن أيضاً تشغيله يدوياً من Actions، مع خيار force لبناء إجباري.
+# خيار source_ref يختار فرعاً أو التزاماً غير main للفحص.
+# خيار publish=false يفحص فقط: لا يرفع رقم الإصدار ولا يبني مثبّتاً ولا ينشر إصداراً.
 
 on:
   workflow_dispatch:
@@ -13,6 +15,15 @@ on:
         description: "ابنِ حتى لو لم يتغيّر المصدر"
         type: boolean
         default: false
+      source_ref:
+        description: "فرع أو التزام المصدر (الافتراضي main)"
+        type: string
+        required: false
+        default: main
+      publish:
+        description: "انشر إصداراً (أوقفه لفحص فقط بلا مثبّت ولا نشر)"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -35,6 +46,7 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       build: ${{ steps.source.outputs.build }}
+
     steps:
       - name: Read latest source commit and last built commit
         id: source
@@ -42,15 +54,22 @@ jobs:
           SOURCE_TOKEN: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           UPDATES_TOKEN: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           FORCE: ${{ inputs.force }}
+          SOURCE_REF: ${{ inputs.source_ref || 'main' }}
+          PUBLISH: ${{ github.event.inputs.publish }}
         run: |
           set -euo pipefail
           if [ -z "${SOURCE_TOKEN:-}" ]; then echo "MUKHBIRI_SOURCE_READ_TOKEN is missing." >&2; exit 1; fi
-          sha=$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/yasser3381/mukhbiri/commits/main --jq .sha)
+          publish="${PUBLISH:-true}"
+          sha=$(GH_TOKEN="$SOURCE_TOKEN" gh api "repos/yasser3381/mukhbiri/commits/${SOURCE_REF}" --jq .sha)
           recorded=$(GH_TOKEN="$UPDATES_TOKEN" gh release view --repo yasser3381/mukhbiri-updates --json body --jq .body 2>/dev/null \
             | sed -n 's/.*source-commit: \([0-9a-f]\{40\}\).*/\1/p' | head -n 1 || true)
+          echo "source ref: $SOURCE_REF"
           echo "source sha: $sha"
           echo "last built: ${recorded:-none}"
-          if [ "${FORCE:-false}" = "true" ]; then
+          echo "publish: $publish"
+          if [ "$publish" != "true" ]; then
+            build=true
+          elif [ "${FORCE:-false}" = "true" ]; then
             build=true
           elif [ -n "$recorded" ] && [ "$recorded" = "$sha" ]; then
             build=false
@@ -91,6 +110,7 @@ jobs:
 
       # رقم الإصدار يُرفع تلقائياً ليظهر زر التحديث داخل البرنامج دون رفع يدوي.
       - name: Raise the version
+        if: ${{ github.event.inputs.publish != 'false' }}
         shell: pwsh
         working-directory: source
         run: |
@@ -153,11 +173,13 @@ jobs:
         run: node --test security-hardening.test.js
 
       - name: Validate release token
+        if: ${{ github.event.inputs.publish != 'false' }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:MUKHBIRI_UPDATES_TOKEN)) { throw "MUKHBIRI_UPDATES_TOKEN is missing." }
 
       - name: Build Windows installer
+        if: ${{ github.event.inputs.publish != 'false' }}
         shell: pwsh
         working-directory: source/desktop-windows
         run: |
@@ -169,6 +191,7 @@ jobs:
           }
 
       - name: Publish release
+        if: ${{ github.event.inputs.publish != 'false' }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}

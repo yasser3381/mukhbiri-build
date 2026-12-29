@@ -128,6 +128,19 @@ jobs:
           npx playwright install chromium
           if ($LASTEXITCODE -ne 0) { throw "Chromium install failed." }
 
+      # يمنع نجاحاً صامتاً لنسخة قديمة من الاختبار لا تفحص الدرج عند 480 بكسل.
+      - name: Require the 480px drawer checks in the test file
+        shell: pwsh
+        working-directory: source/desktop-windows
+        run: |
+          $testFile = 'print-preview.chromium.e2e.cjs'
+          foreach ($needle in @('width: 480', 'mk-drawer-close', 'stable 480px drawer')) {
+            if (-not (Select-String -Path $testFile -SimpleMatch $needle -Quiet)) {
+              throw "$testFile is missing '$needle'. This branch has an old print-preview test that does not check the 480px drawer."
+            }
+          }
+          Write-Host 'Test file contains the 480px drawer checks.'
+
       - name: Run print-preview drawer Chromium test at 480px
         shell: pwsh
         working-directory: source/desktop-windows

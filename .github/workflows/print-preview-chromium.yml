@@ -5,6 +5,12 @@ name: Print preview drawer Chromium check (test only)
 
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "فرع أو التزام المصدر للاختبار (الافتراضي main)"
+        type: string
+        required: false
+        default: main
   push:
     branches: [main]
     paths:
@@ -32,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yasser3381/mukhbiri
-          ref: main
+          ref: ${{ inputs.source_ref || 'main' }}
           token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false

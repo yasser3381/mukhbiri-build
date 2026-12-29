@@ -1,0 +1,59 @@
+name: Print preview drawer Chromium check (test only)
+# فحص وحيد لدرج إعدادات معاينة الطباعة في Chromium.
+# لا يبني مثبّتاً ولا ينشر إصداراً. يعمل يدوياً من Actions، ويعمل عند
+# تغيير هذا الملف. الهدف: التحقق من عرض 480 بكسل قبل الإصدار القادم.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/print-preview-chromium.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mukhbiri-print-preview-chromium
+  cancel-in-progress: true
+
+jobs:
+  print-preview-drawer:
+    if: github.repository == 'yasser3381/mukhbiri-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out public build repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out current private application source
+        uses: actions/checkout@v4
+        with:
+          repository: yasser3381/mukhbiri
+          ref: main
+          token: ${{ secrets.MUKHBIRI_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        working-directory: source/desktop-windows
+        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
+
+      - name: Install Chromium and operating-system dependencies
+        working-directory: source/desktop-windows
+        run: npx playwright install --with-deps chromium
+
+      - name: Check test syntax
+        working-directory: source/desktop-windows
+        run: node --check print-preview.chromium.e2e.cjs
+
+      - name: Run print-preview drawer Chromium test at 480px
+        working-directory: source/desktop-windows
+        run: node print-preview.chromium.e2e.cjs

@@ -144,6 +144,18 @@ jobs:
         run: |
           echo "value=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
+      # ملاحظات التحديث من بطاقة سجل التحديثات، فيراها الأستاذ في شاشة التحديث.
+      - name: Read release notes
+        id: notes
+        working-directory: source
+        shell: bash
+        run: |
+          {
+            echo "value<<RELEASE_NOTES_EOF"
+            node scripts/release-notes.js --one-line
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Run pre-release check
         working-directory: source
         shell: bash
@@ -244,7 +256,7 @@ jobs:
           tag_name: android-latest
           name: Android latest - ${{ steps.appver.outputs.value }}
           body: |
-            تحديث المخبري المتميز ${{ steps.appver.outputs.value }} (Android)
+            ${{ steps.notes.outputs.value }}
 
             source-commit: ${{ needs.check.outputs.sha }}
           files: source/android/app/build/outputs/apk/release/app-release.apk
@@ -258,6 +270,7 @@ jobs:
           NEW_SHA256: ${{ steps.apk_sha.outputs.sha256 }}
           APP_VERSION: ${{ steps.appver.outputs.value }}
           SOURCE_SHA: ${{ needs.check.outputs.sha }}
+          NOTES: ${{ steps.notes.outputs.value }}
         with:
           github-token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
           script: |
@@ -270,7 +283,7 @@ jobs:
               publishedAt: new Date().toISOString(),
               downloadUrl: 'https://github.com/yasser3381/mukhbiri-updates/releases/download/android-latest/app-release.apk',
               sha256: sha256,
-              releaseNotes: 'تحديث ' + process.env.APP_VERSION + ': أحدث تغييرات المخبري المتميز.',
+              releaseNotes: String(process.env.NOTES || '').trim() || ('تحديث ' + process.env.APP_VERSION),
               sourceCommit: process.env.SOURCE_SHA,
             };
             const content = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');

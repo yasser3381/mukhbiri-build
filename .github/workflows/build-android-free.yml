@@ -249,19 +249,23 @@ jobs:
           "$apksigner" verify --verbose --print-certs "$APK" | head -20
 
       - name: Publish APK to android-latest release
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
-          repository: yasser3381/mukhbiri-updates
-          tag_name: android-latest
-          name: Android latest - ${{ steps.appver.outputs.value }}
-          body: |
-            ${{ steps.notes.outputs.value }}
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ secrets.MUKHBIRI_UPDATES_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          NOTES="${{ steps.notes.outputs.value }}
 
-            source-commit: ${{ needs.check.outputs.sha }}
-          files: source/android/app/build/outputs/apk/release/app-release.apk
-          overwrite_files: true
-          make_latest: false
+source-commit: ${{ needs.check.outputs.sha }}"
+          if gh release view android-latest --repo yasser3381/mukhbiri-updates >/dev/null 2>&1; then
+            gh release upload android-latest "$APK" --repo yasser3381/mukhbiri-updates --clobber
+            gh release edit android-latest --repo yasser3381/mukhbiri-updates --title "Android latest - ${{ steps.appver.outputs.value }}" --notes "$NOTES"
+          else
+            gh release create android-latest "$APK" --repo yasser3381/mukhbiri-updates --title "Android latest - ${{ steps.appver.outputs.value }}" --notes "$NOTES" --target main
+          fi
 
       - name: Update Android manifest
         uses: actions/github-script@v7
